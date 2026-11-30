@@ -217,7 +217,48 @@ function tagManagerEditor(tag,tags){
 
 const characterArcs=[['1','Arc I','#39B9FF'],['2','Arc II','#DDB77E'],['3','Arc III','#72D9AC'],['4','Arc IV','#BBA0F1']];
 let showcaseArc='1';
-function variantData(row){return Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null]))}
+
+const profilePointGroups={appearance:['Hair color','Hairstyle','Eye color','Skin','Body type','Outfit','Misc.'],basic:['Height','Weight','Sexuality','Birthday','Birthplace','Profession']};
+function readProfilePoints(value){
+ try{const p=JSON.parse(value||'{}');return Object.fromEntries(Object.keys(profilePointGroups).map(k=>[k,Array.isArray(p?.[k])?p[k].filter(x=>x&&typeof x.label==='string'&&typeof x.value==='string').map(x=>({label:x.label,value:x.value})):[]]))}catch{return {appearance:[],basic:[]}}
+}
+function profilePointsEditor(row){
+ const points=readProfilePoints(row?.profilePoints),wrap=el('div',undefined,'profile-points-editor');
+ let dirty=false;
+ function draw(){
+  wrap.replaceChildren();
+  for(const [key,title] of [['appearance','Appearance'],['basic','Basic Information']]){
+   const section=el('fieldset',undefined,'profile-points-fieldset');section.append(el('legend',title));
+   const choices=el('div',undefined,'profile-point-choices');
+   function add(label){if(!label||points[key].some(p=>p.label.toLowerCase()===label.toLowerCase()))return;points[key].push({label,value:''});dirty=true;draw();wrap.querySelectorAll('.profile-point-value')[key==='appearance'?points[key].length-1:points.appearance.length+points[key].length-1]?.focus()}
+   for(const label of profilePointGroups[key]){const b=action(label,()=>add(label));b.disabled=points[key].some(p=>p.label.toLowerCase()===label.toLowerCase());choices.append(b)}
+   const custom=action('+ Add custom point',()=>{const label=prompt('Name of the new information point:')?.trim().slice(0,100);if(label)add(label)});
+   section.append(el('span','+ Add points','profile-points-label'),choices,custom);
+   for(const p of points[key]){
+    const line=el('div',undefined,'profile-point-input'),input=el('input');input.className='profile-point-value';input.value=p.value;input.maxLength=2000;input.setAttribute('aria-label',p.label);
+    input.addEventListener('input',()=>{p.value=input.value;dirty=true});
+    const remove=action('×',()=>{points[key]=points[key].filter(x=>x!==p);dirty=true;draw()});remove.title='Remove '+p.label;remove.setAttribute('aria-label',remove.title);
+    line.append(workspaceField(p.label,input),remove);section.append(line)
+   }
+   wrap.append(section)
+  }
+ }
+ draw();return {wrap,get changed(){return dirty},value:()=>JSON.stringify(points)}
+}
+function profilePointCards(row){
+ const p=readProfilePoints(row.profilePoints),grid=el('div',undefined,'profile-point-grid');
+ for(const [key,title] of [['appearance','Appearance'],['basic','Basic Information']]){
+  const values=p[key].filter(x=>x.value.trim()),legacy=key==='appearance'?row.appearance:null;
+  if(!values.length&&!legacy)continue;
+  const section=el('section',undefined,'profile-info-card profile-point-card'),list=el('dl');
+  section.append(el('h2',title));
+  for(const item of values){const line=el('div');line.append(el('dt',item.label+':'),el('dd',item.value));list.append(line)}
+  if(values.length)section.append(list);if(legacy)section.append(el('p',legacy));grid.append(section)
+ }
+ return grid
+}
+
+function variantData(row){return Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null]))}
 function readCharacterVersions(row){
  const fallback={arcs:{'1':{enabled:true,normal:null,forms:[],showcase:'normal'}},defaultArc:'1'};
  if(!row?.characterVersions)return fallback;
@@ -318,9 +359,10 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
   }
   if(!data){section.append(el('p','Arc I normal form uses your original character profile.'),action('Edit original profile',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row)}));return}
   if(formId==='normal'&&prev)section.append(action('Copy '+prev[1]+' normal form',()=>{if(!confirm('Replace these normal-form details and artwork references with the previous arc?'))return;removePending(active,formId);a.normal=variantData(resolveCharacterVariant(row,model,prev[0]));copyPending(prev[0],'normal',active,'normal');mark();draw()}));
+  const pointsEditor=profilePointsEditor(data);pointsEditor.wrap.addEventListener('input',()=>{data.profilePoints=pointsEditor.value();mark()});pointsEditor.wrap.addEventListener('click',()=>{if(pointsEditor.changed){data.profilePoints=pointsEditor.value();mark()}});
   for(const [key,title,limit] of fields.filter(([k])=>k!=='name')){
    const long=longFields.some(([k])=>k===key),input=el(long?'textarea':'input');input.maxLength=limit;input.value=data[key]||'';if(long)input.rows=4;
-   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(title,input))
+   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap)
   }
   const g=el('select');for(const [key,title] of [['','Not specified'],...genderOptions]){const opt=el('option',title);opt.value=key;g.append(opt)}g.value=data.gender||'';g.addEventListener('change',()=>{data.gender=g.value||null;mark()});section.append(workspaceField('Gender',g));
   const images=el('div',undefined,'version-image-grid');section.append(el('h3','Form artwork'),images);
@@ -494,8 +536,8 @@ async function openCharacter(id,requestedArc,requestedForm){
   toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>arc==='1'&&form==='normal'?editor(original):editCharacterVersions(original,arc,form)));toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));
   const header=el('div',undefined,'profile-identity');
   if(row.portraitId){const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
-  const identity=el('div',undefined,'profile-name-block');identity.append(el('h1',row.name||'Unnamed'));
-  if(row.nickname)identity.append(el('p',row.nickname,'profile-nickname'));
+  const identity=el('div',undefined,'profile-name-block'),nameLine=el('div',undefined,'profile-name-line');nameLine.append(el('h1',row.name||'Unnamed'));
+  if(row.nickname)nameLine.append(el('span','('+row.nickname+')','profile-nickname'));identity.append(nameLine);if(row.description)identity.append(el('p',row.description,'profile-header-description'));
   identity.append(profileTags(row,tags,tagFailed));
   header.append(identity);body.append(header);
   const layout=el('div',undefined,'profile-reading-layout');
@@ -505,7 +547,8 @@ async function openCharacter(id,requestedArc,requestedForm){
   const gender=genderBadge(row.gender);if(gender)facts.append(gender);
   for(const [key,label] of [['pronouns','Pronouns'],['age','Age']])if(row[key]){const fact=el('div',undefined,'profile-fact');fact.append(el('span',label),el('strong',row[key]));facts.append(fact)}
   if(facts.childElementCount)details.append(facts);
-  for(const [key,label] of longFields){if(!row[key])continue;const section=el('section',undefined,'profile-info-card');section.append(el('h2',label),el('p',row[key]));details.append(section)}
+  const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);
+  for(const [key,label] of longFields){if(key==='description'||key==='appearance'||!row[key])continue;const section=el('section',undefined,'profile-info-card');section.append(el('h2',label),el('p',row[key]));details.append(section)}
   if(details.childElementCount)layout.append(details);else if(hasArtwork)layout.classList.add('art-only');
   if(layout.childElementCount)body.append(layout);
   if(!hasArtwork)body.append(characterCreatorCredit(row));
@@ -597,11 +640,11 @@ function editor(row){
   const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null;
   const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
   if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton)});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton)}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
-  const controls={},picker=tagPicker(row),gender=genderPicker(row);
+  const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row);
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
-    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='nickname')f.append(picker.wrap,gender.wrap);
+    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);
   }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
@@ -611,7 +654,7 @@ function editor(row){
   f.addEventListener('submit',async e=>{
     e.preventDefault();if(saving||!alive(view,user))return;const data={};for(const [key] of fields){const value=controls[key].value.trim();if(key==='name'&&!value){status.hidden=false;status.textContent='Please enter a name.';controls[key].focus();return}if(!row||value!==String(row[key]??''))data[key]=value||null}
     if(!row){data.createdBy=String(authorized.name||'Creator').trim().slice(0,150)||'Creator';data.createdById=user;}
-    if(gender.changed)data.gender=gender.value;
+    if(gender.changed)data.gender=gender.value;if(pointsEditor.changed)data.profilePoints=pointsEditor.value();
     if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
     saving=true;save.disabled=topSave.disabled=true;cancel.disabled=topCancel.disabled=true;if(imageButton)imageButton.disabled=true;status.hidden=false;status.textContent='Saving…';
     try{
@@ -1512,6 +1555,7 @@ neonTheme.textContent += "\n/* Reuse the reader's actual 4:5 portrait viewport o
 neonTheme.textContent += "\n/* Narrow cards show the saved portrait; wider cards use the illustrated background. */\n.story-entry-card .story-entry-cover.story-card-landscape{\n position:absolute;inset:0;width:100%;height:100%;max-width:none;aspect-ratio:auto;\n opacity:.65;mask-image:linear-gradient(to left,#000 22%,rgba(0,0,0,.8) 48%,transparent 94%);\n}\n.story-entry-card[data-image-side=left] .story-entry-cover.story-card-landscape{\n mask-image:linear-gradient(to right,#000 22%,rgba(0,0,0,.8) 48%,transparent 94%);\n}\n";
 neonTheme.textContent += "\n.showcase-arc-filters{margin-right:auto;min-width:0}\n.character-arc-buttons{display:flex;align-items:center;gap:12px;flex-wrap:wrap}\n.character-arc-buttons .character-arc-button{font:16px var(--heading);padding:5px 8px;line-height:1.2;border:1px solid color-mix(in srgb,var(--arc-color) 65%,transparent);border-radius:4px;background:color-mix(in srgb,var(--arc-color) 10%,#202126);color:color-mix(in srgb,var(--arc-color) 60%,#777);box-shadow:none;cursor:pointer}\n.character-arc-buttons .character-arc-button.arc-selected{background:color-mix(in srgb,var(--arc-color) 28%,#171a22);border-color:var(--arc-color);color:#fff;box-shadow:0 0 7px color-mix(in srgb,var(--arc-color) 38%,transparent)}\n.character-arc-buttons .character-arc-button:disabled{background:#292929;color:#6b6b6b;border-color:#545454;box-shadow:none;opacity:.65;cursor:default}\n.profile-arc-toolbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}\n.profile-arc-toolbar>button{justify-self:start}\n.profile-arc-toolbar .profile-actions{justify-self:end}\n.profile-illustration{position:relative}\n.character-form-buttons{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:start;pointer-events:none;z-index:3}\n.character-form-choice{position:relative;pointer-events:auto}\n.character-form-buttons .character-form-button{pointer-events:auto;color:#a78bfa;border:1px solid #6b50b0;background:#31283e;padding:3px 8px;min-width:40px;height:44px;font:26px/1 var(--body);box-shadow:none}\n.character-form-buttons .character-form-button.form-selected{color:#c8b0ff;border-color:#a17aff;background:#493474;box-shadow:0 0 9px #8f5cff66}\n.character-form-button small{font-size:11px}\n.character-form-menu{position:absolute;right:0;top:calc(100% + 6px);width:max-content;max-width:230px;padding:5px;background:#282333;border:1px solid #8764cb;box-shadow:0 5px 15px #0008;z-index:5}\n.character-form-menu[hidden]{display:none}\n.character-form-menu button{display:block;width:100%;text-align:left;color:#cbbaff;background:transparent;border:0;padding:8px;font:14px var(--body);white-space:normal}\n.version-editor-content{display:grid;gap:16px;margin:16px 0}\n.version-form-bar{display:flex;gap:12px;flex-wrap:wrap}\n.version-editor-section{display:grid;gap:14px;border:1px solid var(--head);padding:16px;min-width:0}\n.version-editor-section>.action{justify-self:start}\n.version-editor-section .workspace-field{min-width:0}\n.version-editor-section textarea{resize:vertical}\n.version-image-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}\n.version-image-slot{display:grid;gap:8px;min-width:0;border:1px solid var(--head);padding:10px;justify-items:start}\n.version-image-slot>img,.version-image-slot>.showcase-figure{height:180px;width:100%;object-fit:contain;max-width:180px}\n.version-image-slot input[type=file]{width:100%;min-width:0;box-sizing:border-box}\n@media(max-width:720px){.profile-arc-toolbar{display:flex;flex-wrap:wrap}.profile-arc-toolbar .character-arc-buttons{order:3;flex-basis:100%;justify-content:center}.showcase-arc-filters{flex-basis:100%}.version-image-grid{grid-template-columns:1fr}}\n";
 neonTheme.textContent += "\n.version-copy-form{display:flex;align-items:end;gap:12px;flex-wrap:wrap}\n.version-copy-form>label,.version-copy-form>.workspace-field{flex:1;min-width:0;margin:0}\n.version-copy-form select{width:100%;min-width:0}\n@media(max-width:560px){.version-copy-form{align-items:stretch;flex-direction:column}}\n";
+neonTheme.textContent += "\n.profile-name-line{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}\n.profile-name-block .profile-header-description{font:16px/1.5 var(--body);margin:10px 0 14px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:none}\n.profile-name-line .profile-nickname{margin:0;font:20px var(--body)}\n.profile-point-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}\n.profile-point-grid>section:only-child{grid-column:1/-1}\n.profile-point-card dl{padding:12px 14px;margin:0;font:15px/1.5 var(--body)}\n.profile-point-card dl>div{display:flex;flex-wrap:wrap;gap:4px 8px;margin:0 0 6px;overflow-wrap:anywhere}\n.profile-point-card dt{font-weight:600;color:var(--light)}\n.profile-point-card dd{margin:0;white-space:pre-wrap;min-width:0}\n.profile-points-editor{display:grid;gap:14px;min-width:0}\n.profile-points-fieldset{display:grid;gap:10px;min-width:0;border:1px solid var(--head);padding:14px}\n.profile-points-fieldset legend{color:var(--cyan);font:20px var(--heading)}\n.profile-point-choices{display:flex;flex-wrap:wrap;gap:8px}\n.profile-point-choices .action{font-size:14px;padding:6px 10px}\n.profile-points-fieldset>.action{justify-self:start}\n.profile-point-input{display:flex;align-items:end;gap:8px}\n.profile-point-input>label,.profile-point-input>.workspace-field{flex:1;min-width:0;margin:0}\n.profile-point-input input{width:100%;min-width:0;box-sizing:border-box}\n@media(max-width:700px){.profile-point-grid{grid-template-columns:1fr}}\n";
 void initialize();
 
 
