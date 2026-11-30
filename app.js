@@ -1160,7 +1160,7 @@ async function renderStoryBoard(wrap,group,view,user){
   if(selectedMilestone){const active=milestones.find(m=>m.$id===selectedMilestone);if(active){const filter=el('div',undefined,'story-board-actions');filter.append(el('span','Milestone: '+active.title),action('Show all plotlines',()=>{selectedMilestone=null;draw()}));content.append(filter)}else selectedMilestone=null}
   const visible=selectedMilestone?rows.filter(r=>r.milestone===selectedMilestone):rows;
   for(const [i,row] of visible.entries()){
-   const card=el('article',undefined,'story-entry-card');card.dataset.accent=['neutral','pink','cyan','cyan','neutral','pink'][i%6];card.dataset.imageSide=['left','right','right','right','right','left'][i%6];card.dataset.pattern=String(i%6);
+   const card=el('article',undefined,'story-entry-card');card.dataset.accent=['neutral','pink','cyan','cyan','neutral','pink'][i%6];card.dataset.imageSide=['left','right','right','right','left','left'][i%6];card.dataset.titleSide=['right','left','left','left','right','right'][i%6];card.dataset.pattern=String(i%6);card.style.setProperty('--story-span',String([7,12,11,11,12,7][i%6]));
    if(row.coverId)card.append(plotPrivateImage(row.coverId,'story-entry-cover'));
    const button=action('',()=>open(row));button.className='story-entry-open';button.setAttribute('aria-label',(editing?'Edit ':'Read ')+row.title);
    button.append(el('h3',row.title),el('p',row.summary||'No summary yet.'));
@@ -1210,13 +1210,29 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
   const remove=el('input');remove.type='checkbox';if(row?.coverId){const l=el('label',' Remove current cover','plot-check');l.prepend(remove);f.append(l)}
   const msg=plotStatus();msg.hidden=true;f.append(msg);
   const bar=el('div',undefined,'workspace-toolbar'),save=el('button','Save plotline','action');save.type='submit';const cancel=action('Cancel',()=>{if(!busy){if(row)read();else d.close()}});bar.append(save,cancel);f.append(bar);
-  const id=row?.$id??crypto.randomUUID();let pending=null;
+  const id=row?.$id??crypto.randomUUID();let pending=null,deleteButton=null;
+  if(row){
+   deleteButton=action('Delete plotline',async()=>{
+    if(busy||!alive(view,user)||!confirm('Permanently delete "'+row.title+'"? This removes the plotline for both creators and cannot be undone. Its milestone and original artwork will be kept.'))return;
+    busy=true;save.disabled=cancel.disabled=deleteButton.disabled=true;msg.hidden=false;msg.textContent='Deleting…';
+    try{
+     const fresh=await request(storyEntryRow(id));
+     if(!alive(view,user))return;
+     if(fresh.categoryId!==group||fresh.$updatedAt!==row.$updatedAt){const err=Error('Conflict');err.status=409;throw err}
+     await request(storyEntryRow(id),'DELETE');
+     if(alive(view,user)){d.close();await reload()}
+    }catch(e){if(alive(view,user))msg.textContent=e.status===404?'This plotline is no longer available. Close and refresh the board.':storyError(e)}
+    finally{busy=false;save.disabled=cancel.disabled=deleteButton.disabled=false}
+   });
+   deleteButton.classList.add('story-delete');
+   const danger=el('div',undefined,'story-delete-row');danger.append(deleteButton);f.append(danger);
+  }
   f.addEventListener('submit',async e=>{
    e.preventDefault();if(busy||!alive(view,user))return;msg.hidden=false;
    const chosen=file.files?.[0],pos=Number(position.value);
    if(!title.value.trim()||!Number.isInteger(pos)||pos<0||pos>1000000){msg.textContent='Enter a title and valid story order.';return}
    if(chosen&&(!validPlotImage(chosen)||remove.checked)){msg.textContent='Choose a valid image up to 5 MB, or remove the current cover.';return}
-   busy=true;save.disabled=cancel.disabled=true;msg.textContent='Saving…';
+   busy=true;save.disabled=cancel.disabled=true;if(deleteButton)deleteButton.disabled=true;msg.textContent='Saving…';
    try{
     if(row){const fresh=await request(storyEntryRow(id));if(fresh.$updatedAt!==row.$updatedAt){const err=Error('Conflict');err.status=409;throw err}}
     if(!alive(view,user))return;
@@ -1227,7 +1243,7 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
     if(row)await request(storyEntryRow(id),'PATCH',{data});else await request(storyEntryPath,'POST',{rowId:id,data,permissions:[]});
     if(alive(view,user)){d.close();await reload()}
    }catch(e){if(alive(view,user))msg.textContent=storyError(e)}
-   finally{busy=false;save.disabled=cancel.disabled=false}
+   finally{busy=false;save.disabled=cancel.disabled=false;if(deleteButton)deleteButton.disabled=false}
   });
  }
  if(row&&!editing)read();else form();d.showModal()
@@ -1248,6 +1264,7 @@ function storyMilestoneDialog(host,group,row,milestones,view,user,reload){
 }
 
 neonTheme.textContent += ".story-card-grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}.story-entry-card{grid-column:span 4;min-height:180px}.story-entry-card[data-pattern=\"0\"],.story-entry-card[data-pattern=\"2\"],.story-entry-card[data-pattern=\"5\"]{grid-column:span 3}.story-entry-card[data-pattern=\"1\"]{grid-column:span 6}.story-entry-card[data-pattern=\"3\"]{grid-column:span 5}.story-entry-card[data-pattern=\"4\"]{grid-column:span 4}.story-entry-cover,.story-entry-cover img{pointer-events:none!important}.story-entry-cover{width:100%;height:100%;position:absolute!important;inset:0;opacity:.65;mask-image:linear-gradient(to left,#000 15%,transparent 87%)}.story-entry-card[data-image-side=left] .story-entry-cover{mask-image:linear-gradient(to right,#000 15%,transparent 87%)}.story-entry-open{position:relative;z-index:2;min-height:180px}.story-entry-card[data-image-side=left]:has(.story-entry-cover) .story-entry-open{padding-left:45%;align-items:flex-start}.story-entry-card[data-image-side=right]:has(.story-entry-cover) .story-entry-open{padding-right:36%}.story-entry-open h3{font-size:clamp(23px,2.4vw,34px)}.story-entry-label{align-self:flex-end;background:var(--panel);color:var(--ink);font:13px var(--body);border:1px solid var(--entry-accent)}.story-entry-card[data-image-side=left] .story-entry-label{align-self:flex-start}.story-detail-cover{position:relative!important;height:240px;max-height:32vh;overflow:hidden}.story-detail-cover img{object-fit:contain!important;position:absolute;inset:0;width:100%;height:100%}.story-entry-dialog{max-height:85dvh;overflow:auto}.story-board-wrap .plot-heading h1{margin-right:auto}.story-board-wrap .plot-heading{justify-content:flex-end}.story-timeline-label{font-size:16px}.story-timeline-track{height:170px}@media(max-width:850px){.story-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.story-card-grid .story-entry-card{grid-column:span 1}}@media(max-width:560px){.story-card-grid{grid-template-columns:1fr}.story-card-grid .story-entry-card{grid-column:span 1}}";
+neonTheme.textContent += "\n/* Alternating storyboard widths and opposite-corner milestone labels. */\n.story-card-grid{grid-template-columns:repeat(30,minmax(0,1fr));column-gap:0;row-gap:16px;margin-inline:-8px}\n.story-card-grid .story-entry-card[data-pattern]{grid-column:span var(--story-span,10);margin-inline:8px;min-width:0}\n.story-entry-card .story-entry-open{position:relative;box-sizing:border-box;min-height:180px;padding:12px 14px 40px;align-items:flex-start;text-align:left}\n.story-entry-card[data-title-side=right] .story-entry-open{align-items:flex-end;text-align:right}\n.story-entry-card[data-image-side=left]:has(.story-entry-cover) .story-entry-open{padding-left:45%;padding-right:14px;align-items:flex-end;text-align:right}\n.story-entry-card[data-image-side=right]:has(.story-entry-cover) .story-entry-open{padding-right:36%;padding-left:14px;align-items:flex-start;text-align:left}\n.story-entry-open h3,.story-entry-open p{max-width:100%;overflow-wrap:anywhere}\n.story-entry-card .story-entry-label{position:absolute;bottom:8px;right:9px;top:auto;left:auto;margin:0;padding:3px 7px;max-width:calc(100% - 18px);box-sizing:border-box;overflow-wrap:anywhere;text-align:left;line-height:1.2}\n.story-entry-card[data-title-side=right] .story-entry-label{left:9px;right:auto}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]) .story-entry-label{top:9px;bottom:auto;max-width:32%}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]) .story-entry-open{padding-bottom:14px}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]):not(:has(.story-entry-cover)):has(.story-entry-label) .story-entry-open h3{max-width:58%}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]):not(:has(.story-entry-cover)):has(.story-entry-label) .story-entry-open p{max-width:58%}\n.story-delete-row{border-top:1px solid color-mix(in srgb,var(--ink) 20%,transparent);padding-top:14px;margin-top:8px}\n.story-delete-row .story-delete{color:#ffabb7;border-color:#bc6576;background:color-mix(in srgb,#a33b55 26%,var(--panel))}\n.story-delete-row .story-delete:hover:not(:disabled){background:color-mix(in srgb,#a33b55 48%,var(--panel))}\n@media(max-width:850px){.story-card-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-inline:0}.story-card-grid .story-entry-card[data-pattern]{grid-column:span 1;margin-inline:0}}\n@media(max-width:560px){.story-card-grid{grid-template-columns:1fr}}\n";
 void initialize();
 
 
