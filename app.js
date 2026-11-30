@@ -126,21 +126,57 @@ async function renderCharacters(view){
  search.addEventListener('input',()=>{showcaseSearch=search.value;showcasePage=0;draw()});sort.addEventListener('change',()=>{showcaseSort=sort.value;showcasePage=0;draw()});
  try{rows=await listCharacters();if(!alive(view,user))return;loaded=true;draw()}catch(e){if(alive(view,user))status.textContent=charsError(e)}
 }
+
 async function openCharacter(id){
-  if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Character profile');
-  body.append(action('Back to characters',()=>show('characters')));const status=el('p','Loading profile…','notice');body.append(status);
-  try{const row=await request(profilePath(id));if(!alive(view,user))return;status.remove();
-    const name=el('h3',row.name);name.style.marginTop='24px';body.append(name);const images=el('div',undefined,'profile-image-grid');images.append(portraitControls(row,view,user,'portraitId'),portraitControls(row,view,user,'fullBodyId'));body.append(images);
-    const bar=flexBar();bar.append(action('Edit profile',()=>editor(row)));let deleting=false;
-    const del=action('Delete',async()=>{if(deleting||!alive(view,user)||!confirm('Permanently delete this character?'))return;deleting=true;del.disabled=true;
-      try{const latest=await request(profilePath(id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){alert('This profile changed. Reload it before deleting.');void openCharacter(id);return}await request(profilePath(id),'DELETE');if(alive(view,user))show('characters')}catch(e){if(alive(view,user))alert(charsError(e))}finally{deleting=false;del.disabled=false}});
-    bar.append(del);body.append(bar);
-    for(const [key,label] of fields){if(key==='name'||!row[key])continue;const title=el('h3',label);title.style.cssText='margin:24px 0 6px;font:26px var(--heading)';const text=el('p',row[key]);text.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px';body.append(title,text)}
-  }catch(e){if(alive(view,user))status.textContent=charsError(e)}
+ if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Character profile');
+ body.classList.add('profile-view');
+ const back=action('← Back to characters',()=>show('characters')),status=el('p','Loading profile…','notice');body.append(back,status);
+ try{
+  const row=await request(profilePath(id));if(!alive(view,user))return;status.remove();
+  const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
+  const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(row)),action('Edit images',()=>void editCharacterImages(id)));toolbar.append(edit);body.append(toolbar);
+  const header=el('div',undefined,'profile-identity');
+  if(row.portraitId){const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
+  const identity=el('div',undefined,'profile-name-block');identity.append(el('h1',row.name||'Unnamed'));
+  if(row.nickname)identity.append(el('p',row.nickname,'profile-nickname'));
+  if(row.category)identity.append(el('span',row.category,'profile-category'));
+  header.append(identity);body.append(header);
+  const layout=el('div',undefined,'profile-reading-layout');
+  if(row.fullBodyId){const illustration=el('div',undefined,'profile-illustration');illustration.append(fullBodyFrame(row));layout.append(illustration);layout.classList.add('with-art')}
+  const details=el('div',undefined,'profile-details');
+  const facts=el('div',undefined,'profile-facts');
+  for(const [key,label] of [['pronouns','Pronouns'],['age','Age']])if(row[key]){const fact=el('div',undefined,'profile-fact');fact.append(el('span',label),el('strong',row[key]));facts.append(fact)}
+  if(facts.childElementCount)details.append(facts);
+  for(const [key,label] of longFields){if(!row[key])continue;const section=el('section',undefined,'profile-info-card');section.append(el('h2',label),el('p',row[key]));details.append(section)}
+  if(details.childElementCount)layout.append(details);else if(row.fullBodyId)layout.classList.add('art-only');
+  if(layout.childElementCount)body.append(layout);
+ }catch(e){if(alive(view,user))status.textContent=charsError(e)}
+}
+async function editCharacterImages(id){
+ if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit images');
+ const back=action('← Back to profile',()=>void openCharacter(id));body.append(back);
+ const status=el('p','Loading images…','notice');body.append(status);
+ try{
+  const row=await request(profilePath(id));if(!alive(view,user))return;status.remove();
+  body.append(el('h3',row.name||'Unnamed'));
+  const images=el('div',undefined,'profile-image-grid'),state={busy:false};
+  images.append(portraitControls(row,view,user,'portraitId',state),portraitControls(row,view,user,'fullBodyId',state));body.append(images);
+  body.append(action('Done',()=>void openCharacter(id)))
+ }catch(e){if(alive(view,user))status.textContent=charsError(e)}
+}
+function characterDeleteButton(row,view,user){
+ let deleting=false;
+ const del=action('Delete character',async()=>{
+  if(deleting||!alive(view,user)||!confirm('Permanently delete this character? This cannot be undone.'))return;
+  deleting=true;del.disabled=true;
+  try{const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){alert('This profile changed. Reopen it before deleting.');void openCharacter(row.$id);return}await request(profilePath(row.$id),'DELETE');if(alive(view,user))show('characters')}
+  catch(e){if(alive(view,user))alert(charsError(e))}
+  finally{deleting=false;del.disabled=false}
+ });del.classList.add('profile-delete');return del
 }
 function editor(row){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
-  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';f.append(el('p','Save your character first, then upload or change their portrait and full-body picture from the character profile.'));const controls={};
+  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';f.append(el('p','Save your character first, then choose Edit images on their profile to upload or change their artwork.'));const controls={};
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
@@ -148,6 +184,7 @@ function editor(row){
   }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
+  if(row){const danger=el('div',undefined,'profile-danger');danger.append(characterDeleteButton(row,view,user));body.append(danger)}
   let saving=false;let createId=crypto.randomUUID();
   f.addEventListener('submit',async e=>{
     e.preventDefault();if(saving||!alive(view,user))return;const data={};for(const [key] of fields){const value=controls[key].value.trim();if(key==='name'&&!value){status.hidden=false;status.textContent='Please enter a name.';controls[key].focus();return}if(!row||value!==String(row[key]??''))data[key]=value||null}
@@ -204,7 +241,7 @@ async function loadPortrait(node){
     img.addEventListener('error',()=>{img.remove();URL.revokeObjectURL(url);state.url='';node.title='Portrait could not be decoded.'},{once:true});img.addEventListener('load',()=>{if(node.classList.contains('showcase-figure'))node.classList.add('has-art')},{once:true});img.src=url;node.append(img)
   }catch{if(node.isConnected)node.title='Portrait unavailable. Check artwork permissions and try refreshing.'}
 }
-function portraitControls(row,view,user,key='portraitId'){
+function portraitControls(row,view,user,key='portraitId',state={busy:false}){
   const full=key==='fullBodyId',kind=full?'full-body picture':'portrait',ready=!full||Object.hasOwn(row,key);
   const box=el('div');box.style.cssText='display:grid;gap:12px;margin:0 0 24px;max-width:700px';
   box.className='profile-image-controls';box.append(el('h3',full?'Full-body picture':'Portrait'));box.append(full?fullBodyFrame(row):portraitImage(row,'profile'));
@@ -217,11 +254,11 @@ function portraitControls(row,view,user,key='portraitId'){
   const bar=flexBar();let saving=false;let pending=null;
   function setStatus(message){status.hidden=false;status.textContent=message}
   async function change(remove){
-    if(saving||!alive(view,user))return;
+    if(saving||state.busy||!alive(view,user))return;
     const selected=file.files?.[0];
     if(!remove&&(!selected||!imageTypes.has(selected.type)||!/\.(jpe?g|png|webp|gif)$/i.test(selected.name)||selected.size===0||selected.size>5000000)){setStatus('Choose a JPG, PNG, WebP or GIF image no larger than 5 MB.');return}
     if(remove&&!confirm('Remove this '+kind+' from the character profile? The original file will remain in private storage.'))return;
-    saving=true;upload.disabled=true;file.disabled=true;if(clear)clear.disabled=true;setStatus(remove?'Removing '+kind+'…':'Uploading '+kind+'…');
+    saving=true;state.busy=true;upload.disabled=true;file.disabled=true;if(clear)clear.disabled=true;setStatus(remove?'Removing '+kind+'…':'Uploading '+kind+'…');
     try{
       const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
       if(latest.$updatedAt!==row.$updatedAt){setStatus('This profile changed. Reopen it before changing the image.');return}
@@ -235,9 +272,9 @@ function portraitControls(row,view,user,key='portraitId'){
       const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
       if(fresh.$updatedAt!==row.$updatedAt){setStatus('Profile changed during upload. Your uploaded file remains private; reopen the profile and try again.');return}
       await request(profilePath(row.$id),'PATCH',{data:{[key]:id}});
-      if(alive(view,user))void openCharacter(row.$id)
+      if(alive(view,user))void editCharacterImages(row.$id)
     }catch(e){if(alive(view,user))setStatus(e.status===413?'The file exceeds the server upload limit. Choose a smaller image.':e.status===401||e.status===403?'Artwork access denied. Check the bucket creator permissions or sign in again.':e.status===400?'Upload rejected. Check the file type, size and bucket settings.':'Image could not be saved. Please try again.')}
-    finally{saving=false;upload.disabled=false;file.disabled=false;if(clear)clear.disabled=false}
+    finally{saving=false;state.busy=false;upload.disabled=false;file.disabled=false;if(clear)clear.disabled=false}
   }
   const upload=action('Save '+kind,()=>void change(false));const clear=row[key]?action('Remove '+kind,()=>void change(true)):null;bar.append(upload);if(clear)bar.append(clear);box.append(bar,status);
   if(row[key]){const hint=el('p','Replacing or removing an image does not delete the previous file from storage.');hint.style.cssText='font-size:13px;margin:0';box.append(hint)}
@@ -438,7 +475,7 @@ plotStyles.textContent=
 plotStyles.textContent += '.plot-workspace{position:relative;isolation:isolate}.plot-workspace>*:not(.plot-wallpaper){position:relative;z-index:1;min-width:0}.plot-wallpaper{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;opacity:.65}.plot-toolbar{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}.plot-toolbar .action,.plot-edit{font-size:20px}.plot-card-wrap{position:relative;min-width:0}.plot-card{height:100%}.plot-card-title{padding-right:66px;overflow-wrap:anywhere}.plot-card-body{overflow-wrap:anywhere}.plot-edit{position:absolute;top:9px;right:9px;z-index:3;background:#b9f1ff;color:#173d49;border:1px solid #4397ac;padding:5px 10px;font-family:var(--heading)}.plot-decoration.custom-cover{background:none}.plot-form{display:grid;gap:14px;max-width:850px}.plot-field{display:grid;gap:6px;color:white;font:24px var(--heading)}.plot-field input,.plot-field textarea,.plot-field select{font:16px var(--body);padding:10px;width:100%;min-width:0;border:2px solid #90c1ce;background:white;color:#173d49}.plot-field textarea{resize:vertical}.plot-field input[type=file]{background:transparent;color:white}.plot-check{color:white;display:flex;align-items:center;gap:8px}.plot-cover-preview{width:min(380px,100%);aspect-ratio:2;position:relative;overflow:hidden;background:#90c1ce}.plot-preview-image{position:absolute;inset:0}.plot-archived{background:var(--panel);color:white;padding:14px}.plot-archived summary{cursor:pointer;font:24px var(--heading)}.plot-archived-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid #90c1ce}.plot-archived-row a{flex:1;overflow-wrap:anywhere}.plot-archived-row .action{font-size:20px}.plot-heading{flex-wrap:wrap}.plot-custom-background .plot-card{background:#4397aceb}';document.head.append(plotStyles);
 const showcaseStyles=document.createElement('style');
 showcaseStyles.textContent='.character-showcase{max-width:1700px;margin:0 auto;padding:16px clamp(20px,5vw,90px) 32px;display:grid;gap:14px}.showcase-tools{display:flex;justify-content:flex-end;align-items:center;gap:14px;flex-wrap:wrap}.showcase-tools input,.showcase-tools select{font:20px var(--heading);background:var(--light);color:var(--ink);border:1px solid var(--head);padding:7px 10px;max-width:100%}.showcase-tools input{width:min(260px,100%)}.showcase-tools label{font:22px var(--heading);display:flex;align-items:center;gap:8px}.showcase-status{font-size:13px;margin:0;color:var(--ink);text-align:left}.showcase-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(20px,4.2vw,82px);align-items:start;padding:4px 0 0;min-height:0}.showcase-card{position:relative;background:var(--panel);border:6px solid var(--panel);outline:2px solid var(--light);outline-offset:-9px;display:flex;flex-direction:column;width:100%;aspect-ratio:0.65;max-width:340px;min-width:0;padding:10px 12px 15px;color:var(--light);text-align:center;transition:transform .15s,box-shadow .15s;justify-self:center;overflow:hidden}.showcase-card:hover{transform:translateY(-3px);box-shadow:0 5px 0 #173d4933}.showcase-card:focus-visible{outline:3px solid white;outline-offset:3px}.showcase-name{font:clamp(22px,2.7vw,43px) var(--heading);text-transform:uppercase;letter-spacing:.07em;display:block;overflow-wrap:anywhere;line-height:1.08;max-height:3.3em;overflow:hidden;flex:none;padding:3px 0 7px}.showcase-figure{display:grid;place-items:center;position:relative;overflow:hidden;min-height:0;min-width:0;color:var(--light);flex:1;width:100%}.showcase-figure svg{width:100%;height:100%;max-height:100%;max-width:83%;opacity:.9}.showcase-figure.has-art svg{visibility:hidden}.showcase-bottom{display:grid;grid-template-columns:1fr auto 1fr;align-items:start;gap:12px}.showcase-paging{grid-column:2;display:grid;grid-template-columns:repeat(2,auto);gap:10px;justify-items:center;align-items:center}.showcase-arrow{border:0;border-radius:50%;background:white;color:var(--panel);font:700 40px/1 var(--heading);width:60px;height:60px;display:grid;place-items:center}.showcase-arrow:disabled{color:#7f9ca5;cursor:default;opacity:.85}.showcase-page{grid-column:1/-1;font-size:13px;color:var(--ink)}.showcase-actions{grid-column:3;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}.showcase-actions .action{border:1px solid #6da3b0}.profile-image-grid{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:24px}.profile-image-controls{min-width:0}.profile-image-controls .showcase-figure{width:min(240px,100%);aspect-ratio:.65;background:#387f92}.profile-image-controls h3{margin:0;font-size:26px}.profile-image-controls input{width:100%}.profile-image-controls .action{font-size:20px}@media(max-width:950px){.showcase-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.showcase-name{font-size:clamp(22px,4vw,38px)}.showcase-bottom{grid-template-columns:1fr;justify-items:center}.showcase-paging,.showcase-actions{grid-column:1;justify-content:center}}@media(max-width:570px){.character-showcase{padding:15px;gap:12px}.showcase-grid{gap:12px}.showcase-card{padding:8px;aspect-ratio:.60}.showcase-name{font-size:23px}.showcase-tools{justify-content:flex-start}.showcase-tools input{width:100%}.profile-image-grid{grid-template-columns:1fr}.showcase-arrow{width:48px;height:48px;font-size:32px}}@media(prefers-reduced-motion:reduce){.showcase-card{transition:none}.showcase-card:hover{transform:none}}';
-document.head.append(showcaseStyles);
+showcaseStyles.textContent += '.profile-view{display:grid;gap:24px}.profile-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.profile-actions{display:flex;gap:10px;flex-wrap:wrap}.profile-toolbar .action{font-size:21px}.profile-identity{display:flex;align-items:center;gap:22px;border-bottom:1px solid var(--head);padding:0 0 22px}.profile-identity .profile-face{width:112px!important;flex:none;border:2px solid var(--light)}.profile-name-block{min-width:0}.profile-name-block h1{font:clamp(34px,5vw,58px)/1.05 var(--heading);color:var(--light);margin:0;overflow-wrap:anywhere}.profile-name-block .profile-nickname{margin:5px 0;color:white;font-size:20px}.profile-category{display:inline-block;margin-top:9px;padding:4px 10px;background:var(--head);color:var(--ink);overflow-wrap:anywhere;max-width:100%}.profile-reading-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start}.profile-reading-layout.with-art{grid-template-columns:minmax(0, .9fr) minmax(0,1.5fr)}.profile-reading-layout.art-only{grid-template-columns:minmax(0,420px);justify-content:center}.profile-illustration{padding:10px;background:#347c90;border:1px solid var(--head)}.profile-illustration .showcase-figure{aspect-ratio:.65;max-height:650px}.profile-details{display:grid;gap:15px;min-width:0}.profile-facts{display:flex;flex-wrap:wrap;gap:12px}.profile-fact{flex:1;min-width:100px;background:#347c90;padding:12px 15px;display:grid;gap:4px;overflow-wrap:anywhere}.profile-fact span{font:21px var(--heading);color:var(--light)}.profile-fact strong{font-weight:400;color:white}.section .profile-info-card{background:#347c90;border:1px solid #90c1ce55;min-width:0}.section .profile-info-card h2{font:26px var(--heading);padding:9px 14px;background:var(--head)}.section .profile-info-card p{margin:0;padding:15px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:none}.profile-danger{border-top:1px solid var(--head);margin-top:24px;padding-top:16px}.profile-delete{background:#d8b0b0;color:#49262a}.profile-image-grid .profile-image-controls{padding:16px;background:#347c90;border:1px solid var(--head);margin:0!important}.profile-image-grid{margin:18px 0}.profile-image-grid .profile-image-controls p{margin:0}.profile-image-grid .profile-image-controls .notice{font-size:14px}@media(max-width:700px){.profile-reading-layout.with-art{grid-template-columns:1fr}.profile-illustration{width:min(360px,100%);justify-self:center}.profile-identity{gap:12px}.profile-identity .profile-face{width:82px!important}.profile-toolbar .action{font-size:19px;padding:8px 12px}}';document.head.append(showcaseStyles);
 void initialize();
 
 
