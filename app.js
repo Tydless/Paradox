@@ -341,7 +341,7 @@ async function openCharacter(id){
  try{
   const row=await request(profilePath(id));if(!alive(view,user))return;status.remove();
   const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
-  const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(row)),action('Edit images',()=>void editCharacterImages(id)));toolbar.append(edit);body.append(toolbar);
+  const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(row)));toolbar.append(edit);body.append(toolbar);
   const header=el('div',undefined,'profile-identity');
   if(row.portraitId){const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
   const identity=el('div',undefined,'profile-name-block');identity.append(el('h1',row.name||'Unnamed'));
@@ -360,17 +360,73 @@ async function openCharacter(id){
   if(layout.childElementCount)body.append(layout);
  }catch(e){if(alive(view,user))status.textContent=charsError(e)}
 }
-async function editCharacterImages(id){
- if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit images');
- const back=action('← Back to profile',()=>void openCharacter(id));body.append(back);
- const status=el('p','Loading images…','notice');body.append(status);
- try{
-  const row=await request(profilePath(id));if(!alive(view,user))return;status.remove();
-  body.append(el('h3',row.name||'Unnamed'));
-  const images=el('div',undefined,'profile-image-grid'),state={busy:false};
-  images.append(portraitControls(row,view,user,'portraitId',state),...turnaroundViews.map(([key])=>portraitControls(row,view,user,key,state)));body.append(el('p','Save one image at a time. Each successful save reloads this editor.'));body.append(images);
-  body.append(action('Done',()=>void openCharacter(id)))
- }catch(e){if(alive(view,user))status.textContent=charsError(e)}
+
+function openImageDialog(row,view,user,host,trigger){
+ if(!row||!alive(view,user)||host.querySelector('.image-edit-dialog'))return;
+ const slots=[['portraitId','Portrait'],...turnaroundViews];
+ const modal=el('dialog',undefined,'image-edit-dialog');modal.setAttribute('aria-label','Edit character images');
+ const tabs=el('div',undefined,'image-dialog-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Image view');
+ const content=el('div',undefined,'image-dialog-content'),buttons=[];
+ let current='portraitId',busy=false,file=null,pending=null;
+ const cancel=action('Cancel',()=>close());cancel.classList.add('image-dialog-cancel');
+ function discardOkay(){return !file?.files?.length||confirm('Discard the selected file without saving it?')}
+ function close(){if(busy||!discardOkay())return;modal.close()}
+ modal.addEventListener('cancel',e=>{e.preventDefault();close()});
+ modal.addEventListener('close',()=>{modal.remove();if(alive(view,user))trigger.focus()},{once:true});
+ for(const [key,label] of slots){
+  const button=action(label,()=>{if(busy||current===key||!discardOkay())return;current=key;pending=null;render()});
+  button.classList.add('image-dialog-tab');buttons.push([key,button]);tabs.append(button)
+ }
+ modal.append(tabs,content);host.append(modal);
+ function render(message=''){
+  if(!alive(view,user)||!modal.isConnected)return;
+  for(const [key,button] of buttons){button.classList.toggle('selected',key===current);button.setAttribute('aria-pressed',String(key===current));button.disabled=busy}
+  const key=current,portrait=key==='portraitId',kind=portrait?'portrait':slots.find(([k])=>k===key)[1].toLowerCase()+' view',ready=portrait||Object.hasOwn(row,key);
+  const title=el('h3',(row[key]?'Replace ':'Upload ')+kind,'image-dialog-heading');
+  const grid=el('div',undefined,'image-dialog-grid'),preview=el('div',undefined,'image-dialog-preview '+(portrait?'image-dialog-portrait':'image-dialog-full'));
+  preview.append(portrait?portraitImage(row,'profile'):fullBodyFrame(row,key));
+  const controls=el('div',undefined,'image-dialog-inputs');
+  file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';file.setAttribute('aria-label','Choose '+kind+' image');file.disabled=!ready;
+  const help=el('p','JPG, PNG, WebP or GIF · Up to 5 MB · Original file is uploaded without AI or compression.','image-dialog-help');
+  const status=el('p',message,'image-dialog-status');status.setAttribute('role','status');status.hidden=!message;
+  controls.append(file,help,status);
+  if(!ready){status.hidden=false;status.textContent='The corresponding image column is not available in Appwrite yet.'}
+  grid.append(preview,controls);
+  const footer=el('div',undefined,'image-dialog-footer'),save=action('Save',()=>void change(false)),remove=action('Remove',()=>void change(true));
+  save.disabled=true;remove.disabled=!ready||!row[key];
+  file.addEventListener('change',()=>{pending=null;save.disabled=!ready||!file.files?.length;status.hidden=true});
+  footer.append(save,remove,cancel);content.replaceChildren(title,grid,footer);
+  function setStatus(message){status.hidden=false;status.textContent=message}
+  function setBusy(value){busy=value;for(const [,button] of buttons)button.disabled=value;cancel.disabled=value;file.disabled=value||!ready;save.disabled=value||!ready||!file.files?.length;remove.disabled=value||!ready||!row[key]}
+  async function change(removing){
+   if(busy||!ready||!alive(view,user))return;
+   const selected=file.files?.[0];
+   if(!removing&&(!selected||!imageTypes.has(selected.type)||!/\.(jpe?g|png|webp|gif)$/i.test(selected.name)||!selected.size||selected.size>5000000)){setStatus('Choose a JPG, PNG, WebP or GIF image no larger than 5 MB.');return}
+   if(removing&&!confirm('Remove this '+kind+' from the character profile? The original file will remain in private storage.'))return;
+   setBusy(true);setStatus(removing?'Removing '+kind+'…':'Uploading '+kind+'…');
+   let success=false;
+   try{
+    const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
+    if(latest.$updatedAt!==row.$updatedAt){setStatus('This profile changed elsewhere. Close the editor and reopen the profile before changing the image.');return}
+    let id=null;
+    if(!removing){
+     if(!pending||pending.file!==selected)pending={file:selected,id:crypto.randomUUID()};
+     id=pending.id;const data=new FormData();data.append('fileId',id);data.append('file',selected,selected.name);
+     try{await artworkRequest(artworkPath,'POST',data)}catch(e){if(e.status!==409)throw e;const existing=await request(filePath(id));if(existing.sizeOriginal!==selected.size||existing.name!==selected.name||existing.chunksUploaded!==existing.chunksTotal)throw e}
+    }
+    if(!alive(view,user))return;
+    const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
+    if(fresh.$updatedAt!==row.$updatedAt){setStatus('Profile changed during upload. Your uploaded file remains private; reopen the profile and try again.');return}
+    const updated=await request(profilePath(row.$id),'PATCH',{data:{[key]:id}});
+    if(!alive(view,user))return;
+    // Update the editor's existing row only with our own successful image change.
+    // Text inputs and the original text comparison baseline stay intact.
+    row[key]=updated[key];row.$updatedAt=updated.$updatedAt;pending=null;success=true;
+   }catch(e){if(alive(view,user))setStatus(e.status===413?'The file exceeds the server upload limit. Choose a smaller image.':e.status===401||e.status===403?'Artwork access denied. Check the bucket creator permissions or sign in again.':e.status===400?'Upload rejected. Check the file type, size and bucket settings.':'Image could not be saved. Please try again.')}
+   finally{setBusy(false);if(success&&alive(view,user))render(removing?'Image removed.':'Image saved.')}
+  }
+ }
+ render();modal.showModal();buttons[0][1].focus()
 }
 function characterDeleteButton(row,view,user){
  let deleting=false;
@@ -384,7 +440,10 @@ function characterDeleteButton(row,view,user){
 }
 function editor(row){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
-  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';f.append(el('p','Save your character first, then choose Edit images to manage the portrait and front, side and back references.'));const controls={},picker=tagPicker(row),gender=genderPicker(row);
+  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';
+  const imageBar=el('div',undefined,'editor-image-toolbar');let imageButton=null;
+  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton)});imageBar.append(imageButton);body.append(imageBar)}else f.append(el('p','Create the character first to add images.'));
+  const controls={},picker=tagPicker(row),gender=genderPicker(row);
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
@@ -398,13 +457,13 @@ function editor(row){
     e.preventDefault();if(saving||!alive(view,user))return;const data={};for(const [key] of fields){const value=controls[key].value.trim();if(key==='name'&&!value){status.hidden=false;status.textContent='Please enter a name.';controls[key].focus();return}if(!row||value!==String(row[key]??''))data[key]=value||null}
     if(gender.changed)data.gender=gender.value;
     if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
-    saving=true;save.disabled=true;cancel.disabled=true;status.hidden=false;status.textContent='Saving…';
+    saving=true;save.disabled=true;cancel.disabled=true;if(imageButton)imageButton.disabled=true;status.hidden=false;status.textContent='Saving…';
     try{
       if(picker.loaded&&picker.changed){const currentTags=await listTags();if(!alive(view,user))return;const oldIds=new Set(characterTagIds(row));if([...picker.selected].some(id=>!oldIds.has(id)&&!currentTags.some(t=>t.$id===id&&!t.isArchived))){status.textContent='A selected tag was archived or removed. Reopen the editor before assigning it.';return}}
       if(row){const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){status.textContent='Your friend may have edited this profile. Copy your unsaved changes before reopening it to avoid overwriting their work.';return}if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id)}
       else{const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
     }catch(e){if(alive(view,user)){if(!row&&e.status===409){try{const existing=await request(profilePath(createId));if(alive(view,user)&&existing?.$id){void openCharacter(createId);return}}catch{}}status.textContent=charsError(e)}}
-    finally{saving=false;save.disabled=false;cancel.disabled=false}
+    finally{saving=false;save.disabled=false;cancel.disabled=false;if(imageButton)imageButton.disabled=false}
   });
 }
 async function renderRecent(view){
@@ -452,46 +511,6 @@ async function loadPortrait(node){
     img.addEventListener('error',()=>{img.remove();URL.revokeObjectURL(url);state.url='';node.title='Portrait could not be decoded.'},{once:true});img.addEventListener('load',()=>{if(node.classList.contains('showcase-figure'))node.classList.add('has-art')},{once:true});img.src=url;node.append(img)
   }catch{if(node.isConnected)node.title='Portrait unavailable. Check artwork permissions and try refreshing.'}
 }
-function portraitControls(row,view,user,key='portraitId',state={busy:false}){
-  const full=key!=='portraitId',viewLabel=turnaroundViews.find(([k])=>k===key)?.[1],kind=full?viewLabel.toLowerCase()+' view':'portrait',ready=!full||Object.hasOwn(row,key);
-  const box=el('div');box.style.cssText='display:grid;gap:12px;margin:0 0 24px;max-width:700px';
-  box.className='profile-image-controls';box.append(el('h3',full?viewLabel+' view':'Portrait'));box.append(full?fullBodyFrame(row,key):portraitImage(row,'profile'));
-  box.append(el('p',key==='fullBodyId'?'Shown in the Characters showcase and Front view.':full?'Shown in the '+viewLabel+' view of this profile.':'Shown in Updated Characters on the homepage and the profile header.'));
-  if(!ready){box.append(el('p','Uploads will be available once the corresponding image column is available in Appwrite.','notice'));return box}
-  const label=el('label',(row[key]?'Replace ':'Upload ')+kind);label.style.cssText='display:grid;gap:8px;color:white;font:24px var(--heading)';
-  const file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';file.style.cssText='font:16px var(--body);max-width:100%;color:white';label.append(file);box.append(label);
-  const help=el('p','JPG, PNG, WebP or GIF · Up to 5 MB · Original file is uploaded without AI or compression.');help.style.margin='0';box.append(help);
-  const status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
-  const bar=flexBar();let saving=false;let pending=null;
-  function setStatus(message){status.hidden=false;status.textContent=message}
-  async function change(remove){
-    if(saving||state.busy||!alive(view,user))return;
-    const selected=file.files?.[0];
-    if(!remove&&(!selected||!imageTypes.has(selected.type)||!/\.(jpe?g|png|webp|gif)$/i.test(selected.name)||selected.size===0||selected.size>5000000)){setStatus('Choose a JPG, PNG, WebP or GIF image no larger than 5 MB.');return}
-    if(remove&&!confirm('Remove this '+kind+' from the character profile? The original file will remain in private storage.'))return;
-    saving=true;state.busy=true;upload.disabled=true;file.disabled=true;if(clear)clear.disabled=true;setStatus(remove?'Removing '+kind+'…':'Uploading '+kind+'…');
-    try{
-      const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
-      if(latest.$updatedAt!==row.$updatedAt){setStatus('This profile changed. Reopen it before changing the image.');return}
-      let id=null;
-      if(!remove){
-        if(!pending||pending.file!==selected)pending={file:selected,id:crypto.randomUUID()};
-        id=pending.id;const data=new FormData();data.append('fileId',id);data.append('file',selected,selected.name);
-        try{await artworkRequest(artworkPath,'POST',data)}catch(e){if(e.status!==409)throw e;const existing=await request(filePath(id));if(existing.sizeOriginal!==selected.size||existing.name!==selected.name||existing.chunksUploaded!==existing.chunksTotal)throw e}
-      }
-      if(!alive(view,user))return;
-      const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
-      if(fresh.$updatedAt!==row.$updatedAt){setStatus('Profile changed during upload. Your uploaded file remains private; reopen the profile and try again.');return}
-      await request(profilePath(row.$id),'PATCH',{data:{[key]:id}});
-      if(alive(view,user))void editCharacterImages(row.$id)
-    }catch(e){if(alive(view,user))setStatus(e.status===413?'The file exceeds the server upload limit. Choose a smaller image.':e.status===401||e.status===403?'Artwork access denied. Check the bucket creator permissions or sign in again.':e.status===400?'Upload rejected. Check the file type, size and bucket settings.':'Image could not be saved. Please try again.')}
-    finally{saving=false;state.busy=false;upload.disabled=false;file.disabled=false;if(clear)clear.disabled=false}
-  }
-  const upload=action('Save '+kind,()=>void change(false));const clear=row[key]?action('Remove '+kind,()=>void change(true)):null;bar.append(upload);if(clear)bar.append(clear);box.append(bar,status);
-  if(row[key]){const hint=el('p','Replacing or removing an image does not delete the previous file from storage.');hint.style.cssText='font-size:13px;margin:0';box.append(hint)}
-  return box
-}
-
 const plotDefaults=[
  {id:'mainstory',name:'Main Story',description:'The central storyline',icon:'book',motif:'city'},
  {id:'subplots',name:'Subplots',description:'Individual storylines',icon:'branch',motif:''},
@@ -768,6 +787,7 @@ neonTheme.textContent += "\n/* Palette-aware Plot decorations */\n.plot-workspac
 neonTheme.textContent += "\n/* Compact nested header menu, with account notification indicator. */\n.menu{max-height:min(75vh,620px);overflow-y:auto;overscroll-behavior:contain}\n.menu #add-content-toggle{justify-content:space-between;align-items:center}\n.menu-chevron{width:15px;height:15px;flex:none;transition:transform .15s ease}\n#add-content-toggle[aria-expanded=true] .menu-chevron{transform:rotate(180deg)}\n.menu-content-options{margin:0 12px 7px 17px;border-left:1px solid color-mix(in srgb,var(--cyan) 40%,transparent)}\n.menu .menu-content-options button{position:relative;padding:6px 12px 6px 20px;font-size:21px;line-height:1.3}\n.menu-content-options button::before{content:\"\";position:absolute;left:0;top:50%;width:10px;height:1px;background:color-mix(in srgb,var(--cyan) 40%,transparent)}\n.menu .menu-content-options button:hover{color:var(--cyan)}\n#profile{position:relative}\n.profile-notification-dot{position:absolute;right:2px;top:2px;width:13px;height:13px;border-radius:50%;background:var(--pink);border:2px solid #fff;box-shadow:0 0 8px var(--pink);pointer-events:none;animation:paradox-notification-pulse 1.6s ease-in-out infinite}\n@keyframes paradox-notification-pulse{0%,100%{opacity:1;box-shadow:0 0 8px var(--pink)}50%{opacity:.55;box-shadow:0 0 2px var(--pink)}}\n@media(prefers-reduced-motion:reduce){.profile-notification-dot{animation:none}.menu-chevron{transition:none}}\n";
 neonTheme.textContent += "\n/* Three-stop gender selector and compact profile symbol */\n.gender-picker{margin:0;padding:16px 18px 12px;border:1px solid #665780;min-width:0}\n.gender-picker legend{padding:0 8px;font:24px var(--heading);color:var(--cyan)}\n.gender-slider{position:relative;max-width:680px;margin:6px auto 0;--gender-node:clamp(34px,6vw,58px)}\n.gender-choices{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0}\n.gender-choice{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;min-height:145px;cursor:pointer;padding:0 2px 64px;text-align:center;color:#e7edf2;font:20px var(--heading);min-width:0}\n.gender-choice input{position:absolute;width:1px!important;height:1px;opacity:0;pointer-events:none}\n.gender-choice:has(input:focus-visible){outline:2px solid var(--cyan);outline-offset:3px;border-radius:4px}\n.gender-symbol{width:48px;height:48px;display:block;flex:none;filter:drop-shadow(0 0 5px color-mix(in srgb,currentColor 27%,transparent))}\n.gender-male{color:var(--cyan)}\n.gender-female{color:var(--pink)}\n.gender-nonbinary{color:var(--cyan)}\n.gender-choice .gender-symbol{width:60px;height:60px}\n.gender-choice-label{color:#e7edf2;font-size:clamp(14px,2.2vw,20px)}\n.gender-choice.chosen .gender-choice-label{color:white;text-shadow:0 0 8px currentColor}\n.gender-track{position:absolute;left:16.6667%;right:16.6667%;bottom:calc(var(--gender-node)/2 + 5px);height:0;pointer-events:none;z-index:2}\n.gender-rail{position:absolute;inset:auto 0;top:0;transform:translateY(-50%);height:30px;background:var(--cyan);border:4px solid white;box-shadow:0 0 8px color-mix(in srgb,var(--cyan) 28%,transparent);border-radius:8px;display:grid;align-items:center}\n.gender-stripe{height:9px;background:repeating-linear-gradient(135deg,var(--pink) 0 21px,#fff 22px 29px);border-block:2px solid white;z-index:3}\n.gender-stop,.gender-knob{position:absolute;left:calc(var(--stop)*50%);top:0;transform:translate(-50%,-50%);border-radius:50%;width:var(--gender-node);height:var(--gender-node);box-sizing:border-box}\n.gender-stop{background:white;border:4px solid white;box-shadow:inset 0 0 0 6px var(--cyan);z-index:1}\n.gender-rail{z-index:2;height:24px;border:0;border-block:4px solid white;border-radius:0}\n.gender-knob{width:calc(var(--gender-node) - 16px);height:calc(var(--gender-node) - 16px);background:var(--pink);box-shadow:0 3px 0 color-mix(in srgb,var(--pink) 55%,#111),0 0 10px color-mix(in srgb,var(--pink) 55%,transparent);z-index:4;transition:left .2s ease}\n.gender-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;color:#c3c7d5;font-size:13px}\n.gender-clear{background:none;border:0;color:var(--cyan);text-decoration:underline;font:14px var(--body);padding:4px}\n.gender-clear:disabled{opacity:.45}\n.profile-gender{display:grid;place-items:center;flex:0 0 62px;min-height:62px;background:#28323c;border:1px solid currentColor;box-shadow:0 0 6px color-mix(in srgb,currentColor 15%,transparent);align-self:stretch}\n.profile-gender .gender-symbol{width:39px;height:39px}\n.profile-gender.gender-nonbinary{border-image:linear-gradient(90deg,var(--cyan),var(--pink)) 1}\n.profile-facts{align-items:stretch}\n@media(max-width:570px){.gender-picker{padding:12px 8px}.gender-choice .gender-symbol{width:44px;height:44px}.gender-choice{min-height:125px;padding-bottom:50px}.gender-rail{height:19px}.gender-stripe{height:7px}.gender-stop{box-shadow:inset 0 0 0 4px var(--cyan);border-width:3px}.profile-gender{flex-basis:50px;min-height:52px}.profile-gender .gender-symbol{width:32px;height:32px}}\n@media(prefers-reduced-motion:reduce){.gender-knob{transition:none}}\n";
 neonTheme.textContent += "\n/* Refined gender slider: joined circular stops, glossy knob, soft neon depth. */\n.gender-choice{min-height:168px;padding-bottom:86px}\n.gender-choice-label{line-height:1.2}\n.gender-track{bottom:calc(var(--gender-node)/2 + 5px);filter:drop-shadow(0 0 5px color-mix(in srgb,var(--cyan) 28%,transparent)) drop-shadow(0 4px 5px #0005)}\n.gender-rail{inset:auto;top:0;width:calc(50% - var(--gender-node) + 18px);height:24px;z-index:1;background:linear-gradient(180deg,color-mix(in srgb,var(--cyan) 65%,white),var(--cyan) 38%,color-mix(in srgb,var(--cyan) 84%,#17232f));border-block:4px solid white;box-shadow:none}\n.gender-rail-0{left:calc(var(--gender-node)/2 - 9px)}\n.gender-rail-1{left:calc(50% + var(--gender-node)/2 - 9px)}\n.gender-stop{z-index:2;box-shadow:inset 0 0 0 6px var(--cyan),0 0 9px color-mix(in srgb,var(--cyan) 22%,transparent)}\n.gender-stripe{position:absolute;left:calc(var(--gender-node)/2 - 7px);right:calc(var(--gender-node)/2 - 7px);top:0;transform:translateY(-50%);height:10px;box-sizing:border-box;border-block:2px solid white;z-index:3}\n.gender-knob{background:radial-gradient(ellipse at 29% 21%,#fff9 0%,#fff4 24%,transparent 55%),radial-gradient(circle at 43% 35%,color-mix(in srgb,var(--pink) 52%,white),var(--pink) 57%,color-mix(in srgb,var(--pink) 65%,#30122c) 100%);box-shadow:inset 0 2px 3px #fff7,inset 0 -3px 4px color-mix(in srgb,var(--pink) 60%,#19101d),0 3px 0 color-mix(in srgb,var(--pink) 55%,#111),0 0 11px color-mix(in srgb,var(--pink) 45%,transparent)}\n.gender-footer{justify-content:flex-end;margin-top:8px}\n@media(max-width:570px){.gender-choice{min-height:145px;padding-bottom:70px}.gender-rail{height:19px;border-block-width:3px}.gender-stripe{height:8px}.gender-stop{box-shadow:inset 0 0 0 4px var(--cyan),0 0 7px color-mix(in srgb,var(--cyan) 22%,transparent)}}\n";
+neonTheme.textContent += "\n/* Character artwork editor: single-view modal within Edit profile. */\n.editor-image-toolbar{display:flex;justify-content:flex-end;margin:0 0 14px}\n.editor-image-toolbar .action{font-size:21px;padding:8px 18px}\ndialog.image-edit-dialog{box-sizing:border-box;width:min(960px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 32px);overflow:auto;padding:26px;background:color-mix(in srgb,var(--panel) 76%,var(--cyan) 9%,#18202a);border:1px solid color-mix(in srgb,var(--cyan) 46%,#596f80);color:var(--ink);box-shadow:0 12px 50px #0009}\ndialog.image-edit-dialog::backdrop{background:#07070ac9}\n.image-dialog-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:20px}\n.image-edit-dialog .image-dialog-tab{font:clamp(22px,3vw,38px)/1.15 var(--heading);padding:16px 5px;background:color-mix(in srgb,var(--cyan) 17%,#606978);border:2px solid var(--cyan);color:var(--cyan);min-width:0}\n.image-edit-dialog .image-dialog-tab.selected{background:color-mix(in srgb,var(--cyan) 34%,var(--panel));box-shadow:0 0 12px color-mix(in srgb,var(--cyan) 38%,transparent),inset 0 0 12px color-mix(in srgb,var(--cyan) 14%,transparent);text-shadow:0 0 6px color-mix(in srgb,var(--cyan) 45%,transparent)}\n.image-edit-dialog .image-dialog-tab:not(:disabled):hover{background:color-mix(in srgb,var(--cyan) 38%,var(--panel))}\n.image-edit-dialog .image-dialog-heading{font:clamp(26px,3vw,39px)/1.15 var(--heading);margin:0 0 22px;color:#f5f7fa;text-shadow:none}\n.image-dialog-grid{display:grid;grid-template-columns:minmax(0,39%) minmax(0,1fr);gap:26px;align-items:start}\n.image-dialog-preview{width:100%;min-width:0}\n.image-dialog-portrait>div{width:100%!important;max-width:none;border:2px solid var(--cyan);box-sizing:border-box}\n.image-dialog-full .showcase-figure{width:100%;aspect-ratio:.65;max-height:420px;color:var(--cyan);background:transparent}\n.image-dialog-inputs{min-width:0;display:grid;gap:12px;padding-top:3px}\n.image-dialog-inputs input{max-width:100%;width:100%;font:16px var(--body)}\n.image-edit-dialog .image-dialog-help,.image-edit-dialog .image-dialog-status{font:15px/1.6 var(--body);margin:0;color:#e5e9f1;overflow-wrap:anywhere}\n.image-edit-dialog .image-dialog-status{color:var(--cyan)}\n.image-dialog-footer{display:flex;gap:14px;margin-top:20px;align-items:center;flex-wrap:wrap}\n.image-edit-dialog .image-dialog-footer .action{font:clamp(22px,2.4vw,32px)/1.2 var(--heading);padding:10px 24px;min-width:130px;flex:0 1 24%}\n.image-edit-dialog .image-dialog-footer .image-dialog-cancel{margin-left:auto;background:#492b30;color:#ff9292;border:2px solid #ff8585;box-shadow:none}\n.image-edit-dialog .image-dialog-footer .image-dialog-cancel:not(:disabled):hover{background:#65383f;color:#ffd2d2}\n.image-edit-dialog button:disabled{opacity:.5;cursor:default}\n@media(max-width:600px){dialog.image-edit-dialog{padding:14px}.image-dialog-tabs{gap:6px;margin-bottom:16px}.image-edit-dialog .image-dialog-tab{font-size:20px;padding:10px 2px}.image-dialog-grid{grid-template-columns:1fr;gap:16px}.image-dialog-preview{max-width:220px;justify-self:center}.image-dialog-full .showcase-figure{max-height:270px}.image-dialog-footer{gap:8px}.image-edit-dialog .image-dialog-footer .action{min-width:0;flex:1;padding:9px 5px;font-size:21px}}\n";
 void initialize();
 
 
