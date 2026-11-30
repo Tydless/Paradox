@@ -1,6 +1,6 @@
 'use strict';let authorized=null,viewVersion=0;const main=document.querySelector('#main'),menu=document.querySelector('#menu'),hamb=document.querySelector('#hamb'),dialog=document.querySelector('#dialog');const portrait='<div class="portrait" aria-hidden="true"><svg viewBox="0 0 100 100"><circle cx="50" cy="43" r="18" fill="#6C8C94"/><path d="M15 100a35 39 0 0 1 70 0" fill="#6C8C94"/></svg><i></i></div>';const art='<div class="tile" aria-hidden="true"><svg class="gallery-icon" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="34" height="34"/><circle cx="27" cy="12" r="4"/><path d="M3 30l12-12 9 9 6-6 7 7"/></svg></div>';const panels=['<rect x="6" y="8" width="21" height="25"/><rect x="32" y="8" width="32" height="52"/><rect x="6" y="38" width="21" height="22"/><rect x="6" y="67" width="58" height="25"/>','<rect x="6" y="7" width="17" height="26"/><rect x="27" y="7" width="17" height="26"/><rect x="48" y="7" width="16" height="26"/><rect x="6" y="40" width="26" height="52"/><rect x="36" y="40" width="28" height="52"/>','<rect x="6" y="7" width="30" height="53"/><rect x="40" y="7" width="24" height="53"/><rect x="6" y="67" width="16" height="25"/><rect x="27" y="67" width="17" height="25"/><rect x="49" y="67" width="15" height="25"/>','<rect x="6" y="7" width="58" height="31"/><rect x="6" y="45" width="29" height="47"/><rect x="42" y="45" width="22" height="20"/><rect x="42" y="72" width="22" height="20"/>'];const comic=panels.map(p=>'<div class="tile" aria-hidden="true"><svg viewBox="0 0 70 100" fill="#d8d8d8">'+p+'</svg></div>').join('');
 function home(){return `<div class="layout"><div class="left"><section class="panel"><h2>Newly added</h2><div class="panel-inner"><p class="empty">Nothing added yet.<small>Your latest project activity will appear here.</small></p><div class="activity" aria-hidden="true">${'<div class="skeleton"><span></span><i></i></div>'.repeat(3)}</div></div></section><section class="panel"><h2><a href="#characters">Updated Characters</a></h2><div class="panel-inner"><p class="empty">No characters yet.</p><div class="portraits">${portrait.repeat(3)}</div></div></section></div><section class="panel"><h2><a href="#gallery">Gallery</a></h2><div class="panel-inner" style="flex:0;padding-bottom:0"><p class="empty" style="margin-bottom:0">No artwork yet.</p></div><div class="media">${art.repeat(4)}</div></section><section class="panel"><h2><a href="#comic">Comic</a></h2><div class="panel-inner" style="flex:0;padding-bottom:0"><p class="empty" style="margin-bottom:0">No comic pages yet.</p></div><div class="media">${comic}</div></section></div>`}
-const sections={plot:['Plot','Your story starts here.','Story arcs, chapters, scenes, worldbuilding and ideas will live here.','Add plot entry'],characters:['Characters','An empty cast awaits.','Create your own profiles, categories, character art and relationships.','Add character'],gallery:['Gallery','Your shared art collection.','Organize original artwork and references in albums, with credits and links to characters.','Upload artwork'],comic:['Comic','Your first chapter awaits.','Manage chapters and comic pages, then read them in a clean reader.','Add chapter']};function show(route){if(!authorized){main.hidden=true;return}const view=++viewVersion; main.dataset.section=route; if(/^creator\/[a-zA-Z0-9._-]{1,36}$/.test(route)){document.querySelectorAll('.nav a').forEach(a=>a.removeAttribute('aria-current'));document.title='Creator profile — Paradox';closeMenu();void renderLinkedCreator(route.slice(8),view);return} if(route==='profile'||route==='settings/profile'){document.querySelectorAll('.nav a').forEach(a=>a.removeAttribute('aria-current'));document.title=(route==='profile'?'My profile':'Profile settings')+' — Paradox';closeMenu();if(route==='profile')renderCreatorProfile();else renderCreatorProfileSettings();return} if(route==='settings'||route==='settings/tags'){document.querySelectorAll('.nav a').forEach(a=>a.removeAttribute('aria-current'));document.title='Settings — Paradox';closeMenu();if(route==='settings/tags')void manageCharacterTags();else renderSettings();return} if(route==='plot'||route.startsWith('plot/')){document.querySelectorAll('.nav a').forEach(a=>{if(a.hash==='#plot')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});document.title='Plot — Paradox';closeMenu();renderPlotHub(route);return} if(route==='characters'||route==='characters/new'||/^characters\/profile\/[a-zA-Z0-9._-]{1,36}$/.test(route)){document.querySelectorAll('.nav a').forEach(a=>{if(a.hash==='#characters')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});document.title='Characters — Paradox';closeMenu();if(route==='characters/new'){history.replaceState(null,'','#characters');editor(null)}else if(route.startsWith('characters/profile/'))void openCharacter(route.slice('characters/profile/'.length));else void renderCharacters(view);return}const s=Object.hasOwn(sections,route)?sections[route]:undefined;main.innerHTML=s?`<div class="section"><section class="panel"><h2>${s[0]}</h2><div class="panel-inner"><h3>${s[1]}</h3><p>${s[2]}</p><p class="notice">You are signed in. Editing and private storage will be enabled in the next stage.</p><button class="action" data-tool="${s[3]}">${s[3]}</button></div></section></div>`:home();document.querySelectorAll('.nav a').forEach(a=>{if(a.hash==='#'+route)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});document.title=(s?s[0]+' — ':'')+'Paradox';closeMenu();if(!s)void renderRecent(view)}
+const sections={plot:['Plot','Your story starts here.','Story arcs, chapters, scenes, worldbuilding and ideas will live here.','Add plot entry'],characters:['Characters','An empty cast awaits.','Create your own profiles, categories, character art and relationships.','Add character'],gallery:['Gallery','Your shared art collection.','Organize original artwork and references in albums, with credits and links to characters.','Upload artwork'],comic:['Comic','Your first chapter awaits.','Manage chapters and comic pages, then read them in a clean reader.','Add chapter']};function show(route){if(!authorized){main.hidden=true;return}const view=++viewVersion; main.dataset.section=route; if(route==='messages'||route==='tasks'){document.querySelectorAll('.nav a').forEach(a=>a.removeAttribute('aria-current'));closeMenu();document.title=(route==='messages'?'Direct messages':'Tasks')+' — Paradox';if(route==='messages')void renderDirectMessages(view);else void renderTaskPage(view);return} if(/^creator\/[a-zA-Z0-9._-]{1,36}$/.test(route)){document.querySelectorAll('.nav a').forEach(a=>a.removeAttribute('aria-current'));document.title='Creator profile — Paradox';closeMenu();void renderLinkedCreator(route.slice(8),view);return} if(route==='profile'||route==='settings/profile'){document.querySelectorAll('.nav a').forEach(a=>a.removeAttribute('aria-current'));document.title=(route==='profile'?'My profile':'Profile settings')+' — Paradox';closeMenu();if(route==='profile')renderCreatorProfile();else renderCreatorProfileSettings();return} if(route==='settings'||route==='settings/tags'){document.querySelectorAll('.nav a').forEach(a=>a.removeAttribute('aria-current'));document.title='Settings — Paradox';closeMenu();if(route==='settings/tags')void manageCharacterTags();else renderSettings();return} if(route==='plot'||route.startsWith('plot/')){document.querySelectorAll('.nav a').forEach(a=>{if(a.hash==='#plot')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});document.title='Plot — Paradox';closeMenu();renderPlotHub(route);return} if(route==='characters'||route==='characters/new'||/^characters\/profile\/[a-zA-Z0-9._-]{1,36}$/.test(route)){document.querySelectorAll('.nav a').forEach(a=>{if(a.hash==='#characters')a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});document.title='Characters — Paradox';closeMenu();if(route==='characters/new'){history.replaceState(null,'','#characters');editor(null)}else if(route.startsWith('characters/profile/'))void openCharacter(route.slice('characters/profile/'.length));else void renderCharacters(view);return}const s=Object.hasOwn(sections,route)?sections[route]:undefined;main.innerHTML=s?`<div class="section"><section class="panel"><h2>${s[0]}</h2><div class="panel-inner"><h3>${s[1]}</h3><p>${s[2]}</p><p class="notice">You are signed in. Editing and private storage will be enabled in the next stage.</p><button class="action" data-tool="${s[3]}">${s[3]}</button></div></section></div>`:home();document.querySelectorAll('.nav a').forEach(a=>{if(a.hash==='#'+route)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});document.title=(s?s[0]+' — ':'')+'Paradox';closeMenu();if(!s)void renderRecent(view)}
 /* Header menu: content creation disclosure and future unread indicator. */
 menu.innerHTML='<button type="button" data-tool="My profile">◎ My profile</button><button type="button" data-tool="Direct messages">▤ Direct messages</button><hr><button type="button" id="add-content-toggle" aria-expanded="false" aria-controls="add-content-options"><span>＋ Add new content</span><svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button><div id="add-content-options" class="menu-content-options" hidden><button type="button" data-tool="Menu add plot">Plot</button><button type="button" data-tool="Add character">Character</button><button type="button" data-tool="Menu add art">Art</button><button type="button" data-tool="Menu add comic">Comic</button></div><hr><button type="button" data-tool="Settings">⚙ Settings</button><button type="button" data-tool="Backup &amp; export">↓ Backup &amp; export</button><button type="button" data-tool="Log out">↪ Log out</button>';
 const addContentToggle=document.querySelector('#add-content-toggle'),addContentOptions=document.querySelector('#add-content-options'),profileButton=document.querySelector('#profile');
@@ -8,7 +8,7 @@ function setContentMenuExpanded(expanded){addContentOptions.hidden=!expanded;add
 addContentToggle.addEventListener('click',()=>setContentMenuExpanded(addContentOptions.hidden));
 const notificationDot=document.createElement('span');notificationDot.className='profile-notification-dot';notificationDot.hidden=true;notificationDot.setAttribute('aria-hidden','true');profileButton.append(notificationDot);
 function setUnreadNotificationCount(count){const unread=Number.isFinite(count)&&count>0;notificationDot.hidden=!unread;profileButton.setAttribute('aria-label',unread?'My profile — unread notifications':'My profile');if(unread)profileButton.title='Unread notifications';else profileButton.removeAttribute('title')}
-function closeMenu(){setContentMenuExpanded(false);menu.hidden=true;hamb.setAttribute('aria-expanded','false');hamb.setAttribute('aria-label','Open menu')}hamb.addEventListener('click',()=>{if(!menu.hidden){closeMenu();return}menu.hidden=false;hamb.setAttribute('aria-expanded','true');hamb.setAttribute('aria-label','Close menu')});document.addEventListener('click',e=>{const btn=e.target.closest('[data-tool]');if(btn){openTool(btn.dataset.tool);return}if(!e.target.closest('#menu,#hamb'))closeMenu()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){closeMenu();hamb.focus()}});document.querySelector('#profile').addEventListener('click',()=>openTool('My profile'));function openTool(name){closeMenu();if(!authorized)return;if(name==='Log out'){void logout();return}if(name==='Settings'){if(location.hash==='#settings')show('settings');else location.hash='settings';return}if(name==='Idea board'){location.hash='plot/ideas';return}if(name==='Add character'){if(location.hash==='#characters')show('characters/new');else location.hash='characters/new';return}if(name==='Menu add plot'||name==='Menu add art'||name==='Menu add comic'){const target=name==='Menu add plot'?'plot':name==='Menu add art'?'gallery':'comic';if(location.hash==='#'+target)show(target);else location.hash=target;return}if(name==='My profile'){if(location.hash==='#profile')show('profile');else location.hash='profile';return}document.querySelector('#dialog-title').textContent=name;document.querySelector('#dialog-text').textContent='This feature is planned for a later development stage. Shared content storage and messaging are not configured yet.';dialog.showModal()}document.querySelector('#close').addEventListener('click',()=>dialog.close());window.addEventListener('hashchange',()=>show(location.hash.slice(1)));show(location.hash.slice(1));
+function closeMenu(){setContentMenuExpanded(false);menu.hidden=true;hamb.setAttribute('aria-expanded','false');hamb.setAttribute('aria-label','Open menu')}hamb.addEventListener('click',()=>{if(!menu.hidden){closeMenu();return}menu.hidden=false;hamb.setAttribute('aria-expanded','true');hamb.setAttribute('aria-label','Close menu')});document.addEventListener('click',e=>{const btn=e.target.closest('[data-tool]');if(btn){openTool(btn.dataset.tool);return}if(!e.target.closest('#menu,#hamb'))closeMenu()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){closeMenu();hamb.focus()}});document.querySelector('#profile').addEventListener('click',()=>openTool('My profile'));function openTool(name){closeMenu();if(!authorized)return;if(name==='Log out'){void logout();return}if(name==='Settings'){if(location.hash==='#settings')show('settings');else location.hash='settings';return}if(name==='Idea board'){location.hash='plot/ideas';return}if(name==='Add character'){if(location.hash==='#characters')show('characters/new');else location.hash='characters/new';return}if(name==='Menu add plot'||name==='Menu add art'||name==='Menu add comic'){const target=name==='Menu add plot'?'plot':name==='Menu add art'?'gallery':'comic';if(location.hash==='#'+target)show(target);else location.hash=target;return}if(name==='Direct messages'){if(location.hash==='#messages')show('messages');else location.hash='messages';return}if(name==='My profile'){if(location.hash==='#profile')show('profile');else location.hash='profile';return}document.querySelector('#dialog-title').textContent=name;document.querySelector('#dialog-text').textContent='This feature is planned for a later development stage. Shared content storage and messaging are not configured yet.';dialog.showModal()}document.querySelector('#close').addEventListener('click',()=>dialog.close());window.addEventListener('hashchange',()=>show(location.hash.slice(1)));show(location.hash.slice(1));
 
 const endpoint='https://fra.cloud.appwrite.io/v1';
 const project='6b0d3fff002d8ebe875e';
@@ -28,13 +28,13 @@ async function request(path,method='GET',body){
   try{return JSON.parse(raw)}catch{return raw}
 }
 function lock(message=''){
-  authorized=null;refreshCreatorAvatar();setUnreadNotificationCount(0);applyPersonalTheme(null);++viewVersion;showcaseTags.clear();showcaseSearch='';showcasePage=0;main.replaceChildren();main.hidden=true;nav.hidden=true;tools.hidden=true;closeMenu();
+  authorized=null;stopWorkspacePolling();refreshCreatorAvatar();setUnreadNotificationCount(0);applyPersonalTheme(null);++viewVersion;showcaseTags.clear();showcaseSearch='';showcasePage=0;main.replaceChildren();main.hidden=true;nav.hidden=true;tools.hidden=true;closeMenu();
   if(dialog.open)dialog.close();
   gate.hidden=false;notice.textContent=message;footer.textContent='PARADOX / Private workspace · Sign-in required · Content storage not configured.';
 }
 function unlock(user){
   authorized=user;applyPersonalTheme(user.prefs?.paradoxAppearance);refreshCreatorAvatar();gate.hidden=true;nav.hidden=false;tools.hidden=false;main.hidden=false;notice.textContent='';
-  footer.textContent='PARADOX / Signed in · Characters database connected · Portrait uploads, character tags and Plot categories available · Other sections pending.';show(location.hash.slice(1)||'home');
+  footer.textContent='PARADOX / Signed in · Characters database connected · Portrait uploads, character tags and Plot categories available · Other sections pending.';show(location.hash.slice(1)||'home');startWorkspacePolling();
 }
 async function accept(user){
   if(!user||!Array.isArray(user.labels)||!user.labels.includes(creatorLabel)){
@@ -827,8 +827,11 @@ function renderCreatorProfile(){
  const body=characterShell('My profile');body.classList.add('creator-profile-page');
  const head=el('div',undefined,'creator-profile-head'),info=el('div',undefined,'creator-profile-info');
  info.append(el('h1',authorized.name||'Creator'),el('p','Paradox creator'));
- head.append(creatorAvatarFrame(authorized),info,action('Profile settings',()=>{location.hash='settings/profile'}));body.append(head);
- const tasks=el('section',undefined,'settings-card creator-task-area');tasks.append(el('h3','My tasks'),el('p','Task organization is not connected yet.','tag-helper'));body.append(tasks);
+ const pronouns=el('p','','creator-pronouns');pronouns.hidden=true;info.append(pronouns);
+ const actions=el('div',undefined,'creator-profile-actions');actions.append(action('Profile settings',()=>{location.hash='settings/profile'}),action('Direct messages',()=>{location.hash='messages'}));
+ head.append(creatorAvatarFrame(authorized),info,actions);body.append(head);
+ const user=authorized.$id,view=viewVersion;void syncWorkspaceCreator().then(record=>{if(alive(view,user)&&record.pronouns){pronouns.textContent=record.pronouns;pronouns.hidden=false}}).catch(()=>{});
+ const tasks=el('section',undefined,'settings-card creator-task-area');body.append(tasks);void mountTasks(tasks,view,user,'mine');
 
 }
 async function renderLinkedCreator(characterId,view){
@@ -842,6 +845,12 @@ async function renderLinkedCreator(characterId,view){
   const head=el('div',undefined,'creator-profile-head'),info=el('div',undefined,'creator-profile-info');
   info.append(el('h1',name),el('p','Paradox creator'));
   head.append(creatorAvatarFrame({name}),info);body.append(head);
+  void listWorkspaceCreators().then(creators=>{
+   if(!alive(view,user))return;const matches=creators.filter(c=>id?c.$id===id:c.name===name);if(matches.length!==1)return;const c=matches[0];
+   if(c.pronouns)info.append(el('p',c.pronouns,'creator-pronouns'));
+   if(c.avatarId){const frame=creatorAvatarFrame({name:c.name,$id:user,prefs:{paradoxAvatarId:c.avatarId}});head.firstElementChild.replaceWith(frame)}
+   if(c.$id!==user)head.append(action('Direct message',()=>{location.hash='messages'}));
+  }).catch(()=>{});
   const section=el('section',undefined,'settings-card');section.append(el('h3','Created characters'));const loading=el('p','Loading characters…','tag-helper');section.append(loading);body.append(section);
   try{
    const rows=await listCharacters();if(!alive(view,user))return;
@@ -857,6 +866,7 @@ function renderCreatorProfileSettings(){
  const user=authorized.$id,view=viewVersion,body=characterShell('Profile settings');
  body.classList.add('creator-profile-settings');
  const back=action('← My profile',()=>{location.hash='profile'});body.append(back);
+ const personal=el('section',undefined,'settings-card');body.append(personal);void mountCreatorPronouns(personal,view,user);
  const card=el('section',undefined,'settings-card');card.append(el('h3','Change profile picture'));
  const grid=el('div',undefined,'creator-avatar-grid'),preview=el('div',undefined,'creator-avatar-preview-wrap'),controls=el('div',undefined,'creator-avatar-controls');
  const input=el('input');input.type='file';input.accept='.jpg,.jpeg,.png,.webp,.gif';input.setAttribute('aria-label','Choose profile picture');
@@ -884,7 +894,7 @@ function renderCreatorProfileSettings(){
    const saved=await request('/account/prefs','PATCH',{prefs:next});
    if(authorized?.$id!==user)return;
    authorized.prefs=saved&&typeof saved==='object'&&!Array.isArray(saved)?saved:next;
-   refreshCreatorAvatar();
+   refreshCreatorAvatar();void syncWorkspaceCreator().catch(()=>{});
    pending=null;input.value='';
    if(alive(view,user))message(removing?'Profile picture removed.':'Profile picture saved.');
   }catch(e){if(alive(view,user))message(e.status===401||e.status===403?'Access denied. Check your account and artwork bucket permissions.':'Could not save your profile picture. Please try again.')}
@@ -895,6 +905,154 @@ function renderCreatorProfileSettings(){
 neonTheme.textContent += ".creator-header-avatar{position:absolute;inset:0;border-radius:50%;overflow:hidden;pointer-events:none}.profile-notification-dot{z-index:3}.creator-profile-page,.creator-profile-settings{display:grid;gap:20px}.creator-profile-head{display:flex;align-items:center;gap:24px;padding-bottom:20px;border-bottom:1px solid #77678d;flex-wrap:wrap}.creator-avatar-preview{position:relative;display:grid;place-items:center;width:140px;aspect-ratio:1;border:2px solid var(--cyan);border-radius:50%;background:#293640;color:var(--cyan);font:48px var(--heading);overflow:hidden;flex:none;box-shadow:0 0 10px #29e8f120}.creator-profile-info{flex:1;min-width:120px}.creator-profile-info h1{font:clamp(34px,5vw,58px) var(--heading);color:var(--cyan);margin:0;text-shadow:0 0 8px color-mix(in srgb,var(--cyan) 35%,transparent)}.creator-profile-info p{margin:5px 0;color:var(--pink)}.creator-avatar-grid{display:grid;grid-template-columns:160px minmax(0,1fr);gap:24px;align-items:start}.creator-avatar-controls{display:grid;gap:10px;min-width:0}.creator-avatar-controls input{max-width:100%;width:100%}.creator-shortcuts{display:flex;gap:12px;flex-wrap:wrap}.creator-shortcuts a{text-decoration:none}.creator-profile-settings>.action{justify-self:start}@media(max-width:600px){.creator-avatar-grid{grid-template-columns:1fr;gap:15px}.creator-avatar-preview{width:105px}.creator-profile-head{gap:14px}}";
 neonTheme.textContent += ".character-creator-credit{margin:10px 0 0;text-align:center;font:14px/1.5 var(--body);color:#c1c5d1;overflow-wrap:anywhere}.character-creator-credit strong{color:var(--cyan);font-weight:500}.legacy-creator-box{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.legacy-creator-field{display:grid;gap:6px;flex:1;min-width:180px;color:var(--ink);font:24px var(--heading)}.legacy-creator-field input{width:100%;padding:12px;font:16px var(--body)}.legacy-creator-box .action{font-size:17px;padding:8px 12px}";
 neonTheme.textContent += ".character-creator-credit .creator-credit-link{color:var(--cyan);font-weight:500;text-decoration:none}.creator-credit-link:hover,.creator-credit-link:focus-visible{text-decoration:underline;text-shadow:0 0 6px var(--cyan)}.creator-character-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:16px}.creator-character-link{text-align:center;color:var(--cyan);text-decoration:none;padding:8px;overflow-wrap:anywhere}.creator-character-link:hover{text-decoration:underline}.creator-profile-page>.action{justify-self:start}";
+
+/* Private two-creator collaboration workspace. Fixed table IDs; no server keys in browser. */
+const workspaceTables={creators:'creatorprofiles',tasks:'creatortasks',messages:'directmessages'};
+const workspaceBase=characterPath.slice(0,characterPath.indexOf('/tables/',10))+'/tables/';
+const workspacePath=key=>workspaceBase+workspaceTables[key]+'/rows';
+const workspaceRow=(key,id)=>workspacePath(key)+'/'+encodeURIComponent(id);
+const workspaceStates=['To do','In progress','Needs discussion','Completed'];
+const workspaceValidId=id=>typeof id==='string'&&/^[a-zA-Z0-9._-]{1,36}$/.test(id);
+function workspaceError(e){return e.status===404?'Workspace table not found. Finish the Appwrite table setup.':e.status===400?'Appwrite rejected the data. Check table columns and indexes.':e.status===401||e.status===403?'Access denied. Check creator permissions and sign in again.':'Unable to connect. Please try again.'}
+async function workspaceRows(key,{limit=100,cursor='',recipient='',ascending=false}={}){
+ const params=new URLSearchParams();
+ params.append('queries[]',JSON.stringify({method:ascending?'orderAsc':'orderDesc',attribute:'$createdAt',values:[]}));
+ params.append('queries[]',JSON.stringify({method:'limit',values:[limit]}));
+ if(cursor)params.append('queries[]',JSON.stringify({method:'cursorAfter',values:[cursor]}));
+ if(recipient)params.append('queries[]',JSON.stringify({method:'equal',attribute:'recipientId',values:[recipient]}));
+ const result=await request(workspacePath(key)+'?'+params);if(!Array.isArray(result?.rows))throw Error('Invalid response');return result.rows
+}
+async function workspaceAll(key,max=1000){const out=[];let cursor='';while(out.length<max){const limit=Math.min(100,max-out.length),rows=await workspaceRows(key,{limit,cursor});out.push(...rows);if(rows.length<limit||!rows.at(-1)?.$id||rows.at(-1).$id===cursor)break;cursor=rows.at(-1).$id}return out}
+let workspaceRegistration=null;
+function syncWorkspaceCreator(){
+ if(!authorized)return Promise.reject(Error('Not signed in'));
+ const user=authorized.$id;
+ if(workspaceRegistration?.user===user)return workspaceRegistration.promise;
+ const promise=(async()=>{
+  const account=authorized,data={name:String(account.name||'Creator').slice(0,150),avatarId:creatorAvatarId(account)};
+  let row;
+  try{row=await request(workspaceRow('creators',user))}catch(e){if(e.status!==404)throw e}
+  if(authorized?.$id!==user)throw Error('Account changed');
+  if(!row){
+   try{return await request(workspacePath('creators'),'POST',{rowId:user,data,permissions:['update("user:'+user+'")']})}
+   catch(e){if(e.status!==409)throw e;row=await request(workspaceRow('creators',user))}
+  }
+  if(authorized?.$id!==user)throw Error('Account changed');
+  if(row.name!==data.name||(row.avatarId||null)!==data.avatarId)return await request(workspaceRow('creators',user),'PATCH',{data});
+  return row
+ })();
+ workspaceRegistration={user,promise};promise.finally(()=>{if(workspaceRegistration?.promise===promise)workspaceRegistration=null}).catch(()=>{});return promise
+}
+async function listWorkspaceCreators(){await syncWorkspaceCreator();return (await workspaceAll('creators',100)).filter(c=>workspaceValidId(c.$id)&&typeof c.name==='string')}
+function workspaceField(label,control){const wrap=el('label',label,'workspace-field');wrap.append(control);return wrap}
+function mountCreatorPronouns(host,view,user){
+ host.append(el('h3','Pronouns'));const input=el('input');input.maxLength=100;input.placeholder='e.g. she/her, he/him, they/them';input.disabled=true;
+ const status=el('p','Loading…','tag-helper');status.setAttribute('role','status');
+ const save=action('Save pronouns',async()=>{if(!alive(view,user))return;save.disabled=input.disabled=true;try{await request(workspaceRow('creators',user),'PATCH',{data:{pronouns:input.value.trim()||null}});if(alive(view,user))status.textContent='Pronouns saved.'}catch(e){if(alive(view,user))status.textContent=workspaceError(e)}finally{if(alive(view,user))save.disabled=input.disabled=false}});
+ save.disabled=true;host.append(workspaceField('Optional',input),save,status);
+ void syncWorkspaceCreator().then(row=>{if(alive(view,user)){input.value=row.pronouns||'';input.disabled=save.disabled=false;status.textContent=''}}).catch(e=>{if(alive(view,user))status.textContent=workspaceError(e)})
+}
+function renderTaskPage(view){const user=authorized.$id,body=characterShell('Tasks');body.append(action('← My profile',()=>{location.hash='profile'}));const host=el('section',undefined,'settings-card');body.append(host);return mountTasks(host,view,user,'all')}
+async function mountTasks(host,view,user,initial='mine'){
+ let mode=initial,rows=[],creators=[],characters=[],busy=false;
+ const header=el('div',undefined,'workspace-toolbar'),title=el('h3','Tasks'),filters=el('div',undefined,'workspace-tabs');
+ const tabs=[['mine','My tasks'],['all','All tasks'],['completed','Completed']].map(([key,label])=>{const b=action(label,()=>{mode=key;draw()});filters.append(b);return [key,b]});
+ const add=action('+ Add task',()=>editTask(null)),refresh=action('Refresh',()=>void load());add.disabled=true;header.append(title,add,refresh);
+ const summary=el('p','','tag-helper'),list=el('div',undefined,'workspace-task-list'),status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
+ host.replaceChildren(header,filters,summary,list,status);
+ const name=id=>creators.find(c=>c.$id===id)?.name||'Creator';
+ function message(t){status.hidden=!t;status.textContent=t}
+ function draw(){
+  if(!alive(view,user))return;
+  for(const [key,b] of tabs){b.classList.toggle('selected',key===mode);b.setAttribute('aria-pressed',String(key===mode))}
+  const mine=rows.filter(t=>Array.isArray(t.assigneeIds)&&t.assigneeIds.includes(user));
+  summary.textContent=mine.filter(t=>t.status==='Completed').length+' of '+mine.length+' assigned tasks completed';
+  const visible=rows.filter(t=>mode==='completed'?t.status==='Completed':t.status!=='Completed'&&(mode==='all'||(t.assigneeIds||[]).includes(user)));
+  list.replaceChildren();if(!visible.length)list.append(el('p',mode==='completed'?'No completed tasks yet.':'No tasks here yet.','tag-helper'));
+  for(const task of visible){
+   const item=el('article',undefined,'workspace-task'),top=el('div',undefined,'workspace-toolbar'),heading=el('h4',task.title),state=el('span',task.status||'To do','workspace-state');
+   state.dataset.state=task.status||'To do';top.append(heading,state,action('Edit',()=>editTask(task)));item.append(top);
+   if(task.description)item.append(el('p',task.description,'workspace-task-description'));
+   item.append(el('p','Assigned to: '+((task.assigneeIds||[]).map(name).join(', ')||'Unassigned')+(task.dueDate?' · Due '+task.dueDate:''),'tag-helper'));
+   if(task.characterId){const link=el('a',characters.find(c=>c.$id===task.characterId)?.name||'Linked character','creator-credit-link');link.href='#characters/profile/'+encodeURIComponent(task.characterId);item.append(link)}
+   const done=action(task.status==='Completed'?'Reopen':'Mark completed',async()=>{done.disabled=true;try{const current=await request(workspaceRow('tasks',task.$id));if(!alive(view,user))return;if(current.$updatedAt!==task.$updatedAt){await load();message('Task changed elsewhere. Review it before updating.');return}await request(workspaceRow('tasks',task.$id),'PATCH',{data:{status:task.status==='Completed'?'To do':'Completed'}});if(alive(view,user))await load()}catch(e){if(alive(view,user))message(workspaceError(e))}finally{done.disabled=false}});item.append(done);list.append(item)
+  }
+ }
+ async function load(){if(busy||!alive(view,user))return;busy=true;add.disabled=refresh.disabled=true;message('Loading tasks…');try{const result=await Promise.all([listWorkspaceCreators(),workspaceAll('tasks'),listCharacters().catch(()=>[])]);if(!alive(view,user))return;[creators,rows,characters]=result;message('');draw();add.disabled=false}catch(e){if(alive(view,user))message(workspaceError(e))}finally{busy=false;refresh.disabled=false}}
+ function editTask(task){
+  if(!alive(view,user)||host.querySelector('dialog'))return;
+  const dialog=el('dialog',undefined,'workspace-dialog'),form=el('form',undefined,'workspace-form');dialog.setAttribute('aria-label',task?'Edit task':'New task');
+  const title=el('input');title.required=true;title.maxLength=200;title.value=task?.title||'';
+  const description=el('textarea');description.maxLength=10000;description.rows=4;description.value=task?.description||'';
+  const state=el('select');for(const s of workspaceStates)state.append(new Option(s,s));state.value=task?.status||'To do';
+  const date=el('input');date.type='date';date.value=task?.dueDate||'';
+  const character=el('select');character.append(new Option('No linked character',''));for(const c of characters)character.append(new Option(c.name||'Unnamed',c.$id));if(task?.characterId&&!characters.some(c=>c.$id===task.characterId))character.append(new Option('Existing linked character',task.characterId));character.value=task?.characterId||'';
+  const assigned=el('fieldset',undefined,'workspace-assignees');assigned.append(el('legend','Assign to'));const checks=[];
+  const existing=new Set(task?.assigneeIds??[user]),options=[...creators];for(const id of existing)if(!options.some(c=>c.$id===id))options.push({$id:id,name:'Existing creator'});
+  for(const c of options){const check=el('input');check.type='checkbox';check.checked=existing.has(c.$id);const label=el('label');label.append(check,document.createTextNode(c.name));assigned.append(label);checks.push([c.$id,check])}
+  const msg=el('p','','notice');msg.hidden=true;msg.setAttribute('role','status');
+  const footer=el('div',undefined,'workspace-toolbar'),save=el('button','Save task','action');save.type='submit';let saving=false,createId=crypto.randomUUID();
+  const cancel=action('Cancel',()=>{if(!saving)dialog.close()});footer.append(save,cancel);
+  if(task){const remove=action('Delete task',async()=>{if(saving||!confirm('Delete this task for both creators?'))return;saving=true;save.disabled=cancel.disabled=remove.disabled=true;try{const fresh=await request(workspaceRow('tasks',task.$id));if(!alive(view,user))return;if(fresh.$updatedAt!==task.$updatedAt)throw Error('Changed elsewhere');await request(workspaceRow('tasks',task.$id),'DELETE');if(alive(view,user)){dialog.close();await load()}}catch(e){msg.hidden=false;msg.textContent=e.status?workspaceError(e):'Task changed elsewhere. Reopen it before deleting.'}finally{saving=false;save.disabled=cancel.disabled=remove.disabled=false}});footer.append(remove)}
+  form.append(el('h3',task?'Edit task':'New task'),workspaceField('Title',title),workspaceField('Description',description),assigned,workspaceField('Status',state),workspaceField('Due date (optional)',date),workspaceField('Linked character (optional)',character),msg,footer);dialog.append(form);host.append(dialog);dialog.addEventListener('cancel',e=>{if(saving)e.preventDefault()});dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  form.addEventListener('submit',async e=>{e.preventDefault();if(saving||!alive(view,user)||!title.value.trim())return;
+   saving=true;save.disabled=cancel.disabled=true;msg.hidden=false;msg.textContent='Saving…';
+   const data={title:title.value.trim(),description:description.value.trim()||null,status:state.value,assigneeIds:checks.filter(([,c])=>c.checked).map(([id])=>id),dueDate:date.value||null,characterId:character.value||null};
+   try{if(task){const fresh=await request(workspaceRow('tasks',task.$id));if(!alive(view,user))return;if(fresh.$updatedAt!==task.$updatedAt){msg.textContent='Task changed elsewhere. Close and reopen it before saving.';return}await request(workspaceRow('tasks',task.$id),'PATCH',{data})}else{data.creatorId=user;await request(workspacePath('tasks'),'POST',{rowId:createId,data,permissions:[]})}if(alive(view,user)){dialog.close();await load()}}catch(e){if(alive(view,user))msg.textContent=workspaceError(e)}finally{saving=false;save.disabled=cancel.disabled=false}
+  });dialog.showModal()
+ }
+ await load()
+}
+let workspacePoll=null,chatPoll=null,notificationBusy=false;
+function stopWorkspacePolling(){clearInterval(workspacePoll);clearInterval(chatPoll);workspacePoll=chatPoll=null}
+function workspaceReadKey(user){return 'paradox:lastReadMessage:'+user}
+function lastMessageRead(user){try{return localStorage.getItem(workspaceReadKey(user))||''}catch{return ''}}
+function markMessagesRead(user,stamp){try{if(stamp>lastMessageRead(user))localStorage.setItem(workspaceReadKey(user),stamp)}catch{}setUnreadNotificationCount(0)}
+async function pollWorkspaceUnread(){if(!authorized||document.hidden||notificationBusy||main.dataset.section==='messages')return;const user=authorized.$id;notificationBusy=true;try{const rows=await workspaceRows('messages',{limit:1,recipient:user});if(authorized?.$id===user&&main.dataset.section!=='messages')setUnreadNotificationCount(rows.some(r=>r.$createdAt>lastMessageRead(user))?1:0)}catch{}finally{notificationBusy=false}}
+function startWorkspacePolling(){stopWorkspacePolling();void syncWorkspaceCreator().catch(()=>{});void pollWorkspaceUnread();workspacePoll=setInterval(()=>void pollWorkspaceUnread(),60000)}
+async function renderDirectMessages(view){
+ const user=authorized.$id,body=characterShell('Direct messages'),header=el('div',undefined,'workspace-toolbar'),title=el('h3','Creator chat'),refresh=action('Refresh',()=>void load());header.append(title,refresh);
+ const info=el('p','Connecting…','tag-helper'),history=el('div',undefined,'workspace-chat-history'),status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
+ const older=action('Load older messages',()=>void load(true));older.hidden=true;
+ const form=el('form',undefined,'workspace-chat-compose'),input=el('textarea');input.rows=3;input.maxLength=5000;input.required=true;input.placeholder='Write a message…';input.setAttribute('aria-label','Message');const send=el('button','Send','action');send.type='submit';send.disabled=input.disabled=true;form.append(input,send);body.append(header,info,older,history,status,form);
+ let peer=null,creators=[],messages=new Map(),cursor='',loading=false,sending=false,pending=null;
+ function message(t){status.hidden=!t;status.textContent=t}
+ function draw(){
+  if(!alive(view,user))return;
+  const bottom=history.scrollHeight-history.scrollTop-history.clientHeight<80;
+  const oldHeight=history.scrollHeight,oldTop=history.scrollTop;
+  const rows=[...messages.values()].sort((a,b)=>a.$createdAt.localeCompare(b.$createdAt)||a.$id.localeCompare(b.$id));
+  history.replaceChildren();if(!rows.length)history.append(el('p','No messages yet. Say hello!','tag-helper'));
+  for(const r of rows){const bubble=el('article',undefined,'workspace-chat-bubble '+(r.senderId===user?'own':'other'));const name=r.senderId===user?'You':creators.find(c=>c.$id===r.senderId)?.name||'Creator';const date=new Date(r.$createdAt);bubble.append(el('small',name+' · '+(Number.isNaN(date.getTime())?'':date.toLocaleString()),'tag-helper'),el('p',r.body));history.append(bubble)}
+  if(bottom||oldHeight===0)history.scrollTop=history.scrollHeight;else history.scrollTop=oldTop;
+  const latest=rows.filter(r=>r.recipientId===user).at(-1)?.$createdAt;if(latest&&document.visibilityState==='visible')markMessagesRead(user,latest);
+ }
+ async function load(previous=false){
+  if(loading||!alive(view,user)||document.hidden)return;loading=true;refresh.disabled=older.disabled=true;
+  const savedHeight=history.scrollHeight,savedTop=history.scrollTop;
+  try{
+   creators=await listWorkspaceCreators();if(!alive(view,user))return;
+   const others=creators.filter(c=>c.$id!==user);
+   peer=others.length===1?others[0]:null;info.textContent=peer?'Conversation with '+peer.name:others.length===0?'Your friend must sign in once to join the workspace.':'More than two creator accounts are registered. Chat is disabled until a private conversation system is configured.';
+   input.disabled=send.disabled=!peer||sending;
+   if(!peer){message('');return}
+   const rows=await workspaceRows('messages',{limit:50,cursor:previous?cursor:''});if(!alive(view,user))return;
+   for(const r of rows)if((r.senderId===user&&r.recipientId===peer.$id)||(r.recipientId===user&&r.senderId===peer.$id))messages.set(r.$id,r);
+   if(previous||!cursor){cursor=rows.at(-1)?.$id||cursor;older.hidden=rows.length<50}
+   draw();if(previous)history.scrollTop=savedTop+history.scrollHeight-savedHeight;
+   if(!sending)message('')
+  }catch(e){if(alive(view,user))message(workspaceError(e))}
+  finally{loading=false;refresh.disabled=older.disabled=false}
+ }
+ form.addEventListener('submit',async e=>{e.preventDefault();const body=input.value.trim();if(sending||!peer||!body||!alive(view,user))return;sending=true;input.disabled=send.disabled=true;message('Sending…');if(!pending||pending.body!==body||pending.peer!==peer.$id)pending={body,peer:peer.$id,id:crypto.randomUUID()};
+  try{let row;try{row=await request(workspacePath('messages'),'POST',{rowId:pending.id,data:{senderId:user,recipientId:peer.$id,body},permissions:[]})}catch(e){if(e.status!==409)throw e;row=await request(workspaceRow('messages',pending.id));if(row.senderId!==user||row.recipientId!==peer.$id||row.body!==body)throw e}if(!alive(view,user))return;messages.set(row.$id,row);input.value='';pending=null;message('');draw();history.scrollTop=history.scrollHeight}
+  catch(e){if(alive(view,user))message(workspaceError(e))}finally{sending=false;if(alive(view,user))input.disabled=send.disabled=!peer}
+ });
+ clearInterval(chatPoll);chatPoll=setInterval(()=>{if(!alive(view,user)){clearInterval(chatPoll);chatPoll=null;return}void load()},20000);
+ await load()
+}
+
+neonTheme.textContent += "\n.creator-profile-actions{display:grid;gap:8px}.creator-pronouns{font-size:15px;color:var(--ink)!important}\n.workspace-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.workspace-toolbar h3,.workspace-toolbar h4{margin:0 auto 0 0}.workspace-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.workspace-tabs .selected{border-color:var(--cyan);box-shadow:0 0 6px var(--cyan)}\n.workspace-task-list{display:grid;gap:10px;margin:12px 0}.workspace-task{padding:14px;background:color-mix(in srgb,var(--cyan) 7%,#25292b);border:1px solid #596477;display:grid;gap:9px}.workspace-task h4{font:24px var(--heading);color:var(--cyan);overflow-wrap:anywhere}.workspace-task p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.workspace-task>.action{justify-self:start;font-size:16px}.workspace-state{border:1px solid #79758a;padding:4px 8px;font-size:13px;color:var(--ink)}.workspace-state[data-state=\"Completed\"]{color:#8ce4a6}.workspace-state[data-state=\"Needs discussion\"]{color:var(--pink)}\n.workspace-field{display:grid;gap:6px;margin:8px 0;color:var(--ink);font:20px var(--heading)}.workspace-field input,.workspace-field textarea,.workspace-field select,.workspace-chat-compose textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;font:16px var(--body);background:#1b2128;color:#f5f3fa;border:1px solid #596f80}.workspace-form{display:grid;gap:8px}.workspace-assignees{display:flex;gap:14px;flex-wrap:wrap;border:1px solid #665780}.workspace-assignees label{display:flex;gap:6px;align-items:center}\ndialog.workspace-dialog{width:min(650px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:#25323b!important;color:#f5f3fa;border:1px solid var(--cyan);padding:22px;box-sizing:border-box}dialog.workspace-dialog::backdrop{background:#07070ac9}\n.workspace-chat-history{height:min(55vh,530px);min-height:220px;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid #596f80;background:#171b20aa;overscroll-behavior:contain}.workspace-chat-bubble{max-width:85%;align-self:flex-start;background:#303342;border:1px solid #596f80;padding:10px 14px;border-radius:4px 12px 12px 12px;overflow-wrap:anywhere}.workspace-chat-bubble.own{align-self:flex-end;background:color-mix(in srgb,var(--cyan) 15%,#202831);border-color:var(--cyan);border-radius:12px 4px 12px 12px}.workspace-chat-bubble p{margin:6px 0 0;white-space:pre-wrap;color:#f7f5fa}.workspace-chat-compose{display:flex;align-items:flex-end;gap:12px;margin:12px 0}.workspace-chat-compose textarea{flex:1;resize:vertical}.workspace-chat-compose button{flex:none}\n@media(max-width:600px){.workspace-toolbar .action{font-size:16px}.workspace-chat-compose{flex-wrap:wrap}.workspace-chat-compose textarea{flex-basis:100%}.workspace-chat-compose button{margin-left:auto}.workspace-chat-bubble{max-width:95%}}\n";
 void initialize();
 
 
