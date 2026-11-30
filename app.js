@@ -5,7 +5,7 @@ function closeMenu(){menu.hidden=true;hamb.setAttribute('aria-expanded','false')
 
 const endpoint='https://fra.cloud.appwrite.io/v1';
 const project='6b0d3fff002d8ebe875e';
-const creatorLabel='paradox-creator';
+const creatorLabel='paradoxcreator';
 const gate=document.querySelector('#auth-gate'),form=document.querySelector('#login-form'),notice=document.querySelector('#auth-message'),submit=document.querySelector('#sign-in'),connection=document.querySelector('#connection-status'),nav=document.querySelector('.nav'),tools=document.querySelector('.tools'),footer=document.querySelector('.status');
 let fallback='',busy=false;
 async function request(path,method='GET',body){
