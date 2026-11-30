@@ -85,35 +85,52 @@ async function listCharacters(max=1000){
 }
 function profilePath(id){return characterPath+'/'+encodeURIComponent(id)}
 function flexBar(){const b=el('div');b.style.cssText='display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 20px';return b}
+
+let showcasePage=0,showcaseSort='recent',showcaseSearch='';
+function fullBodyFrame(row){
+ const frame=el('div',undefined,'showcase-figure');
+ frame.innerHTML='<svg viewBox="0 0 140 320" aria-hidden="true" fill="currentColor"><ellipse cx="70" cy="30" rx="21" ry="25"/><path d="M65 51h10v14l23 8 9 67-7 43-8-1 2-43-8-48-5 82 14 120 29 10v5l-43-1-13-112-13 112-43 4v-5l30-13 15-120-6-82-8 48 2 43-8 1-7-43 9-67 23-8Z"/></svg>';
+ if(row.fullBodyId&&authorized){portraitNodes.set(frame,{id:row.fullBodyId,user:authorized.$id,url:''});portraitObserver.observe(frame)}
+ return frame
+}
+function showcaseCard(row){
+ const card=el('button',undefined,'showcase-card');card.type='button';card.setAttribute('aria-label','Open '+(row.name||'Unnamed')+' profile');
+ card.append(el('strong',row.name||'Unnamed','showcase-name'),fullBodyFrame(row));
+ card.addEventListener('click',()=>void openCharacter(row.$id));return card
+}
+function sortShowcase(items,sort){
+ const byName=(a,b)=>String(a.name??'').localeCompare(String(b.name??''),undefined,{sensitivity:'base',numeric:true})||String(a.$id).localeCompare(String(b.$id));
+ return items.sort((a,b)=>sort==='az'?byName(a,b):sort==='za'?-byName(a,b):sort==='category'?String(a.category??'').localeCompare(String(b.category??''),undefined,{sensitivity:'base'})||byName(a,b):String(b[sort==='created'?'$createdAt':'$updatedAt']??'').localeCompare(String(a[sort==='created'?'$createdAt':'$updatedAt']??''))||byName(a,b))
+}
 async function renderCharacters(view){
-  const user=authorized.$id,body=characterShell('Characters');
-  const bar=flexBar(),add=action('+ Add character',()=>editor(null)),refresh=action('Refresh',()=>show('characters'));
-  const search=el('input');search.type='search';search.placeholder='Search characters';search.setAttribute('aria-label','Search characters');search.style.cssText='padding:12px;min-width:180px;flex:1;border:0;font:inherit';
-  bar.append(add,refresh,search);body.append(bar);
-  const status=el('p','Loading characters…','notice');status.setAttribute('role','status');body.append(status);
-  const grid=el('div');grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:16px';body.append(grid);
-  try{
-    const rows=await listCharacters();
-    if(!alive(view,user))return;
-    function filter(){
-      const term=search.value.toLowerCase().trim();
-      const items=rows.filter(r=>[r.name,r.nickname,r.category,r.pronouns].some(v=>String(v??'').toLowerCase().includes(term)));
-      grid.replaceChildren();status.textContent=rows.length===0?'No characters yet. Add your first character!':items.length+' of '+rows.length+' characters'+(rows.length===1000?' (first 1,000 loaded)':'');
-      for(const row of items){
-        const card=el('button');card.type='button';card.style.cssText='background:#90C1CE;color:#173d49;border:0;text-align:left;padding:18px;min-width:0;overflow-wrap:anywhere;display:grid;gap:8px';
-        if(row.portraitId)card.append(portraitImage(row,'card'));const name=el('strong',row.name||'Unnamed');name.style.cssText='font:32px var(--heading)';card.append(name);
-        if(row.nickname)card.append(el('span',row.nickname));if(row.category)card.append(el('span',row.category));
-        if(row.description)card.append(el('span',String(row.description).slice(0,160)));
-        card.addEventListener('click',()=>void openCharacter(row.$id));grid.append(card);
-      }
-    }search.addEventListener('input',filter);filter()
-  }catch(e){if(alive(view,user))status.textContent=charsError(e)}
+ const user=authorized.$id,wrap=el('section',undefined,'character-showcase');wrap.setAttribute('aria-label','Characters');
+ const tools=el('div',undefined,'showcase-tools'),search=el('input');search.type='search';search.placeholder='Search characters';search.setAttribute('aria-label','Search characters');search.value=showcaseSearch;
+ const sort=el('select');sort.setAttribute('aria-label','Sort characters');
+ for(const [value,label] of [['recent','Recently updated'],['az','Name A–Z'],['za','Name Z–A'],['category','Category'],['created','Newest added']]){const opt=el('option',label);opt.value=value;sort.append(opt)}
+ sort.value=showcaseSort;const sortLabel=el('label','Sort by…');sortLabel.append(sort);tools.append(search,sortLabel);wrap.append(tools);
+ const status=el('p','Loading characters…','showcase-status');status.setAttribute('role','status');wrap.append(status);
+ const grid=el('div',undefined,'showcase-grid');wrap.append(grid);
+ const bottom=el('div',undefined,'showcase-bottom'),paging=el('div',undefined,'showcase-paging'),actions=el('div',undefined,'showcase-actions');
+ const next=action('↓',()=>{showcasePage++;draw()}),prev=action('↑',()=>{showcasePage--;draw()});next.className=prev.className='showcase-arrow';next.setAttribute('aria-label','Next characters');prev.setAttribute('aria-label','Previous characters');next.title='Next characters';prev.title='Previous characters';next.disabled=prev.disabled=true;
+ const page=el('span','','showcase-page');paging.append(next,prev,page);
+ actions.append(action('+ Add character',()=>editor(null)),action('Refresh',()=>show('characters')));bottom.append(paging,actions);wrap.append(bottom);main.replaceChildren(wrap);
+ let rows=[];let loaded=false;
+ function draw(){
+  if(!loaded||!alive(view,user))return;
+  const term=showcaseSearch.toLowerCase().trim(),items=sortShowcase(rows.filter(r=>[r.name,r.nickname,r.category,r.pronouns].some(v=>String(v??'').toLowerCase().includes(term))),showcaseSort);
+  const pages=Math.max(1,Math.ceil(items.length/4));showcasePage=Math.max(0,Math.min(showcasePage,pages-1));
+  grid.replaceChildren(...items.slice(showcasePage*4,showcasePage*4+4).map(showcaseCard));
+  status.textContent=rows.length===0?'No characters yet. Add your first character!':items.length===0?'No matching characters.':items.length+' character'+(items.length===1?'':'s')+(rows.length===1000?' · First 1,000 loaded':'');
+  page.textContent=items.length?'Page '+(showcasePage+1)+' / '+pages:'';next.disabled=showcasePage+1>=pages;prev.disabled=showcasePage===0;
+ }
+ search.addEventListener('input',()=>{showcaseSearch=search.value;showcasePage=0;draw()});sort.addEventListener('change',()=>{showcaseSort=sort.value;showcasePage=0;draw()});
+ try{rows=await listCharacters();if(!alive(view,user))return;loaded=true;draw()}catch(e){if(alive(view,user))status.textContent=charsError(e)}
 }
 async function openCharacter(id){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Character profile');
   body.append(action('Back to characters',()=>show('characters')));const status=el('p','Loading profile…','notice');body.append(status);
   try{const row=await request(profilePath(id));if(!alive(view,user))return;status.remove();
-    const name=el('h3',row.name);name.style.marginTop='24px';body.append(name);body.append(portraitControls(row,view,user));
+    const name=el('h3',row.name);name.style.marginTop='24px';body.append(name);const images=el('div',undefined,'profile-image-grid');images.append(portraitControls(row,view,user,'portraitId'),portraitControls(row,view,user,'fullBodyId'));body.append(images);
     const bar=flexBar();bar.append(action('Edit profile',()=>editor(row)));let deleting=false;
     const del=action('Delete',async()=>{if(deleting||!alive(view,user)||!confirm('Permanently delete this character?'))return;deleting=true;del.disabled=true;
       try{const latest=await request(profilePath(id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){alert('This profile changed. Reload it before deleting.');void openCharacter(id);return}await request(profilePath(id),'DELETE');if(alive(view,user))show('characters')}catch(e){if(alive(view,user))alert(charsError(e))}finally{deleting=false;del.disabled=false}});
@@ -123,7 +140,7 @@ async function openCharacter(id){
 }
 function editor(row){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
-  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';f.append(el('p','Save your character first, then upload or change their portrait from the character profile.'));const controls={};
+  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';f.append(el('p','Save your character first, then upload or change their portrait and full-body picture from the character profile.'));const controls={};
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
@@ -183,14 +200,17 @@ async function loadPortrait(node){
   try{const res=await artworkRequest(filePath(state.id)+'/view');const blob=await res.blob();
     if(!imageTypes.has(blob.type.split(';')[0]))throw Error('Unexpected image type');
     if(!node.isConnected||portraitNodes.get(node)!==state||authorized?.$id!==state.user)return;
-    const url=URL.createObjectURL(blob);state.url=url;const img=el('img');img.alt=node.classList.contains('plot-decoration')||node.classList.contains('plot-wallpaper')||node.classList.contains('plot-preview-image')?'':'Character portrait';img.style.cssText='width:100%;height:100%;object-fit:cover;position:absolute;inset:0';
-    img.addEventListener('error',()=>{img.remove();URL.revokeObjectURL(url);state.url='';node.title='Portrait could not be decoded.'},{once:true});img.src=url;node.append(img)
+    const url=URL.createObjectURL(blob);state.url=url;const img=el('img');img.alt=node.classList.contains('showcase-figure')?'Full-body character artwork':node.classList.contains('plot-decoration')||node.classList.contains('plot-wallpaper')||node.classList.contains('plot-preview-image')?'':'Character portrait';img.style.cssText='width:100%;height:100%;object-fit:'+(node.classList.contains('showcase-figure')?'contain':'cover')+';position:absolute;inset:0';
+    img.addEventListener('error',()=>{img.remove();URL.revokeObjectURL(url);state.url='';node.title='Portrait could not be decoded.'},{once:true});img.addEventListener('load',()=>{if(node.classList.contains('showcase-figure'))node.classList.add('has-art')},{once:true});img.src=url;node.append(img)
   }catch{if(node.isConnected)node.title='Portrait unavailable. Check artwork permissions and try refreshing.'}
 }
-function portraitControls(row,view,user){
+function portraitControls(row,view,user,key='portraitId'){
+  const full=key==='fullBodyId',kind=full?'full-body picture':'portrait',ready=!full||Object.hasOwn(row,key);
   const box=el('div');box.style.cssText='display:grid;gap:12px;margin:0 0 24px;max-width:700px';
-  box.append(portraitImage(row,'profile'));
-  const label=el('label',row.portraitId?'Replace portrait':'Upload portrait');label.style.cssText='display:grid;gap:8px;color:white;font:24px var(--heading)';
+  box.className='profile-image-controls';box.append(el('h3',full?'Full-body picture':'Portrait'));box.append(full?fullBodyFrame(row):portraitImage(row,'profile'));
+  box.append(el('p',full?'Shown in the Characters showcase. Transparent PNGs work especially well.':'Shown in Updated Characters on the homepage.'));
+  if(!ready){box.append(el('p','Full-body uploads will be available once the fullBodyId column is added in Appwrite.','notice'));return box}
+  const label=el('label',(row[key]?'Replace ':'Upload ')+kind);label.style.cssText='display:grid;gap:8px;color:white;font:24px var(--heading)';
   const file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';file.style.cssText='font:16px var(--body);max-width:100%;color:white';label.append(file);box.append(label);
   const help=el('p','JPG, PNG, WebP or GIF · Up to 5 MB · Original file is uploaded without AI or compression.');help.style.margin='0';box.append(help);
   const status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
@@ -200,11 +220,11 @@ function portraitControls(row,view,user){
     if(saving||!alive(view,user))return;
     const selected=file.files?.[0];
     if(!remove&&(!selected||!imageTypes.has(selected.type)||!/\.(jpe?g|png|webp|gif)$/i.test(selected.name)||selected.size===0||selected.size>5000000)){setStatus('Choose a JPG, PNG, WebP or GIF image no larger than 5 MB.');return}
-    if(remove&&!confirm('Remove this portrait from the character profile? The original file will remain in private storage.'))return;
-    saving=true;upload.disabled=true;file.disabled=true;if(clear)clear.disabled=true;setStatus(remove?'Removing portrait…':'Uploading portrait…');
+    if(remove&&!confirm('Remove this '+kind+' from the character profile? The original file will remain in private storage.'))return;
+    saving=true;upload.disabled=true;file.disabled=true;if(clear)clear.disabled=true;setStatus(remove?'Removing '+kind+'…':'Uploading '+kind+'…');
     try{
       const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
-      if(latest.$updatedAt!==row.$updatedAt){setStatus('This profile changed. Reopen it before changing the portrait.');return}
+      if(latest.$updatedAt!==row.$updatedAt){setStatus('This profile changed. Reopen it before changing the image.');return}
       let id=null;
       if(!remove){
         if(!pending||pending.file!==selected)pending={file:selected,id:crypto.randomUUID()};
@@ -214,13 +234,13 @@ function portraitControls(row,view,user){
       if(!alive(view,user))return;
       const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
       if(fresh.$updatedAt!==row.$updatedAt){setStatus('Profile changed during upload. Your uploaded file remains private; reopen the profile and try again.');return}
-      await request(profilePath(row.$id),'PATCH',{data:{portraitId:id}});
+      await request(profilePath(row.$id),'PATCH',{data:{[key]:id}});
       if(alive(view,user))void openCharacter(row.$id)
-    }catch(e){if(alive(view,user))setStatus(e.status===413?'The file exceeds the server upload limit. Choose a smaller image.':e.status===401||e.status===403?'Artwork access denied. Check the bucket creator permissions or sign in again.':e.status===400?'Upload rejected. Check the file type, size and bucket settings.':'Portrait could not be saved. Please try again.')}
+    }catch(e){if(alive(view,user))setStatus(e.status===413?'The file exceeds the server upload limit. Choose a smaller image.':e.status===401||e.status===403?'Artwork access denied. Check the bucket creator permissions or sign in again.':e.status===400?'Upload rejected. Check the file type, size and bucket settings.':'Image could not be saved. Please try again.')}
     finally{saving=false;upload.disabled=false;file.disabled=false;if(clear)clear.disabled=false}
   }
-  const upload=action('Save portrait',()=>void change(false));const clear=row.portraitId?action('Remove portrait',()=>void change(true)):null;bar.append(upload);if(clear)bar.append(clear);box.append(bar,status);
-  if(row.portraitId){const hint=el('p','Replacing or removing a portrait does not delete the previous file from storage.');hint.style.cssText='font-size:13px;margin:0';box.append(hint)}
+  const upload=action('Save '+kind,()=>void change(false));const clear=row[key]?action('Remove '+kind,()=>void change(true)):null;bar.append(upload);if(clear)bar.append(clear);box.append(bar,status);
+  if(row[key]){const hint=el('p','Replacing or removing an image does not delete the previous file from storage.');hint.style.cssText='font-size:13px;margin:0';box.append(hint)}
   return box
 }
 
@@ -416,6 +436,9 @@ const plotStyles=document.createElement('style');
 plotStyles.textContent=
 '.plot-workspace{max-width:1240px;margin:40px auto;padding:18px;display:grid;gap:14px;background:radial-gradient(ellipse at 88% 12%,#08799a 0,transparent 58%),repeating-linear-gradient(132deg,transparent 0 54px,#73e9f12b 55px 57px,transparent 58px 86px),linear-gradient(125deg,#0a657e,#1789a1 45%,#164a72);border:1px solid #8bdbea;box-shadow:0 5px 0 #286c8629}.plot-heading{background:var(--panel);border:1px solid #6fc8da;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 20px}.plot-heading h1{color:white;font:clamp(32px,4vw,48px) var(--heading);margin:0}.plot-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.plot-card{min-height:155px;background:var(--panel);border:1px solid #8cd4df;display:flex;flex-direction:column;position:relative;overflow:hidden;isolation:isolate;transition:transform .15s,border-color .15s}.plot-card:hover{border-color:white;transform:translateY(-2px)}.plot-card-title{background:#90c1ceeb;color:var(--ink);display:flex;align-items:center;gap:10px;padding:12px 16px;font:clamp(25px,2.5vw,34px) var(--heading);position:relative;z-index:2}.plot-icon{width:25px;height:25px;flex:none;display:inline-flex;align-items:center;vertical-align:middle;margin-right:3px}.plot-icon svg{width:100%;height:100%}.plot-card-body{padding:18px 16px;display:grid;gap:5px;position:relative;z-index:2;color:white;max-width:72%;line-height:1.4;text-shadow:0 1px 3px #18465a}.plot-card-body strong{font-weight:500;font-size:17px}.plot-card-body small{color:var(--light);font-size:14px}.plot-decoration{position:absolute;z-index:1;right:0;top:0;bottom:0;width:57%;overflow:hidden;pointer-events:none;mask-image:linear-gradient(to right,transparent,#000 55%);background:linear-gradient(135deg,#53b5df,#123958)}.plot-decoration.city i{position:absolute;background:repeating-linear-gradient(0deg,#70c8ed77 0 2px,transparent 2px 7px),repeating-linear-gradient(90deg,#184b72 0 5px,#32658f 5px 9px);border:1px solid #c4eaff33}.plot-decoration.screens{background:linear-gradient(135deg,#225a80,#04182c)}.plot-decoration.screens i{position:absolute;width:29%;height:28%;background:repeating-linear-gradient(0deg,#1ca1ee77 0 2px,transparent 3px 7px),#063e87;border:3px solid #102943;box-shadow:0 0 8px #50bfff88}.plot-decoration.stars{background:repeating-linear-gradient(145deg,#051a38 0 23px,#12668e 24px 35px,#123453 36px 54px)}.plot-decoration.stars span{position:absolute;color:#b7efff}.plot-card:has(.plot-decoration) .plot-card-title{background:linear-gradient(90deg,#90c1ce 0%,#90c1ce 47%,#90c1ce00 96%)}.plot-add{width:100%;border:1px solid #8cd4df;background:var(--panel);color:white;font:26px var(--heading);padding:15px}.plot-add:hover{background:#347c90}.plot-note{color:#effbff;margin:0;font-size:13px;text-shadow:0 1px 3px #133445}.plot-category-view h2{display:flex;align-items:center;gap:8px}.plot-category-view p,.plot-category-view h3{color:white}.plot-heading .action{font-size:20px}@media(max-width:650px){.plot-workspace{margin:20px 10px;padding:10px}.plot-grid{grid-template-columns:1fr}.plot-card{min-height:140px}.plot-heading{padding:12px}.plot-card-title{font-size:28px}.plot-heading .action{font-size:18px}}@media(prefers-reduced-motion:reduce){.plot-card{transition:none}.plot-card:hover{transform:none}}';
 plotStyles.textContent += '.plot-workspace{position:relative;isolation:isolate}.plot-workspace>*:not(.plot-wallpaper){position:relative;z-index:1;min-width:0}.plot-wallpaper{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;opacity:.65}.plot-toolbar{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}.plot-toolbar .action,.plot-edit{font-size:20px}.plot-card-wrap{position:relative;min-width:0}.plot-card{height:100%}.plot-card-title{padding-right:66px;overflow-wrap:anywhere}.plot-card-body{overflow-wrap:anywhere}.plot-edit{position:absolute;top:9px;right:9px;z-index:3;background:#b9f1ff;color:#173d49;border:1px solid #4397ac;padding:5px 10px;font-family:var(--heading)}.plot-decoration.custom-cover{background:none}.plot-form{display:grid;gap:14px;max-width:850px}.plot-field{display:grid;gap:6px;color:white;font:24px var(--heading)}.plot-field input,.plot-field textarea,.plot-field select{font:16px var(--body);padding:10px;width:100%;min-width:0;border:2px solid #90c1ce;background:white;color:#173d49}.plot-field textarea{resize:vertical}.plot-field input[type=file]{background:transparent;color:white}.plot-check{color:white;display:flex;align-items:center;gap:8px}.plot-cover-preview{width:min(380px,100%);aspect-ratio:2;position:relative;overflow:hidden;background:#90c1ce}.plot-preview-image{position:absolute;inset:0}.plot-archived{background:var(--panel);color:white;padding:14px}.plot-archived summary{cursor:pointer;font:24px var(--heading)}.plot-archived-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid #90c1ce}.plot-archived-row a{flex:1;overflow-wrap:anywhere}.plot-archived-row .action{font-size:20px}.plot-heading{flex-wrap:wrap}.plot-custom-background .plot-card{background:#4397aceb}';document.head.append(plotStyles);
+const showcaseStyles=document.createElement('style');
+showcaseStyles.textContent='.character-showcase{max-width:1700px;margin:0 auto;padding:16px clamp(20px,5vw,90px) 32px;display:grid;gap:14px}.showcase-tools{display:flex;justify-content:flex-end;align-items:center;gap:14px;flex-wrap:wrap}.showcase-tools input,.showcase-tools select{font:20px var(--heading);background:var(--light);color:var(--ink);border:1px solid var(--head);padding:7px 10px;max-width:100%}.showcase-tools input{width:min(260px,100%)}.showcase-tools label{font:22px var(--heading);display:flex;align-items:center;gap:8px}.showcase-status{font-size:13px;margin:0;color:var(--ink);text-align:left}.showcase-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(20px,4.2vw,82px);align-items:start;padding:4px 0 0;min-height:0}.showcase-card{position:relative;background:var(--panel);border:6px solid var(--panel);outline:2px solid var(--light);outline-offset:-9px;display:flex;flex-direction:column;width:100%;aspect-ratio:0.65;max-width:340px;min-width:0;padding:10px 12px 15px;color:var(--light);text-align:center;transition:transform .15s,box-shadow .15s;justify-self:center;overflow:hidden}.showcase-card:hover{transform:translateY(-3px);box-shadow:0 5px 0 #173d4933}.showcase-card:focus-visible{outline:3px solid white;outline-offset:3px}.showcase-name{font:clamp(22px,2.7vw,43px) var(--heading);text-transform:uppercase;letter-spacing:.07em;display:block;overflow-wrap:anywhere;line-height:1.08;max-height:3.3em;overflow:hidden;flex:none;padding:3px 0 7px}.showcase-figure{display:grid;place-items:center;position:relative;overflow:hidden;min-height:0;min-width:0;color:var(--light);flex:1;width:100%}.showcase-figure svg{width:100%;height:100%;max-height:100%;max-width:83%;opacity:.9}.showcase-figure.has-art svg{visibility:hidden}.showcase-bottom{display:grid;grid-template-columns:1fr auto 1fr;align-items:start;gap:12px}.showcase-paging{grid-column:2;display:grid;grid-template-columns:repeat(2,auto);gap:10px;justify-items:center;align-items:center}.showcase-arrow{border:0;border-radius:50%;background:white;color:var(--panel);font:700 40px/1 var(--heading);width:60px;height:60px;display:grid;place-items:center}.showcase-arrow:disabled{color:#7f9ca5;cursor:default;opacity:.85}.showcase-page{grid-column:1/-1;font-size:13px;color:var(--ink)}.showcase-actions{grid-column:3;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}.showcase-actions .action{border:1px solid #6da3b0}.profile-image-grid{display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:24px}.profile-image-controls{min-width:0}.profile-image-controls .showcase-figure{width:min(240px,100%);aspect-ratio:.65;background:#387f92}.profile-image-controls h3{margin:0;font-size:26px}.profile-image-controls input{width:100%}.profile-image-controls .action{font-size:20px}@media(max-width:950px){.showcase-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.showcase-name{font-size:clamp(22px,4vw,38px)}.showcase-bottom{grid-template-columns:1fr;justify-items:center}.showcase-paging,.showcase-actions{grid-column:1;justify-content:center}}@media(max-width:570px){.character-showcase{padding:15px;gap:12px}.showcase-grid{gap:12px}.showcase-card{padding:8px;aspect-ratio:.60}.showcase-name{font-size:23px}.showcase-tools{justify-content:flex-start}.showcase-tools input{width:100%}.profile-image-grid{grid-template-columns:1fr}.showcase-arrow{width:48px;height:48px;font-size:32px}}@media(prefers-reduced-motion:reduce){.showcase-card{transition:none}.showcase-card:hover{transform:none}}';
+document.head.append(showcaseStyles);
 void initialize();
 
 
