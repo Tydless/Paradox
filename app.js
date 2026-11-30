@@ -526,7 +526,7 @@ async function loadPortrait(node){
 const plotDefaults=[
  {id:'mainstory',name:'Story',description:'The central storyline',icon:'book',motif:'city'},
  {id:'subplots',name:'Subplots',description:'Individual storylines',icon:'branch',motif:''},
- {id:'worldbuilding',name:'World',description:'Game world, lore and mechanics',icon:'globe',motif:''},
+ {id:'worldbuilding',name:'World',description:'Game world, lore and mechanics',icon:'globe',motif:'cosmos'},
  {id:'ideas',name:'Ideas',description:'Unconfirmed concepts',icon:'bulb',motif:'screens'},
  {id:'timeline',name:'Timeline',description:'Chronological story events',icon:'clock',motif:'stars'},
  {id:'archive',name:'Archive',description:'Scrapped and alternative ideas',icon:'archive',motif:''}
@@ -546,6 +546,41 @@ function plotDecoration(kind){
    for(let i=0;i<9;i++){const b=el('i');b.style.cssText='left:'+(i*11)+'%;height:'+([33,61,47,83,65,98,55,75,40][i])+'%;width:10%;bottom:0';d.append(b)}
  }else if(kind==='screens'){
    for(let i=0;i<8;i++){const s=el('i');s.style.cssText='left:'+((i%3)*34)+'%;top:'+(Math.floor(i/3)*33)+'%;transform:rotate('+([-7,4,9][i%3])+'deg)';d.append(s)}
+ }else if(kind==='cosmos'){
+   const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+   svg.setAttribute('viewBox','0 0 160 76');svg.setAttribute('preserveAspectRatio','xMidYMid slice');svg.setAttribute('shape-rendering','crispEdges');
+   const rect=(x,y,w,h,fill,opacity=1)=>{const r=document.createElementNS(ns,'rect');for(const [k,v] of Object.entries({x,y,width:w,height:h,fill,opacity}))r.setAttribute(k,String(v));svg.append(r)};
+   const primary='var(--motif-primary,var(--cyan))',secondary='var(--motif-secondary,var(--pink))',base='var(--motif-base,#25263b)';
+   const tone=(color,n)=>'color-mix(in srgb,'+color+' '+n+'%,'+base+')';
+   // Deterministic pixel stars and a stepped nebula, no uploaded artwork.
+   for(let y=0;y<76;y+=4)for(let x=8;x<160;x+=4){
+     const n=Math.sin(x*.17+y*.11)+Math.cos(x*.09-y*.19)+Math.sin((x+y)*.25)*.35;
+     if(n>1.12)rect(x,y,4,4,tone(secondary,n>1.65?23:12),.65);
+   }
+   for(let i=0;i<48;i++){const x=(i*47+17)%157,y=(i*29+11)%75;rect(x,y,i%7===0?2:1,1,tone(i%3===0?secondary:primary,65),.3+(i%5)*.12)}
+   for(const [x,y,k] of [[92,12,2],[127,29,2],[150,13,1],[72,45,1],[112,6,1],[149,49,1],[55,19,1],[85,65,1]]){
+     rect(x-k*2,y,1+k*4,1,primary,.6);rect(x,y-k*2,1,1+k*4,primary,.6);rect(x,y,1,1,'#e3f5ff',.85)
+   }
+   function planet(cx,cy,r,main,accent){
+     for(let yy=-r;yy<=r;yy+=1)for(let xx=-r;xx<=r;xx+=1){
+       if(xx*xx+yy*yy>r*r)continue;
+       const z=Math.sqrt(Math.max(0,1-(xx*xx+yy*yy)/(r*r)));
+       const light=Math.max(0,Math.min(1,(-xx*.4-yy*.65)/r+z*.65));
+       const bands=Math.sin(yy*.65+xx*.36+Math.sin(xx*.5)*1.6)+Math.cos(xx*.73-yy*.2)*.55;
+       rect(cx+xx,cy+yy,1,1,tone(bands>.25?accent:main,Math.round((.25+light*.64)*100)))
+     }
+   }
+   // Ring behind the large planet, then the foreground half.
+   function ring(front){
+     for(let x=84;x<162;x++)for(let y=22;y<76;y++){
+       const dx=x-132,dy=y-63,u=dx*.79+dy*.61,v=-dx*.61+dy*.79;
+       const q=u*u/(43*43)+v*v/(9*9);
+       if(q>.65&&q<1.12&&(front?v>=0:v<0))rect(x,y,1,1,tone(q>.89?primary:secondary,q>.89?67:48),.82)
+     }
+   }
+   ring(false);planet(132,63,29,primary,secondary);ring(true);
+   planet(124,13,9,secondary,primary);planet(77,71,7,primary,secondary);
+   d.append(svg);
  }else if(kind==='stars'){
    for(let i=0;i<13;i++){const s=el('span',i%3===0?'✦':'·');s.style.cssText='left:'+((i*37)%94)+'%;top:'+((i*23)%85)+'%;font-size:'+(i%3===0?20:13)+'px';d.append(s)}
  }return d
@@ -1055,6 +1090,7 @@ async function renderDirectMessages(view){
 
 neonTheme.textContent += "\n.creator-profile-actions{display:grid;gap:8px}.creator-pronouns{font-size:15px;color:var(--ink)!important}\n.workspace-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.workspace-toolbar h3,.workspace-toolbar h4{margin:0 auto 0 0}.workspace-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.workspace-tabs .selected{border-color:var(--cyan);box-shadow:0 0 6px var(--cyan)}\n.workspace-task-list{display:grid;gap:10px;margin:12px 0}.workspace-task{padding:14px;background:color-mix(in srgb,var(--cyan) 7%,#25292b);border:1px solid #596477;display:grid;gap:9px}.workspace-task h4{font:24px var(--heading);color:var(--cyan);overflow-wrap:anywhere}.workspace-task p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.workspace-task>.action{justify-self:start;font-size:16px}.workspace-state{border:1px solid #79758a;padding:4px 8px;font-size:13px;color:var(--ink)}.workspace-state[data-state=\"Completed\"]{color:#8ce4a6}.workspace-state[data-state=\"Needs discussion\"]{color:var(--pink)}\n.workspace-field{display:grid;gap:6px;margin:8px 0;color:var(--ink);font:20px var(--heading)}.workspace-field input,.workspace-field textarea,.workspace-field select,.workspace-chat-compose textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;font:16px var(--body);background:#1b2128;color:#f5f3fa;border:1px solid #596f80}.workspace-form{display:grid;gap:8px}.workspace-assignees{display:flex;gap:14px;flex-wrap:wrap;border:1px solid #665780}.workspace-assignees label{display:flex;gap:6px;align-items:center}\ndialog.workspace-dialog{width:min(650px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:#25323b!important;color:#f5f3fa;border:1px solid var(--cyan);padding:22px;box-sizing:border-box}dialog.workspace-dialog::backdrop{background:#07070ac9}\n.workspace-chat-history{height:min(55vh,530px);min-height:220px;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid #596f80;background:#171b20aa;overscroll-behavior:contain}.workspace-chat-bubble{max-width:85%;align-self:flex-start;background:#303342;border:1px solid #596f80;padding:10px 14px;border-radius:4px 12px 12px 12px;overflow-wrap:anywhere}.workspace-chat-bubble.own{align-self:flex-end;background:color-mix(in srgb,var(--cyan) 15%,#202831);border-color:var(--cyan);border-radius:12px 4px 12px 12px}.workspace-chat-bubble p{margin:6px 0 0;white-space:pre-wrap;color:#f7f5fa}.workspace-chat-compose{display:flex;align-items:flex-end;gap:12px;margin:12px 0}.workspace-chat-compose textarea{flex:1;resize:vertical}.workspace-chat-compose button{flex:none}\n@media(max-width:600px){.workspace-toolbar .action{font-size:16px}.workspace-chat-compose{flex-wrap:wrap}.workspace-chat-compose textarea{flex-basis:100%}.workspace-chat-compose button{margin-left:auto}.workspace-chat-bubble{max-width:95%}}\n";
 neonTheme.textContent += ".plot-grid .plot-card-wrap[data-plot-category=archive]{grid-column:1/-1}.plot-grid .plot-card-wrap[data-plot-category=archive] .plot-card{min-height:112px}.plot-grid .plot-card-wrap[data-plot-category=archive] .plot-card-body{padding-top:8px}.plot-grid .plot-card-wrap:is([data-plot-category=mainstory],[data-plot-category=worldbuilding],[data-plot-category=timeline]) .plot-card-title{color:var(--cyan)}.plot-grid .plot-card-wrap:is([data-plot-category=ideas],[data-plot-category=archive]) .plot-card-title{color:var(--pink)}";
+neonTheme.textContent += ".plot-decoration.cosmos{background:linear-gradient(125deg,color-mix(in srgb,var(--motif-secondary,var(--pink)) 13%,var(--motif-base,#25263b)),color-mix(in srgb,var(--motif-base,#25263b) 55%,#090a13));}.plot-decoration.cosmos svg{width:100%;height:100%;display:block;image-rendering:pixelated}";
 void initialize();
 
 
