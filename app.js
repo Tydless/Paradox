@@ -740,7 +740,7 @@ async function renderPlotHub(route){
    const item=el('div',undefined,'plot-card-wrap'),card=el('a',undefined,'plot-card');card.href='#plot/'+encodeURIComponent(c.$id);item.dataset.plotCategory=c.$id;
    const top=el('div',undefined,'plot-card-title');top.append(plotIcon(c.icon),el('span',c.name));
    const desc=el('div',undefined,'plot-card-body');if(c.$id!=='archive')desc.append(el('strong',c.description??''));const count=el('small',c.$id==='mainstory'?'— entries':'0 entries');desc.append(count);
-   if(c.$id==='mainstory')void listStoryEntries().then(rows=>{if(alive(view,user))count.textContent=storyCount(rows.length)}).catch(()=>{});
+   if(c.$id==='mainstory')void listStoryEntries().then(rows=>{if(alive(view,user))count.textContent=storyCount(rows.filter(r=>storyGroups.includes(r.categoryId)).length)}).catch(()=>{});
    plotCover(card,c);card.append(top,desc);const edit=plotButton('Edit',()=>plotEditor(c,categories,settings));edit.className='plot-edit';edit.setAttribute('aria-label','Edit '+c.name);item.append(card,edit);grid.append(item)
   }
   wrap.append(grid);
@@ -1106,7 +1106,7 @@ async function listStoryEntries(){
  for(;;){
   const p=new URLSearchParams();p.append('queries[]',query('limit',[100]));if(cursor)p.append('queries[]',query('cursorAfter',[cursor]));
   const result=await request(storyEntryPath+'?'+p);if(!Array.isArray(result?.rows))throw Error('Invalid plotline response');
-  rows.push(...result.rows.filter(r=>storyGroups.includes(r.categoryId)));
+  rows.push(...result.rows.filter(r=>storyGroups.includes(r.categoryId)||storyGroups.some(g=>r.categoryId===g+'-milestones')));
   if(result.rows.length<100)return rows.sort(storyOrder);
   const next=result.rows.at(-1)?.$id;if(!next||next===cursor)throw Error('Pagination failed');cursor=next;
  }
@@ -1133,10 +1133,10 @@ function renderStoryLanding(wrap,categories,view,user){
 }
 function storyTimeline(rows,open){
  const wrap=el('div',undefined,'story-timeline'),scroll=el('div',undefined,'story-timeline-scroll'),track=el('div',undefined,'story-timeline-track');
- const marks=rows.filter(r=>String(r.milestone||'').trim());
+ const marks=rows;
  track.style.minWidth=Math.max(300,(marks.length+2)*112)+'px';
  track.append(el('div',undefined,'story-timeline-line'));
- const nodes=[{label:'Start'},...marks.map(r=>({label:r.milestone,row:r})),{label:'End'}];
+ const nodes=[{label:'Start'},...marks.map(r=>({label:r.title,row:r})),{label:'End'}];
  nodes.forEach((n,i)=>{
   const point=el('div',undefined,'story-timeline-point');point.style.left=(i/(nodes.length-1)*100)+'%';
   point.classList.toggle('endpoint',!n.row);point.classList.toggle('above',!!n.row&&i%2===0);
@@ -1149,22 +1149,25 @@ async function renderStoryBoard(wrap,group,view,user){
  wrap.classList.add('story-board-wrap');const heading=wrap.querySelector('.plot-heading');if(heading)heading.append(action('← Story',()=>{location.hash='plot/mainstory'}));
  const board=el('section',undefined,'story-board'),bar=el('header',undefined,'story-board-header'),title=el('h2',group==='mainstory'?'Main':'Subplot'),edit=action('Edit',()=>{editing=!editing;draw()});edit.disabled=true;bar.append(title,edit);
  const content=el('div',undefined,'story-board-content'),notice=plotStatus('Loading plotlines…');board.append(bar,content,notice);wrap.append(board);
- let rows=[],editing=false;
- const open=row=>storyEntryDialog(board,group,row,rows,view,user,async()=>{await load()});
+ let rows=[],milestones=[],editing=false,selectedMilestone=null;
+ const open=row=>storyEntryDialog(board,group,row,rows,view,user,async()=>{await load()},milestones,editing);
+ const openMilestone=row=>{if(editing)storyMilestoneDialog(board,group,row,milestones,view,user,load);else{selectedMilestone=selectedMilestone===row.$id?null:row.$id;draw()}};
  function draw(){
-  if(!alive(view,user))return;edit.textContent=editing?'Done':'Edit';edit.setAttribute('aria-pressed',String(editing));content.replaceChildren(storyTimeline(rows,open));
-  if(editing||!rows.length){const actions=el('div',undefined,'story-board-actions');actions.append(action('+ Add plotline',()=>open(null)));if(editing)actions.append(el('small','Set the order and optional timeline label in each plotline.','tag-helper'));content.append(actions)}
+  if(!alive(view,user))return;edit.textContent=editing?'Done':'Edit';edit.setAttribute('aria-pressed',String(editing));content.replaceChildren(storyTimeline(milestones,openMilestone));
+  if(editing||!rows.length){const actions=el('div',undefined,'story-board-actions');actions.append(action('+ Add plotline',()=>open(null)));if(editing)actions.append(action('+ Add milestone',()=>storyMilestoneDialog(board,group,null,milestones,view,user,load)));content.append(actions)}
   const region=el('div',undefined,'story-scroll-region'),scroller=el('div',undefined,'story-card-scroll'),grid=el('div',undefined,'story-card-grid');
   scroller.tabIndex=0;scroller.setAttribute('aria-label','Scrollable plotlines');
-  for(const [i,row] of rows.entries()){
-   const card=el('article',undefined,'story-entry-card');card.dataset.accent=['neutral','pink','cyan','cyan','neutral','pink'][i%6];card.dataset.imageSide=i%3===0?'left':'right';
+  if(selectedMilestone){const active=milestones.find(m=>m.$id===selectedMilestone);if(active){const filter=el('div',undefined,'story-board-actions');filter.append(el('span','Milestone: '+active.title),action('Show all plotlines',()=>{selectedMilestone=null;draw()}));content.append(filter)}else selectedMilestone=null}
+  const visible=selectedMilestone?rows.filter(r=>r.milestone===selectedMilestone):rows;
+  for(const [i,row] of visible.entries()){
+   const card=el('article',undefined,'story-entry-card');card.dataset.accent=['neutral','pink','cyan','cyan','neutral','pink'][i%6];card.dataset.imageSide=['left','right','right','right','right','left'][i%6];card.dataset.pattern=String(i%6);
    if(row.coverId)card.append(plotPrivateImage(row.coverId,'story-entry-cover'));
    const button=action('',()=>open(row));button.className='story-entry-open';button.setAttribute('aria-label',(editing?'Edit ':'Read ')+row.title);
    button.append(el('h3',row.title),el('p',row.summary||'No summary yet.'));
-   if(row.milestone)button.append(el('small',row.milestone,'story-entry-label'));
+   if(row.milestone){const m=milestones.find(m=>m.$id===row.milestone);button.append(el('small',m?.title||row.milestone,'story-entry-label'));}
    card.append(button);grid.append(card)
   }
-  if(!rows.length)grid.append(el('p','No plotlines yet. Add your first story entry!','story-empty'));
+  if(!visible.length)grid.append(el('p',selectedMilestone?'No plotlines linked to this milestone yet.':'No plotlines yet. Add your first story entry!','story-empty'));
   const arrows=el('div',undefined,'story-scroll-arrows'),up=action('↑',()=>scroller.scrollBy({top:-Math.max(180,scroller.clientHeight*.85),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})),down=action('↓',()=>scroller.scrollBy({top:Math.max(180,scroller.clientHeight*.85),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));
   up.setAttribute('aria-label','Scroll plotlines up');down.setAttribute('aria-label','Scroll plotlines down');arrows.append(up,down);
   function updateArrows(){up.disabled=scroller.scrollTop<=1;down.disabled=scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-2}
@@ -1177,19 +1180,19 @@ async function renderStoryBoard(wrap,group,view,user){
  }
  async function load(){
   notice.hidden=false;notice.textContent='Loading plotlines…';edit.disabled=true;
-  try{const all=await listStoryEntries();if(!alive(view,user))return;rows=all.filter(r=>r.categoryId===group);notice.hidden=true;edit.disabled=false;draw()}
+  try{const all=await listStoryEntries();if(!alive(view,user))return;rows=all.filter(r=>r.categoryId===group);milestones=all.filter(r=>r.categoryId===group+'-milestones');notice.hidden=true;edit.disabled=false;draw()}
   catch(e){if(!alive(view,user))return;notice.textContent=storyError(e);if(!content.children.length)content.append(storyTimeline([],()=>{}));}
  }
  await load()
 }
-function storyEntryDialog(host,group,row,rows,view,user,reload){
+function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],editing=false){
  if(!alive(view,user)||host.querySelector('dialog'))return;
  const d=el('dialog',undefined,'workspace-dialog story-entry-dialog');d.setAttribute('aria-label',row?'Plotline':'New plotline');host.append(d);d.addEventListener('close',()=>d.remove(),{once:true});
  let busy=false;d.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
  function read(){
   d.replaceChildren();const h=el('h2',row.title);d.append(h);
   if(row.coverId)d.append(plotPrivateImage(row.coverId,'story-detail-cover'));
-  if(row.milestone)d.append(el('p',row.milestone,'story-detail-milestone'));
+  if(row.milestone)d.append(el('p',milestones.find(m=>m.$id===row.milestone)?.title||row.milestone,'story-detail-milestone'));
   if(row.summary)d.append(el('p',row.summary,'story-detail-summary'));
   d.append(el('p',row.content||'No story text yet.','story-detail-text'));
   const bar=el('div',undefined,'workspace-toolbar');bar.append(action('Edit plotline',form),action('Close',()=>d.close()));d.append(bar)
@@ -1202,7 +1205,7 @@ function storyEntryDialog(host,group,row,rows,view,user,reload){
   const summary=field('Card summary','summary',500,'textarea');summary.rows=3;
   const content=field('Story text','content',60000,'textarea');content.rows=9;
   const position=el('input');position.type='number';position.min='0';position.max='1000000';position.step='1';position.required=true;position.value=String(row?.position??Math.min(1000000,Math.max(0,...rows.map(r=>r.position||0))+10));f.append(workspaceField('Story order',position));
-  const milestone=field('Timeline label (optional)','milestone',60);
+  const milestone=el('select');const none=el('option','No milestone');none.value='';milestone.append(none);for(const m of milestones){const o=el('option',m.title);o.value=m.$id;milestone.append(o)}if(row?.milestone&&!milestones.some(m=>m.$id===row.milestone)){const o=el('option',row.milestone+' (previous label)');o.value=row.milestone;milestone.append(o)}milestone.value=row?.milestone||'';f.append(workspaceField('Linked milestone (optional)',milestone));
   const file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';f.append(workspaceField('Optional cover image (up to 5 MB)',file));
   const remove=el('input');remove.type='checkbox';if(row?.coverId){const l=el('label',' Remove current cover','plot-check');l.prepend(remove);f.append(l)}
   const msg=plotStatus();msg.hidden=true;f.append(msg);
@@ -1227,10 +1230,24 @@ function storyEntryDialog(host,group,row,rows,view,user,reload){
    finally{busy=false;save.disabled=cancel.disabled=false}
   });
  }
- if(row)read();else form();d.showModal()
+ if(row&&!editing)read();else form();d.showModal()
 }
 
 neonTheme.textContent += "\n.story-landing{position:relative;isolation:isolate;background:var(--panel);border:1px solid color-mix(in srgb,var(--cyan) 20%,transparent);padding-bottom:22px;overflow:hidden}\n.story-landing-banner.plot-card{min-height:295px;height:auto;border:0;background:var(--panel);pointer-events:none}\n.story-landing-banner.plot-card .plot-card-title{font:clamp(36px,4vw,60px) var(--heading);padding:26px 30px;color:var(--cyan);min-height:100px}\n.story-landing-banner .plot-icon{width:42px;height:42px}\n.story-landing-grid{position:relative;z-index:4;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;padding:0 18px;margin-top:-113px}\n.story-choice{--story-color:var(--cyan);display:flex;flex-direction:column;min-width:0;background:color-mix(in srgb,var(--story-color) 20%,var(--surface-deep));border:1px solid color-mix(in srgb,var(--story-color) 35%,transparent);color:var(--ink);text-decoration:none;transition:border-color .15s,box-shadow .15s}\n.story-choice[data-group=subplots]{--story-color:var(--pink)}\n.story-choice:hover,.story-choice:focus-visible{border-color:var(--story-color);box-shadow:0 0 14px color-mix(in srgb,var(--story-color) 30%,transparent)}\n.story-choice h3{margin:0;padding:16px;text-align:center;background:color-mix(in srgb,var(--panel) 83%,transparent);color:var(--white);font:clamp(38px,5vw,68px) var(--heading)}\n.story-choice p{margin:18px 22px 4px;font:clamp(22px,3vw,34px) var(--heading)}\n.story-diagram{padding:10px 24px;color:var(--white);min-height:60px}.story-diagram svg{display:block;width:100%;height:auto;max-height:80px}\n.story-choice-count{padding:12px 22px 18px;font:24px var(--heading)}\n.story-board-wrap{max-width:1450px}\n.story-board{padding:clamp(12px,3vw,45px);background:color-mix(in srgb,var(--surface-deep) 44%,transparent);min-width:0}\n.story-board-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 25px;background:var(--panel)}\n.story-board-header h2{margin:0;font:clamp(36px,5vw,64px) var(--heading);color:var(--white)}\n.story-board-header .action{font-size:26px}\n.story-timeline{background:color-mix(in srgb,var(--cyan) 22%,var(--panel));padding:10px 22px}\n.story-timeline-scroll{overflow-x:auto;padding:0 40px}\n.story-timeline-track{height:150px;position:relative;margin:0 15px}\n.story-timeline-line{position:absolute;height:5px;border-radius:4px;top:50%;left:0;right:0;background:color-mix(in srgb,var(--ink) 70%,var(--panel));transform:translateY(-50%)}\n.story-timeline-point{position:absolute;top:50%;width:0;height:0;color:var(--ink)}\n.story-timeline-dot{display:block;position:absolute;left:0;top:0;width:18px;height:18px;transform:translate(-50%,-50%);border:1px solid var(--panel);border-radius:50%;background:var(--muted);padding:0!important;color:transparent!important;cursor:pointer}\n.story-timeline-point.endpoint .story-timeline-dot{width:29px;height:29px;cursor:default}\n.story-timeline-label{position:absolute;top:20px;left:0;transform:translateX(-50%);width:105px;text-align:center;overflow-wrap:anywhere;font:18px var(--heading);line-height:1.05}\n.story-timeline-point:not(.endpoint) .story-timeline-label:before{content:'';position:absolute;bottom:100%;left:50%;height:13px;border-left:1px solid var(--muted)}\n.story-timeline-point.above .story-timeline-label{top:auto;bottom:20px}\n.story-timeline-point.above .story-timeline-label:before{top:100%;bottom:auto}\n.story-timeline-point.endpoint .story-timeline-label{top:44px;font-size:23px}\n.story-board-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:15px 0}\n.story-scroll-region{display:grid;grid-template-columns:minmax(0,1fr) 35px;gap:10px;margin-top:24px}\n.story-card-scroll{max-height:420px;overflow-y:auto;overscroll-behavior:contain;padding:2px;scrollbar-width:thin;scrollbar-color:var(--muted) transparent}\n.story-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}\n.story-entry-card{--entry-accent:var(--ink);position:relative;isolation:isolate;min-width:0;min-height:190px;background:color-mix(in srgb,var(--cyan) 13%,var(--panel));border:2px solid var(--entry-accent);overflow:hidden}\n.story-entry-card[data-accent=pink]{--entry-accent:var(--pink)}.story-entry-card[data-accent=cyan]{--entry-accent:var(--cyan)}\n.story-entry-cover{position:absolute;inset:0;z-index:-1;opacity:.55;mask-image:linear-gradient(to left,#000,transparent 90%)}\n.story-entry-card[data-image-side=left] .story-entry-cover{mask-image:linear-gradient(to right,#000,transparent 90%)}\n.story-entry-cover img,.story-detail-cover img{width:100%;height:100%;object-fit:cover;display:block}\n.story-entry-open{display:flex;flex-direction:column;align-items:flex-start;text-align:left;width:100%;height:100%;min-height:190px;padding:14px;border:0;background:transparent;color:var(--ink);cursor:pointer}\n.story-entry-open:hover,.story-entry-open:focus-visible{background:color-mix(in srgb,var(--entry-accent) 9%,transparent)}\n.story-entry-open h3{font:clamp(25px,3vw,36px) var(--heading);margin:0 0 10px;color:var(--entry-accent);overflow-wrap:anywhere}\n.story-entry-open p{font:14px/1.5 var(--body);margin:0 0 12px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;text-shadow:0 1px 3px #000}\n.story-entry-label{margin-top:auto;background:var(--panel);padding:4px 8px;border:1px solid var(--entry-accent);max-width:100%;overflow-wrap:anywhere}\n.story-entry-card[data-image-side=left]:has(.story-entry-cover) .story-entry-open{padding-left:34%}\n.story-scroll-arrows{display:flex;flex-direction:column;justify-content:space-between}.story-scroll-arrows .action{font-size:32px;line-height:1;padding:4px;border:0;background:transparent;color:var(--cyan)}.story-scroll-arrows .action:disabled{opacity:.3}\n.story-empty{grid-column:1/-1;color:var(--muted);padding:20px;text-align:center}\ndialog.story-entry-dialog{width:min(850px,calc(100% - 32px));background:var(--panel)!important}.story-entry-dialog h2{font:34px var(--heading);color:var(--cyan);margin:0 0 15px}.story-detail-cover{height:260px;overflow:hidden;margin-bottom:16px}.story-detail-summary,.story-detail-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}.story-detail-milestone{color:var(--pink)}\n@media(max-width:850px){.story-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.story-landing-grid{gap:12px}.story-board{padding:12px}}\n@media(max-width:560px){.story-landing-grid,.story-card-grid{grid-template-columns:1fr}.story-landing-grid{margin-top:-55px}.story-landing-banner.plot-card{min-height:200px}.story-landing-banner.plot-card .plot-card-title{min-height:75px;padding:15px}.story-timeline-scroll{padding:0 20px}.story-timeline{padding:10px}.story-entry-card[data-image-side=left]:has(.story-entry-cover) .story-entry-open{padding-left:14px}.story-scroll-region{gap:5px;grid-template-columns:minmax(0,1fr) 26px}}\n@media(prefers-reduced-motion:reduce){.story-choice{transition:none}}\n";
+
+function storyMilestoneDialog(host,group,row,milestones,view,user,reload){
+ if(!alive(view,user)||host.querySelector('dialog'))return;
+ const d=el('dialog',undefined,'workspace-dialog story-entry-dialog');host.append(d);d.addEventListener('close',()=>d.remove(),{once:true});
+ d.append(el('h2',row?'Edit milestone':'New milestone'));
+ const f=el('form',undefined,'workspace-form'),name=el('input'),pos=el('input');name.required=true;name.maxLength=60;name.value=row?.title||'';pos.type='number';pos.min='0';pos.max='1000000';pos.step='1';pos.required=true;pos.value=String(row?.position??Math.min(1000000,Math.max(0,...milestones.map(m=>m.position||0))+10));
+ f.append(workspaceField('Milestone name',name),workspaceField('Timeline order',pos));
+ const msg=plotStatus();msg.hidden=true;const bar=el('div',undefined,'workspace-toolbar'),save=el('button','Save milestone','action');save.type='submit';let busy=false;const cancel=action('Cancel',()=>{if(!busy)d.close()});bar.append(save,cancel);f.append(msg,bar);d.append(f);d.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
+ const id=row?.$id||crypto.randomUUID();
+ f.addEventListener('submit',async e=>{e.preventDefault();if(busy||!alive(view,user))return;const title=name.value.trim(),position=Number(pos.value);if(!title||!Number.isInteger(position)||position<0||position>1000000)return;busy=true;save.disabled=cancel.disabled=true;msg.hidden=false;msg.textContent='Saving…';try{if(row){const fresh=await request(storyEntryRow(id));if(fresh.$updatedAt!==row.$updatedAt){const err=Error('Conflict');err.status=409;throw err}}if(!alive(view,user))return;const data={categoryId:group+'-milestones',title,position};if(row)await request(storyEntryRow(id),'PATCH',{data});else await request(storyEntryPath,'POST',{rowId:id,data,permissions:[]});if(alive(view,user)){d.close();await reload()}}catch(e){if(alive(view,user))msg.textContent=storyError(e)}finally{busy=false;save.disabled=cancel.disabled=false}});
+ d.showModal()
+}
+
+neonTheme.textContent += ".story-card-grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}.story-entry-card{grid-column:span 4;min-height:180px}.story-entry-card[data-pattern=\"0\"],.story-entry-card[data-pattern=\"2\"],.story-entry-card[data-pattern=\"5\"]{grid-column:span 3}.story-entry-card[data-pattern=\"1\"]{grid-column:span 6}.story-entry-card[data-pattern=\"3\"]{grid-column:span 5}.story-entry-card[data-pattern=\"4\"]{grid-column:span 4}.story-entry-cover,.story-entry-cover img{pointer-events:none!important}.story-entry-cover{width:100%;height:100%;position:absolute!important;inset:0;opacity:.65;mask-image:linear-gradient(to left,#000 15%,transparent 87%)}.story-entry-card[data-image-side=left] .story-entry-cover{mask-image:linear-gradient(to right,#000 15%,transparent 87%)}.story-entry-open{position:relative;z-index:2;min-height:180px}.story-entry-card[data-image-side=left]:has(.story-entry-cover) .story-entry-open{padding-left:45%;align-items:flex-start}.story-entry-card[data-image-side=right]:has(.story-entry-cover) .story-entry-open{padding-right:36%}.story-entry-open h3{font-size:clamp(23px,2.4vw,34px)}.story-entry-label{align-self:flex-end;background:var(--panel);color:var(--ink);font:13px var(--body);border:1px solid var(--entry-accent)}.story-entry-card[data-image-side=left] .story-entry-label{align-self:flex-start}.story-detail-cover{position:relative!important;height:240px;max-height:32vh;overflow:hidden}.story-detail-cover img{object-fit:contain!important;position:absolute;inset:0;width:100%;height:100%}.story-entry-dialog{max-height:85dvh;overflow:auto}.story-board-wrap .plot-heading h1{margin-right:auto}.story-board-wrap .plot-heading{justify-content:flex-end}.story-timeline-label{font-size:16px}.story-timeline-track{height:170px}@media(max-width:850px){.story-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.story-card-grid .story-entry-card{grid-column:span 1}}@media(max-width:560px){.story-card-grid{grid-template-columns:1fr}.story-card-grid .story-entry-card{grid-column:span 1}}";
 void initialize();
 
 
