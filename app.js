@@ -28,7 +28,7 @@ async function request(path,method='GET',body){
   try{return JSON.parse(raw)}catch{return raw}
 }
 function lock(message=''){
-  authorized=null;stopWorkspacePolling();refreshCreatorAvatar();setUnreadNotificationCount(0);applyPersonalTheme(null);++viewVersion;showcaseTags.clear();showcaseSearch='';showcasePage=0;main.replaceChildren();main.hidden=true;nav.hidden=true;tools.hidden=true;closeMenu();
+  authorized=null;stopWorkspacePolling();refreshCreatorAvatar();setUnreadNotificationCount(0);applyPersonalTheme(null);++viewVersion;showcaseTags.clear();showcaseSearch='';showcasePage=0;showcaseArc='1';main.replaceChildren();main.hidden=true;nav.hidden=true;tools.hidden=true;closeMenu();
   if(dialog.open)dialog.close();
   gate.hidden=false;notice.textContent=message;footer.textContent='PARADOX / Private workspace · Sign-in required · Content storage not configured.';
 }
@@ -214,16 +214,129 @@ function tagManagerEditor(tag,tags){
  })
 }
 
+
+const characterArcs=[['1','Arc I','#39B9FF'],['2','Arc II','#DDB77E'],['3','Arc III','#72D9AC'],['4','Arc IV','#BBA0F1']];
+let showcaseArc='1';
+function variantData(row){return Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null]))}
+function readCharacterVersions(row){
+ const fallback={arcs:{'1':{enabled:true,normal:null,forms:[],showcase:'normal'}},defaultArc:'1'};
+ if(!row?.characterVersions)return fallback;
+ try{
+  const p=JSON.parse(row.characterVersions),arcs={};
+  if(!p.arcs||typeof p.arcs!=='object')throw Error('arcs');
+  for(const [id] of characterArcs){
+   const a=p.arcs[id];if(!a)continue;
+   if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
+   const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data)}});
+   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal'}
+  }
+  const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
+  return {arcs,defaultArc:arcs[p.defaultArc]?.enabled?p.defaultArc:first[0]}
+ }catch{return {...fallback,invalid:true}}
+}
+function resolveCharacterVariant(row,v,arc,form='normal'){
+ const a=v.arcs[arc];if(!a?.enabled)return row;
+ return {...row,...(a.forms.find(f=>f.id===form)?.data||a.normal||{})}
+}
+function characterArcButtons(selected,available,choose,filter=false){
+ const group=el('div',undefined,'character-arc-buttons');group.setAttribute('role','group');group.setAttribute('aria-label',filter?'Filter by story arc':'Character story arc');
+ for(const [id,label,color] of characterArcs){
+  const b=action(label,()=>choose(id));b.className='character-arc-button';b.style.setProperty('--arc-color',color);b.disabled=!available(id);b.classList.toggle('arc-selected',id===selected&&!b.disabled);b.setAttribute('aria-pressed',String(id===selected&&!b.disabled));b.title=b.disabled?'Absent in '+label:filter&&id===selected?'Click again to show all arcs':label;group.append(b)
+ }return group
+}
+function characterFormButtons(a,selected,choose){
+ if(!a.forms.length)return null;
+ const layer=el('div',undefined,'character-form-buttons'),normal=action('⊙',()=>choose('normal'));
+ normal.className='character-form-button';normal.title='Normal form';normal.setAttribute('aria-label','Normal form');normal.setAttribute('aria-pressed',String(selected==='normal'));normal.classList.toggle('form-selected',selected==='normal');
+ const current=a.forms.find(f=>f.id===selected)||a.forms.find(f=>f.id===a.showcase)||a.forms[0];
+ const right=el('div',undefined,'character-form-choice'),menu=el('div',undefined,'character-form-menu');menu.hidden=true;
+ const alternate=action(current.symbol||'✦',()=>{if(a.forms.length===1){choose(current.id);return}menu.hidden=!menu.hidden;alternate.setAttribute('aria-expanded',String(!menu.hidden))});
+ alternate.className='character-form-button';alternate.title=current.name;alternate.setAttribute('aria-label',a.forms.length>1?'Choose transformation':current.name);alternate.classList.toggle('form-selected',selected!=='normal');alternate.setAttribute('aria-pressed',String(selected!=='normal'));
+ if(a.forms.length>1){alternate.append(el('small',' ▾'));alternate.setAttribute('aria-expanded','false');for(const form of a.forms)menu.append(action((form.symbol||'✦')+' '+form.name,()=>choose(form.id)))}
+ right.append(alternate,menu);layer.append(normal,right);return layer
+}
+function editCharacterVersions(row,initialArc='1',initialForm='normal'){
+ if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit story arcs & forms'),model=readCharacterVersions(row);
+ const status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
+ const report=t=>{status.hidden=false;status.textContent=t};
+ if(model.invalid){body.append(el('p','Stored arc data could not be read. It has not been overwritten.'),action('← Back to profile',()=>void openCharacter(row.$id)));return}
+ let active=initialArc,formId=initialForm,busy=false,dirty=false;
+ const pending=new Map(),urls=new Set(),top=flexBar(),content=el('div',undefined,'version-editor-content'),bottom=flexBar();
+ const save=()=>action('Save',()=>void persist()),cancel=()=>action('Cancel',leave);top.append(save(),cancel());bottom.append(save(),cancel());body.append(el('h3',row.name||'Unnamed'),top,status,content,bottom);
+ function release(){for(const url of urls)URL.revokeObjectURL(url);urls.clear()}
+ function leave(){if(busy||dirty&&!confirm('Discard unsaved arc and form changes?'))return;release();void openCharacter(row.$id,initialArc,initialForm)}
+ function previousArc(){return [...characterArcs].reverse().find(([id])=>Number(id)<Number(active)&&model.arcs[id]?.enabled)}
+ function dataFor(a,form){return form==='normal'?a.normal:a.forms.find(f=>f.id===form)?.data}
+ function mark(){dirty=true;status.hidden=true}
+ function removePending(arc,form){for(const k of pending.keys())if(k.startsWith(arc+'/'+form+'/'))pending.delete(k)}
+ function copyPending(from,fromForm,to,toForm){for(const [k,v] of [...pending])if(k.startsWith(from+'/'+fromForm+'/'))pending.set(to+'/'+toForm+'/'+k.split('/')[2],v)}
+ function draw(){
+  release();content.replaceChildren(characterArcButtons(active,()=>true,id=>{active=id;formId='normal';draw()}));
+  let a=model.arcs[active];const section=el('section',undefined,'version-editor-section');content.append(section);section.append(el('h3',characterArcs.find(([id])=>id===active)[1]));
+  const prev=previousArc();
+  if(!a){section.append(el('p','This character does not appear in this arc.'),action(prev?'Add arc — copy '+prev[1]:'Add arc — copy original profile',()=>{
+   model.arcs[active]={enabled:true,normal:active==='1'?null:variantData(prev?resolveCharacterVariant(row,model,prev[0]):row),forms:[],showcase:'normal'};if(prev&&active!=='1')copyPending(prev[0],'normal',active,'normal');formId='normal';mark();draw()
+  }));return}
+  const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=a.enabled;const label=el('label',' Appears in this arc');label.prepend(checkbox);
+  checkbox.addEventListener('change',()=>{if(!checkbox.checked&&Object.values(model.arcs).filter(x=>x.enabled).length===1){checkbox.checked=true;report('Keep at least one arc enabled.');return}a.enabled=checkbox.checked;if(!a.enabled&&model.defaultArc===active)model.defaultArc=characterArcs.find(([id])=>model.arcs[id]?.enabled)[0];mark();draw()});section.append(label);
+  if(!a.enabled){section.append(el('p','Hidden from this arc. Saved artwork and details are retained.'));return}
+  const def=action(model.defaultArc===active?'Default arc ✓':'Set as default arc',()=>{model.defaultArc=active;mark();draw()});def.disabled=model.defaultArc===active;section.append(def);
+  const select=el('select');select.setAttribute('aria-label','Form to edit');for(const f of [{id:'normal',name:'Normal form',symbol:'⊙'},...a.forms]){const opt=el('option',(f.symbol||'✦')+' '+f.name);opt.value=f.id;select.append(opt)}
+  if(formId!=='normal'&&!a.forms.some(f=>f.id===formId))formId='normal';select.value=formId;select.addEventListener('change',()=>{formId=select.value;draw()});
+  const bar=el('div',undefined,'version-form-bar');bar.append(select,action('+ Add form',()=>{const id=crypto.randomUUID();a.forms.push({id,name:'New form',symbol:'✦',data:variantData(resolveCharacterVariant(row,model,active))});copyPending(active,'normal',active,id);formId=id;mark();draw()}));section.append(bar);
+  const showcase=el('input');showcase.type='checkbox';showcase.checked=a.showcase===formId;const sl=el('label',' Use this form in the Character Showcase');sl.prepend(showcase);showcase.addEventListener('change',()=>{a.showcase=showcase.checked?formId:'normal';mark();draw()});section.append(sl);
+  const alt=a.forms.find(f=>f.id===formId),data=dataFor(a,formId);
+  if(alt){
+   for(const [key,title,limit] of [['name','Form name',80],['symbol','Symbol (e.g. ✦, ☾, ⚡)',12]]){const input=el('input');input.maxLength=limit;input.value=alt[key];input.addEventListener('input',()=>{alt[key]=input.value;mark()});section.append(workspaceField(title,input))}
+   const del=action('Delete form',()=>{if(!confirm('Remove this form? Original artwork files will be kept.'))return;a.forms=a.forms.filter(f=>f.id!==formId);removePending(active,formId);if(a.showcase===formId)a.showcase='normal';formId='normal';mark();draw()});del.classList.add('profile-delete');section.append(del)
+  }
+  if(!data){section.append(el('p','Arc I normal form uses your original character profile.'),action('Edit original profile',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row)}));return}
+  if(formId==='normal'&&prev)section.append(action('Copy '+prev[1]+' normal form',()=>{if(!confirm('Replace these normal-form details and artwork references with the previous arc?'))return;removePending(active,formId);a.normal=variantData(resolveCharacterVariant(row,model,prev[0]));copyPending(prev[0],'normal',active,'normal');mark();draw()}));
+  for(const [key,title,limit] of fields.filter(([k])=>k!=='name')){
+   const long=longFields.some(([k])=>k===key),input=el(long?'textarea':'input');input.maxLength=limit;input.value=data[key]||'';if(long)input.rows=4;
+   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(title,input))
+  }
+  const g=el('select');for(const [key,title] of [['','Not specified'],...genderOptions]){const opt=el('option',title);opt.value=key;g.append(opt)}g.value=data.gender||'';g.addEventListener('change',()=>{data.gender=g.value||null;mark()});section.append(workspaceField('Gender',g));
+  const images=el('div',undefined,'version-image-grid');section.append(el('h3','Form artwork'),images);
+  for(const [key,title] of [['portraitId','Portrait'],...turnaroundViews]){
+   const k=active+'/'+formId+'/'+key,card=el('div',undefined,'version-image-slot'),file=pending.get(k),upload=el('input');upload.type='file';upload.accept='.jpg,.jpeg,.png,.webp,.gif';upload.setAttribute('aria-label','Upload '+title);card.append(el('strong',title));
+   if(file){const url=URL.createObjectURL(file.file);urls.add(url);const img=el('img');img.src=url;img.alt=title+' preview';card.append(img,el('small',file.file.name))}
+   else card.append(key==='portraitId'?portraitImage({...row,...data},'profile'):fullBodyFrame({...row,...data},key));
+   upload.addEventListener('change',()=>{const file=upload.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a JPG, PNG, WebP or GIF up to 5 MB.');upload.value='';return}pending.set(k,{file,id:crypto.randomUUID()});mark();draw()});
+   const remove=action('Remove',()=>{pending.delete(k);data[key]=null;mark();draw()});remove.disabled=!file&&!data[key];card.append(upload,remove);images.append(card)
+  }
+ }
+ async function persist(){
+  if(busy||!alive(view,user))return;
+  for(const a of Object.values(model.arcs))for(const f of a.forms)if(!f.name.trim()){report('Every alternative form needs a name.');return}
+  busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving arc versions…');
+  try{
+   const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
+   if(fresh.$updatedAt!==row.$updatedAt){report('This profile changed elsewhere. Your draft is still here; reopen the profile before saving to avoid overwriting changes.');return}
+   if(!Object.hasOwn(fresh,'characterVersions')){report('Add the optional characterVersions column in the Characters table before saving arc versions.');return}
+   const draft=JSON.parse(JSON.stringify(model)),uploaded=new Map();
+   for(const [k,v] of pending){const [arc,form,key]=k.split('/'),data=dataFor(draft.arcs[arc],form);if(!data)continue;if(!uploaded.has(v.id))uploaded.set(v.id,await uploadPlotImage(v.file,v.id));data[key]=uploaded.get(v.id);if(!alive(view,user))return}
+   const json=JSON.stringify(draft);if(new TextEncoder().encode(json).length>1000000){report('Arc data exceeds the 1 MB editor limit. Shorten descriptions before saving.');return}
+   const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
+   if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is still here; uploaded originals remain in private storage.');return}
+   await request(profilePath(row.$id),'PATCH',{data:{characterVersions:json}});
+   if(alive(view,user)){dirty=false;release();void openCharacter(row.$id,model.arcs[active]?.enabled?active:model.defaultArc,formId)}
+  }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}
+  finally{busy=false;enabled.forEach(n=>n.disabled=false)}
+ }
+ draw()
+}
+
 function fullBodyFrame(row,key='fullBodyId'){
  const frame=el('div',undefined,'showcase-figure');
  frame.innerHTML='<svg viewBox="0 0 140 320" aria-hidden="true" fill="currentColor"><ellipse cx="70" cy="30" rx="21" ry="25"/><path d="M65 51h10v14l23 8 9 67-7 43-8-1 2-43-8-48-5 82 14 120 29 10v5l-43-1-13-112-13 112-43 4v-5l30-13 15-120-6-82-8 48 2 43-8 1-7-43 9-67 23-8Z"/></svg>';
  if(row[key]&&authorized){portraitNodes.set(frame,{id:row[key],user:authorized.$id,url:''});portraitObserver.observe(frame)}
  return frame
 }
-function showcaseCard(row){
+function showcaseCard(row,arc,form){
  const card=el('button',undefined,'showcase-card');card.type='button';card.setAttribute('aria-label','Open '+(row.name||'Unnamed')+' profile');
  card.append(el('strong',row.name||'Unnamed','showcase-name'),fullBodyFrame(row));
- card.addEventListener('click',()=>void openCharacter(row.$id));return card
+ card.addEventListener('click',()=>void openCharacter(row.$id,arc,form));return card
 }
 function sortShowcase(items,sort){
  const byName=(a,b)=>String(a.name??'').localeCompare(String(b.name??''),undefined,{sensitivity:'base',numeric:true})||String(a.$id).localeCompare(String(b.$id));
@@ -234,7 +347,7 @@ async function renderCharacters(view){
  const tools=el('div',undefined,'showcase-tools'),search=el('input');search.type='search';search.placeholder='Search characters';search.setAttribute('aria-label','Search characters');search.value=showcaseSearch;
  const sort=el('select');sort.setAttribute('aria-label','Sort characters');
  for(const [value,label] of [['recent','Recently updated'],['az','Name A–Z'],['za','Name Z–A'],['created','Newest added']]){const opt=el('option',label);opt.value=value;sort.append(opt)}
- if(showcaseSort==='category')showcaseSort='recent';sort.value=showcaseSort;const sortLabel=el('label','Sort by…');sortLabel.append(sort);tools.append(search,sortLabel);wrap.append(tools);const filters=el('div',undefined,'showcase-tag-filters');wrap.append(filters);
+ if(showcaseSort==='category')showcaseSort='recent';sort.value=showcaseSort;const sortLabel=el('label','Sort by…');sortLabel.append(sort);const arcFilters=el('div',undefined,'showcase-arc-filters');tools.append(arcFilters,search,sortLabel);wrap.append(tools);const filters=el('div',undefined,'showcase-tag-filters');wrap.append(filters);
  const status=el('p','Loading characters…','showcase-status');status.setAttribute('role','status');wrap.append(status);
  const grid=el('div',undefined,'showcase-grid');wrap.append(grid);
  const bottom=el('div',undefined,'showcase-bottom'),paging=el('div',undefined,'showcase-paging'),actions=el('div',undefined,'showcase-actions');
@@ -244,9 +357,10 @@ async function renderCharacters(view){
  let rows=[],tags=[];let loaded=false;
  function draw(){
   if(!loaded||!alive(view,user))return;
-  const term=showcaseSearch.toLowerCase().trim(),items=sortShowcase(rows.filter(r=>{const ids=characterTagIds(r);const matchesText=[r.name,r.nickname,r.category,r.pronouns,...tagsFor(r,tags).map(t=>t.name)].some(v=>String(v??'').toLowerCase().includes(term));const matchesTags=!showcaseTags.size||(showcaseTagMode==='all'?[...showcaseTags].every(id=>ids.includes(id)):[...showcaseTags].some(id=>ids.includes(id)));return matchesText&&matchesTags}),showcaseSort);
+  arcFilters.replaceChildren(characterArcButtons(showcaseArc,()=>true,id=>{showcaseArc=showcaseArc===id?null:id;showcasePage=0;draw()},true));
+  const term=showcaseSearch.toLowerCase().trim(),variants=rows.flatMap(row=>{const v=readCharacterVersions(row),arc=showcaseArc||v.defaultArc,a=v.arcs[arc];return a?.enabled?[{...resolveCharacterVariant(row,v,arc,a.showcase),arc,form:a.showcase}]:[]}),items=sortShowcase(variants.filter(r=>{const ids=characterTagIds(r);const matchesText=[r.name,r.nickname,r.category,r.pronouns,...tagsFor(r,tags).map(t=>t.name)].some(v=>String(v??'').toLowerCase().includes(term));const matchesTags=!showcaseTags.size||(showcaseTagMode==='all'?[...showcaseTags].every(id=>ids.includes(id)):[...showcaseTags].some(id=>ids.includes(id)));return matchesText&&matchesTags}),showcaseSort);
   const pages=Math.max(1,Math.ceil(items.length/4));showcasePage=Math.max(0,Math.min(showcasePage,pages-1));
-  grid.replaceChildren(...items.slice(showcasePage*4,showcasePage*4+4).map(showcaseCard));
+  grid.replaceChildren(...items.slice(showcasePage*4,showcasePage*4+4).map(r=>showcaseCard(r,r.arc,r.form)));
   status.textContent=rows.length===0?'No characters yet. Add your first character!':items.length===0?'No matching characters.':items.length+' character'+(items.length===1?'':'s')+(rows.length===1000?' · First 1,000 loaded':'');
   page.textContent=items.length?'Page '+(showcasePage+1)+' / '+pages:'';next.disabled=showcasePage+1>=pages;prev.disabled=showcasePage===0;
  }
@@ -342,22 +456,24 @@ function genderPicker(row){
  if(row&&!Object.hasOwn(row,'gender'))wrap.append(el('p','The gender column must be added in Appwrite before this selection can be saved. Other profile fields can still be edited.','tag-helper'));
  draw();return {wrap,get value(){return selected},get changed(){return changed}}
 }
-async function openCharacter(id){
+async function openCharacter(id,requestedArc,requestedForm){
  if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Character profile');
  body.classList.add('profile-view');
  const back=action('← Back to characters',()=>{if(location.hash==='#characters')show('characters');else location.hash='characters'}),status=el('p','Loading profile…','notice');body.append(back,status);
  try{
-  const row=await request(profilePath(id));if(!alive(view,user))return;status.remove();
+  const original=await request(profilePath(id));if(!alive(view,user))return;const versions=readCharacterVersions(original);let arc=versions.arcs[requestedArc]?.enabled?requestedArc:versions.defaultArc,form=versions.arcs[arc].forms.some(f=>f.id===requestedForm)?requestedForm:(requestedArc?'normal':versions.arcs[arc].showcase);status.remove();
+  let tags=[],tagFailed=false;
+  function draw(){if(!alive(view,user))return;const row=resolveCharacterVariant(original,versions,arc,form),a=versions.arcs[arc];body.replaceChildren();
   const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
-  const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(row)));toolbar.append(edit);body.append(toolbar);
+  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>arc==='1'&&form==='normal'?editor(original):editCharacterVersions(original,arc,form)));toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));
   const header=el('div',undefined,'profile-identity');
   if(row.portraitId){const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
   const identity=el('div',undefined,'profile-name-block');identity.append(el('h1',row.name||'Unnamed'));
   if(row.nickname)identity.append(el('p',row.nickname,'profile-nickname'));
-  const tagLine=profileTags(row,[],false);identity.append(tagLine);void listTags().then(tags=>{if(alive(view,user))tagLine.replaceWith(profileTags(row,tags))}).catch(()=>{if(alive(view,user))tagLine.replaceWith(profileTags(row,[],true))});
+  identity.append(profileTags(row,tags,tagFailed));
   header.append(identity);body.append(header);
   const layout=el('div',undefined,'profile-reading-layout');
-  const hasArtwork=turnaroundViews.some(([key])=>!!row[key]);if(hasArtwork){layout.append(turnaroundViewer(row));layout.classList.add('with-art')}
+  const hasArtwork=turnaroundViews.some(([key])=>!!row[key])||a.forms.length>0;if(hasArtwork){const viewer=turnaroundViewer(row),buttons=characterFormButtons(a,form,id=>{form=id;draw()});if(buttons)viewer.querySelector('.profile-illustration').append(buttons);layout.append(viewer);layout.classList.add('with-art')}
   const details=el('div',undefined,'profile-details');
   const facts=el('div',undefined,'profile-facts');
   const gender=genderBadge(row.gender);if(gender)facts.append(gender);
@@ -367,7 +483,9 @@ async function openCharacter(id){
   if(details.childElementCount)layout.append(details);else if(hasArtwork)layout.classList.add('art-only');
   if(layout.childElementCount)body.append(layout);
   if(!hasArtwork)body.append(characterCreatorCredit(row));
- }catch(e){if(alive(view,user))status.textContent=charsError(e)}
+  }
+  draw();void listTags().then(result=>{if(alive(view,user)){tags=result;body.querySelector('.profile-tags')?.replaceWith(profileTags(original,tags))}}).catch(()=>{if(alive(view,user)){tagFailed=true;body.querySelector('.profile-tags')?.replaceWith(profileTags(original,[],true))}});
+ }catch(e){if(alive(view,user)){status.textContent=charsError(e);if(!status.isConnected)body.append(status)}}
 }
 
 function openImageDialog(row,view,user,host,trigger){
@@ -452,7 +570,7 @@ function editor(row){
   const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';
   const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null;
   const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
-  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton)});imageBar.append(imageButton)}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
+  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton)});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton)}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
   const controls={},picker=tagPicker(row),gender=genderPicker(row);
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
@@ -484,7 +602,7 @@ async function renderRecent(view){
     const left=main.querySelector('.left');if(!left)return;
     const recent=left.querySelectorAll('.panel-inner')[1];if(!recent)return;recent.replaceChildren();
     const bar=el('div',undefined,'portraits');
-    for(const row of rows){const link=el('a',undefined,'portrait');link.href='#characters/profile/'+encodeURIComponent(row.$id);link.setAttribute('aria-label','Open '+(row.name||'Unnamed')+' profile');link.style.cssText='color:white;overflow-wrap:anywhere';const icon=el('span',String(row.name||'?').slice(0,1).toUpperCase());icon.style.cssText='display:grid;place-items:center;background:#90C1CE;color:#173d49;border-radius:50%;aspect-ratio:1;font:36px var(--heading);max-width:100px;margin:0 auto 8px';link.append(row.portraitId?portraitImage(row,'home'):icon,el('span',row.name));bar.append(link)}
+    for(const row of rows){const link=el('a',undefined,'portrait');link.href='#characters/profile/'+encodeURIComponent(row.$id);link.setAttribute('aria-label','Open '+(row.name||'Unnamed')+' profile');link.style.cssText='color:white;overflow-wrap:anywhere';const icon=el('span',String(row.name||'?').slice(0,1).toUpperCase());icon.style.cssText='display:grid;place-items:center;background:#90C1CE;color:#173d49;border-radius:50%;aspect-ratio:1;font:36px var(--heading);max-width:100px;margin:0 auto 8px';const versions=readCharacterVersions(row),display=resolveCharacterVariant(row,versions,versions.defaultArc,versions.arcs[versions.defaultArc].showcase);link.append(display.portraitId?portraitImage(display,'home'):icon,el('span',row.name));bar.append(link)}
     recent.append(bar)
   }catch{}
 }
@@ -1366,6 +1484,7 @@ neonTheme.textContent += "\n/* Translucent gray title strip and adjustable reade
 neonTheme.textContent += "\n/* Independent plotline cover and background framing. */\n.story-image-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}\n.story-image-fields>div{min-width:0}\n.story-image-fields input[type=file]{width:100%;min-width:0;box-sizing:border-box}\n.story-crop-tabs{display:flex;gap:8px;margin:0 0 16px}\n.story-crop-tabs .action{flex:1}\n.story-crop-tabs .action.selected{border-color:var(--cyan);box-shadow:0 0 8px color-mix(in srgb,var(--cyan) 40%,transparent);background:color-mix(in srgb,var(--cyan) 19%,var(--panel))}\n.story-crop-layout{grid-template-columns:minmax(0,1fr) minmax(0,220px);align-items:start}\n.story-crop-editor[data-mode=background] .story-crop-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}\n.story-crop-editor[data-mode=background] .story-crop-frame{aspect-ratio:16/10;border-color:var(--muted)}\n.story-crop-frame{display:grid;place-items:center}\n.story-crop-empty{padding:10px;text-align:center;color:var(--muted);font:13px var(--body)}\n.story-crop-controls input[type=range]{appearance:auto!important;height:24px;min-height:0;border:0;background:transparent;accent-color:var(--cyan)}\n.story-entry-cover img,.story-reading-wallpaper img{object-fit:cover!important;object-position:var(--crop-x,50%) var(--crop-y,50%);transform:scale(var(--crop-zoom,1));transform-origin:var(--crop-x,50%) var(--crop-y,50%)}\n.story-entry-cover,.story-reading-wallpaper{overflow:hidden}\n@media(max-width:560px){.story-image-fields,.story-crop-layout,.story-crop-editor[data-mode=background] .story-crop-layout{grid-template-columns:1fr}.story-crop-editor[data-mode=background] .story-crop-frame{max-width:none}.story-crop-frame{justify-self:center}}\n";
 neonTheme.textContent += "\n/* Reuse the reader's actual 4:5 portrait viewport on the showcase.\n   A landscape object-fit viewport would recompute the crop and lose the face. */\n.story-entry-card .story-entry-cover.story-card-portrait{\n top:0;bottom:0;left:auto;right:0;width:auto;height:100%;aspect-ratio:4/5;max-width:100%;\n box-sizing:border-box;overflow:hidden;\n mask-image:linear-gradient(to left,#000 58%,transparent 100%);\n}\n.story-entry-card[data-image-side=left] .story-entry-cover.story-card-portrait{\n left:0;right:auto;mask-image:linear-gradient(to right,#000 58%,transparent 100%);\n}\n.story-entry-card .story-card-portrait img{\n width:100%;height:100%;object-fit:cover!important;\n object-position:var(--crop-x,50%) var(--crop-y,50%);\n transform:scale(var(--crop-zoom,1));\n transform-origin:var(--crop-x,50%) var(--crop-y,50%);\n}\n";
 neonTheme.textContent += "\n/* Narrow cards show the saved portrait; wider cards use the illustrated background. */\n.story-entry-card .story-entry-cover.story-card-landscape{\n position:absolute;inset:0;width:100%;height:100%;max-width:none;aspect-ratio:auto;\n opacity:.65;mask-image:linear-gradient(to left,#000 22%,rgba(0,0,0,.8) 48%,transparent 94%);\n}\n.story-entry-card[data-image-side=left] .story-entry-cover.story-card-landscape{\n mask-image:linear-gradient(to right,#000 22%,rgba(0,0,0,.8) 48%,transparent 94%);\n}\n";
+neonTheme.textContent += "\n.showcase-arc-filters{margin-right:auto;min-width:0}\n.character-arc-buttons{display:flex;align-items:center;gap:12px;flex-wrap:wrap}\n.character-arc-buttons .character-arc-button{font:16px var(--heading);padding:5px 8px;line-height:1.2;border:1px solid color-mix(in srgb,var(--arc-color) 65%,transparent);border-radius:4px;background:color-mix(in srgb,var(--arc-color) 10%,#202126);color:color-mix(in srgb,var(--arc-color) 60%,#777);box-shadow:none;cursor:pointer}\n.character-arc-buttons .character-arc-button.arc-selected{background:color-mix(in srgb,var(--arc-color) 28%,#171a22);border-color:var(--arc-color);color:#fff;box-shadow:0 0 7px color-mix(in srgb,var(--arc-color) 38%,transparent)}\n.character-arc-buttons .character-arc-button:disabled{background:#292929;color:#6b6b6b;border-color:#545454;box-shadow:none;opacity:.65;cursor:default}\n.profile-arc-toolbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}\n.profile-arc-toolbar>button{justify-self:start}\n.profile-arc-toolbar .profile-actions{justify-self:end}\n.profile-illustration{position:relative}\n.character-form-buttons{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:start;pointer-events:none;z-index:3}\n.character-form-choice{position:relative;pointer-events:auto}\n.character-form-buttons .character-form-button{pointer-events:auto;color:#a78bfa;border:1px solid #6b50b0;background:#31283e;padding:3px 8px;min-width:40px;height:44px;font:26px/1 var(--body);box-shadow:none}\n.character-form-buttons .character-form-button.form-selected{color:#c8b0ff;border-color:#a17aff;background:#493474;box-shadow:0 0 9px #8f5cff66}\n.character-form-button small{font-size:11px}\n.character-form-menu{position:absolute;right:0;top:calc(100% + 6px);width:max-content;max-width:230px;padding:5px;background:#282333;border:1px solid #8764cb;box-shadow:0 5px 15px #0008;z-index:5}\n.character-form-menu[hidden]{display:none}\n.character-form-menu button{display:block;width:100%;text-align:left;color:#cbbaff;background:transparent;border:0;padding:8px;font:14px var(--body);white-space:normal}\n.version-editor-content{display:grid;gap:16px;margin:16px 0}\n.version-form-bar{display:flex;gap:12px;flex-wrap:wrap}\n.version-editor-section{display:grid;gap:14px;border:1px solid var(--head);padding:16px;min-width:0}\n.version-editor-section>.action{justify-self:start}\n.version-editor-section .workspace-field{min-width:0}\n.version-editor-section textarea{resize:vertical}\n.version-image-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}\n.version-image-slot{display:grid;gap:8px;min-width:0;border:1px solid var(--head);padding:10px;justify-items:start}\n.version-image-slot>img,.version-image-slot>.showcase-figure{height:180px;width:100%;object-fit:contain;max-width:180px}\n.version-image-slot input[type=file]{width:100%;min-width:0;box-sizing:border-box}\n@media(max-width:720px){.profile-arc-toolbar{display:flex;flex-wrap:wrap}.profile-arc-toolbar .character-arc-buttons{order:3;flex-basis:100%;justify-content:center}.showcase-arc-filters{flex-basis:100%}.version-image-grid{grid-template-columns:1fr}}\n";
 void initialize();
 
 
