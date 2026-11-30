@@ -27,7 +27,7 @@ function lock(message=''){
 }
 function unlock(user){
   authorized=user;gate.hidden=true;nav.hidden=false;tools.hidden=false;main.hidden=false;notice.textContent='';
-  footer.textContent='PARADOX / Signed in · Characters database connected · Portrait uploads available · Other sections pending.';show(location.hash.slice(1)||'home');
+  footer.textContent='PARADOX / Signed in · Characters database connected · Portrait uploads and Plot categories available · Other sections pending.';show(location.hash.slice(1)||'home');
 }
 async function accept(user){
   if(!user||!Array.isArray(user.labels)||!user.labels.includes(creatorLabel)){
@@ -183,7 +183,7 @@ async function loadPortrait(node){
   try{const res=await artworkRequest(filePath(state.id)+'/view');const blob=await res.blob();
     if(!imageTypes.has(blob.type.split(';')[0]))throw Error('Unexpected image type');
     if(!node.isConnected||portraitNodes.get(node)!==state||authorized?.$id!==state.user)return;
-    const url=URL.createObjectURL(blob);state.url=url;const img=el('img');img.alt='Character portrait';img.style.cssText='width:100%;height:100%;object-fit:cover;position:absolute;inset:0';
+    const url=URL.createObjectURL(blob);state.url=url;const img=el('img');img.alt=node.classList.contains('plot-decoration')||node.classList.contains('plot-wallpaper')||node.classList.contains('plot-preview-image')?'':'Character portrait';img.style.cssText='width:100%;height:100%;object-fit:cover;position:absolute;inset:0';
     img.addEventListener('error',()=>{img.remove();URL.revokeObjectURL(url);state.url='';node.title='Portrait could not be decoded.'},{once:true});img.src=url;node.append(img)
   }catch{if(node.isConnected)node.title='Portrait unavailable. Check artwork permissions and try refreshing.'}
 }
@@ -240,7 +240,7 @@ const plotIcons={
  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l-4 3"/>',
  archive:'<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M9 13h6"/>'
 };
-function plotIcon(key){const span=el('span');span.className='plot-icon';span.setAttribute('aria-hidden','true');span.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+(plotIcons[key]||plotIcons.book)+'</svg>';return span}
+function plotIcon(key){const span=el('span');span.className='plot-icon';span.setAttribute('aria-hidden','true');span.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+(Object.hasOwn(plotIcons,key)?plotIcons[key]:plotIcons.book)+'</svg>';return span}
 function plotDecoration(kind){
  const d=el('div',undefined,'plot-decoration '+kind);d.setAttribute('aria-hidden','true');
  if(kind==='city'){
@@ -254,32 +254,168 @@ function plotDecoration(kind){
 function plotMessage(title,message){
  document.querySelector('#dialog-title').textContent=title;document.querySelector('#dialog-text').textContent=message;if(!dialog.open)dialog.showModal()
 }
-function renderPlotHub(route){
+
+const plotPath='/tablesdb/6b0d445d000f2de8cecf/tables/6b0d4ee00037d8491381/rows';
+const plotSettingsId='plotsettings';
+const plotIconNames={book:'Book',branch:'Branches',globe:'Globe',bulb:'Lightbulb',clock:'Clock',archive:'Archive'};
+function plotRow(id){return plotPath+'/'+encodeURIComponent(id)}
+function plotError(e){return e.status===401||e.status===403?'Access denied. Check your creator label, table and artwork permissions.':e.status===404?'Plot Categories table or row not found. Check the Appwrite setup.':e.status===400?'Appwrite rejected the data. Check the six column keys and types.':e.status===413?'Image exceeds the bucket limit.':e.status===409?'A conflicting change occurred. Refresh and try again.':'Could not complete the request. Check the connection and try again.'}
+async function listPlotRows(){
+ const rows=[];let cursor='';
+ for(;;){
+   const p=new URLSearchParams();p.append('queries[]',query('limit',[100]));if(cursor)p.append('queries[]',query('cursorAfter',[cursor]));
+   const result=await request(plotPath+'?'+p);
+   if(!Array.isArray(result?.rows))throw Error('Invalid Plot response');
+   rows.push(...result.rows);if(result.rows.length<100)return rows;
+   const next=result.rows.at(-1)?.$id;if(!next||next===cursor)throw Error('Pagination failed');cursor=next;
+ }
+}
+async function loadPlotRows(view,user){
+ let rows=await listPlotRows();
+ for(const [i,c] of plotDefaults.entries()){
+   if(!alive(view,user))return null;
+   if(rows.some(r=>r.$id===c.id))continue;
+   try{const row=await request(plotPath,'POST',{rowId:c.id,data:{name:c.name,description:c.description,icon:c.icon,position:(i+1)*10,isArchived:false},permissions:[]});rows.push(row)}
+   catch(e){if(e.status!==409)throw e;rows.push(await request(plotRow(c.id)))}
+ }
+ return rows
+}
+function plotSort(a,b){return (a.position??9999)-(b.position??9999)||String(a.name).localeCompare(String(b.name))||a.$id.localeCompare(b.$id)}
+function plotButton(label,fn){return action(label,fn)}
+function plotPrivateImage(id,cls){
+ const node=el('div',undefined,cls);node.setAttribute('aria-hidden','true');
+ if(id&&authorized){portraitNodes.set(node,{id,user:authorized.$id,url:''});portraitObserver.observe(node)}
+ return node
+}
+function plotField(form,label,tag='input'){
+ const l=el('label',label);l.className='plot-field';const input=el(tag);l.append(input);form.append(l);return input
+}
+function plotStatus(text=''){const p=el('p',text,'notice plot-status');p.setAttribute('role','status');return p}
+function plotHeader(wrap,back){
+ const head=el('header',undefined,'plot-heading');head.append(el('h1','Plot'));
+ if(back)head.append(plotButton('← All categories',()=>{if(location.hash==='#plot')show('plot');else location.hash='plot'}));
+ wrap.append(head);return head
+}
+function plotWrap(){return el('section',undefined,'plot-workspace')}
+function plotBackground(wrap,settings){
+ if(settings?.coverImageId){wrap.classList.add('plot-custom-background');wrap.prepend(plotPrivateImage(settings.coverImageId,'plot-wallpaper'))}
+}
+function plotCover(card,c){
+ if(c.coverImageId)card.append(plotPrivateImage(c.coverImageId,'plot-decoration custom-cover'));
+ else{const motif=plotDefaults.find(d=>d.id===c.$id)?.motif;if(motif)card.append(plotDecoration(motif))}
+}
+function plotImageInput(form,label){
+ const input=plotField(form,label);input.type='file';input.accept='.jpg,.jpeg,.png,.webp,.gif';return input
+}
+function validPlotImage(file){return file&&imageTypes.has(file.type)&&/\.(jpe?g|png|webp|gif)$/i.test(file.name)&&file.size>0&&file.size<=5000000}
+async function uploadPlotImage(file,id){
+ const data=new FormData();data.append('fileId',id);data.append('file',file,file.name);
+ try{await artworkRequest(artworkPath,'POST',data)}catch(e){if(e.status!==409)throw e;const existing=await request(filePath(id));if(existing.sizeOriginal!==file.size||existing.name!==file.name||existing.chunksUploaded!==existing.chunksTotal)throw e}
+ return id
+}
+async function checkPlotRow(row){
+ const fresh=await request(plotRow(row.$id));if(fresh.$updatedAt!==row.$updatedAt){const e=Error('Changed');e.status=409;throw e}return fresh
+}
+function plotEditor(row,rows,settings){
  if(!authorized)return;
- const wrap=el('section',undefined,'plot-workspace');const heading=el('header',undefined,'plot-heading');heading.append(el('h1','Plot'));wrap.append(heading);
- if(route.startsWith('plot/')){
-   const cat=plotDefaults.find(c=>c.id===route.slice(5));
-   if(cat){const back=el('a','← All plot categories','action');back.href='#plot';heading.append(back);
-     const box=el('section',undefined,'plot-category-view panel');const title=el('h2');title.append(plotIcon(cat.icon),el('span',cat.name));box.append(title);
-     const body=el('div',undefined,'panel-inner');body.append(el('h3',cat.description),el('p','No entries yet.','notice'),el('p','Category and entry storage will be connected after the Plot database is configured.'));box.append(body);wrap.append(box);main.replaceChildren(wrap);return}
+ const user=authorized.$id,view=++viewVersion,wrap=plotWrap();plotBackground(wrap,settings);plotHeader(wrap,true);
+ const panel=el('section',undefined,'panel plot-category-view');panel.append(el('h2',row?'Edit category':'New category'));
+ const body=el('div',undefined,'panel-inner'),form=el('form',undefined,'plot-form');body.append(form);panel.append(body);wrap.append(panel);main.replaceChildren(wrap);
+ const name=plotField(form,'Name *');name.required=true;name.maxLength=150;name.value=row?.name??'';
+ const description=plotField(form,'Description','textarea');description.rows=3;description.maxLength=10000;description.value=row?.description??'';
+ const icon=plotField(form,'Icon','select');for(const [key,label] of Object.entries(plotIconNames)){const opt=el('option',label);opt.value=key;icon.append(opt)}icon.value=Object.hasOwn(plotIcons,row?.icon)?row.icon:'book';
+ const position=plotField(form,'Display order (smaller numbers appear first)');position.type='number';position.step='1';position.min='0';position.max='1000000';position.required=true;position.value=String(row?.position??Math.min(1000000,Math.max(0,...rows.filter(r=>r.$id!==plotSettingsId).map(r=>r.position??0))+10));
+ if(row){const preview=el('div',undefined,'plot-cover-preview');if(row.coverImageId){preview.append(plotPrivateImage(row.coverImageId,'plot-preview-image'));form.append(preview)}}
+ const file=plotImageInput(form,'Optional cover image (up to 5 MB)');
+ let remove=null;if(row?.coverImageId){const l=el('label',' Remove current custom image','plot-check');remove=el('input');remove.type='checkbox';l.prepend(remove);form.append(l)}
+ const hint=el('p','Images are stored privately. Removing or replacing an image keeps the previous file in storage. Default categories return to their original decoration when a custom image is removed.','plot-note');form.append(hint);
+ const status=plotStatus();status.hidden=true;form.append(status);
+ const bar=flexBar(),save=el('button','Save category','action');save.type='submit';const cancel=plotButton('Cancel',()=>show('plot'));bar.append(save,cancel);form.append(bar);
+ const id=row?.$id??crypto.randomUUID();let pending=null,saving=false;
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(saving||!alive(view,user))return;
+  const chosen=file.files?.[0],pos=Number(position.value);
+  status.hidden=false;if(!name.value.trim()||!Number.isInteger(pos)||pos<0||pos>1000000){status.textContent='Enter a name and a valid display order.';return}
+  if(chosen&&!validPlotImage(chosen)){status.textContent='Choose a JPG, PNG, WebP or GIF of at most 5 MB.';return}
+  if(chosen&&remove?.checked){status.textContent='Choose either a replacement image or removal, not both.';return}
+  saving=true;save.disabled=true;cancel.disabled=true;status.textContent='Saving…';
+  const data={name:name.value.trim(),description:description.value.trim()||null,icon:icon.value,position:pos,isArchived:row?.isArchived===true};
+  try{
+   if(row)await checkPlotRow(row);if(!alive(view,user))return;
+   if(chosen){if(!pending||pending.file!==chosen)pending={file:chosen,id:crypto.randomUUID()};data.coverImageId=await uploadPlotImage(chosen,pending.id)}
+   else if(remove?.checked)data.coverImageId=null;
+   if(!alive(view,user))return;
+   if(row){await checkPlotRow(row);if(!alive(view,user))return;await request(plotRow(id),'PATCH',{data})}
+   else{try{await request(plotPath,'POST',{rowId:id,data,permissions:[]})}catch(e){if(e.status!==409)throw e;const prior=await request(plotRow(id));if(!Object.entries(data).every(([k,v])=>(prior[k]??null)===(v??null)))throw e}}
+   if(alive(view,user))show('plot')
+  }catch(e){if(alive(view,user))status.textContent=plotError(e)+(e.status===409?' Your unsaved input is still here.':'')}
+  finally{saving=false;save.disabled=false;cancel.disabled=false}
+ })
+}
+function plotBackgroundEditor(settings){
+ if(!authorized)return;
+ const user=authorized.$id,view=++viewVersion,wrap=plotWrap();plotBackground(wrap,settings);plotHeader(wrap,true);
+ const panel=el('section',undefined,'panel plot-category-view');panel.append(el('h2','Plot background'));
+ const body=el('div',undefined,'panel-inner'),form=el('form',undefined,'plot-form');panel.append(body);body.append(form);wrap.append(panel);main.replaceChildren(wrap);
+ if(settings?.coverImageId){const preview=el('div',undefined,'plot-cover-preview');preview.append(plotPrivateImage(settings.coverImageId,'plot-preview-image'));form.append(preview)}
+ const file=plotImageInput(form,'Background image (up to 5 MB)');
+ const status=plotStatus();status.hidden=true;const bar=flexBar();let pending=null,saving=false;
+ const save=el('button','Save background','action');save.type='submit';const reset=plotButton('Restore default background',()=>void change(true));reset.disabled=!settings?.coverImageId;bar.append(save,reset,plotButton('Cancel',()=>show('plot')));form.append(el('p','The background is shared with your friend. The original uploaded image is kept in private storage.'),status,bar);
+ async function change(clear){
+  if(saving||!alive(view,user))return;
+  const chosen=file.files?.[0];status.hidden=false;
+  if(!clear&&!validPlotImage(chosen)){status.textContent='Choose a valid image up to 5 MB.';return}
+  saving=true;save.disabled=true;reset.disabled=true;status.textContent='Saving…';
+  try{
+   if(settings)await checkPlotRow(settings);if(!alive(view,user))return;
+   let id=null;if(!clear){if(!pending||pending.file!==chosen)pending={file:chosen,id:crypto.randomUUID()};id=await uploadPlotImage(chosen,pending.id)}
+   if(!alive(view,user))return;
+   if(settings){await checkPlotRow(settings);if(!alive(view,user))return;await request(plotRow(plotSettingsId),'PATCH',{data:{coverImageId:id}})}
+   else{await request(plotPath,'POST',{rowId:plotSettingsId,data:{name:'Plot appearance settings',coverImageId:id,position:0,isArchived:true},permissions:[]})}
+   if(alive(view,user))show('plot')
+  }catch(e){if(alive(view,user))status.textContent=plotError(e)}
+  finally{saving=false;save.disabled=false;reset.disabled=!settings?.coverImageId}
  }
- const grid=el('div',undefined,'plot-grid');
- for(const c of plotDefaults){
-   const card=el('a',undefined,'plot-card');card.href='#plot/'+c.id;
+ form.addEventListener('submit',e=>{e.preventDefault();void change(false)})
+}
+async function togglePlotArchive(row,view,user,status,button){
+ if(!alive(view,user)||button.disabled)return;
+ button.disabled=true;status.textContent='Saving…';status.hidden=false;
+ try{await checkPlotRow(row);if(!alive(view,user))return;await request(plotRow(row.$id),'PATCH',{data:{isArchived:row.isArchived!==true}});if(alive(view,user))show('plot')}
+ catch(e){if(alive(view,user))status.textContent=plotError(e)}
+ finally{button.disabled=false}
+}
+async function renderPlotHub(route){
+ if(!authorized)return;const view=viewVersion,user=authorized.$id,wrap=plotWrap(),heading=plotHeader(wrap,route.startsWith('plot/')),status=plotStatus('Loading shared categories…');wrap.append(status);main.replaceChildren(wrap);
+ try{
+  const rows=await loadPlotRows(view,user);if(!rows||!alive(view,user))return;
+  const settings=rows.find(r=>r.$id===plotSettingsId);const categories=rows.filter(r=>r.$id!==plotSettingsId).sort(plotSort);plotBackground(wrap,settings);status.remove();
+  const cat=route.startsWith('plot/')?categories.find(c=>c.$id===route.slice(5)):null;
+  if(cat){
+   const panel=el('section',undefined,'panel plot-category-view'),title=el('h2');title.append(plotIcon(cat.icon),el('span',cat.name));panel.append(title);
+   const body=el('div',undefined,'panel-inner'),bar=flexBar(),state=plotStatus();state.hidden=true;
+   bar.append(plotButton('Edit category',()=>plotEditor(cat,categories,settings)));
+   const archive=plotButton(cat.isArchived?'Restore category':'Archive category',()=>void togglePlotArchive(cat,view,user,state,archive));bar.append(archive);body.append(bar,state,el('p',cat.description??''),el('p','Plot entries are not connected yet.','notice'));panel.append(body);wrap.append(panel);return
+  }
+  const controls=flexBar();controls.className='plot-toolbar';controls.append(plotButton('Customize background',()=>plotBackgroundEditor(settings)),plotButton('Refresh',()=>show('plot')));wrap.append(controls);
+  const grid=el('div',undefined,'plot-grid');
+  for(const c of categories.filter(r=>!r.isArchived)){
+   const item=el('div',undefined,'plot-card-wrap'),card=el('a',undefined,'plot-card');card.href='#plot/'+encodeURIComponent(c.$id);
    const top=el('div',undefined,'plot-card-title');top.append(plotIcon(c.icon),el('span',c.name));
-   const desc=el('div',undefined,'plot-card-body');desc.append(el('strong',c.description),el('small','0 entries'));
-   if(c.motif)card.append(plotDecoration(c.motif));
-   card.append(top,desc);grid.append(card)
- }
- wrap.append(grid);
- const add=action('+ Add custom category',()=>plotMessage('Add custom category','Shared category editing will be enabled after the Plot Categories table is connected. No temporary changes are saved.'));add.className='plot-add';wrap.append(add);
- const note=el('p','Layout preview · Category editing, custom images, background uploads and entry storage are not connected yet.','plot-note');wrap.append(note);
- main.replaceChildren(wrap)
+   const desc=el('div',undefined,'plot-card-body');desc.append(el('strong',c.description??''),el('small','0 entries'));
+   plotCover(card,c);card.append(top,desc);const edit=plotButton('Edit',()=>plotEditor(c,categories,settings));edit.className='plot-edit';edit.setAttribute('aria-label','Edit '+c.name);item.append(card,edit);grid.append(item)
+  }
+  wrap.append(grid);
+  const add=plotButton('+ Add custom category',()=>plotEditor(null,categories,settings));add.className='plot-add';wrap.append(add);
+  const archived=categories.filter(r=>r.isArchived);
+  if(archived.length){const details=el('details',undefined,'plot-archived');details.append(el('summary','Archived categories ('+archived.length+')'));for(const c of archived){const line=el('div',undefined,'plot-archived-row'),link=el('a',c.name);link.href='#plot/'+encodeURIComponent(c.$id);line.append(link,plotButton('Edit',()=>plotEditor(c,categories,settings)));const restore=plotButton('Restore',()=>void togglePlotArchive(c,view,user,status,restore));line.append(restore);details.append(line)}status.hidden=true;wrap.append(details,status)}
+  wrap.append(el('p','Categories and appearance are shared. Entry creation, counts and discussions will be connected in the next phase.','plot-note'));
+ }catch(e){if(alive(view,user))status.textContent=plotError(e)}
 }
 const plotStyles=document.createElement('style');
 plotStyles.textContent=
 '.plot-workspace{max-width:1240px;margin:40px auto;padding:18px;display:grid;gap:14px;background:radial-gradient(ellipse at 88% 12%,#08799a 0,transparent 58%),repeating-linear-gradient(132deg,transparent 0 54px,#73e9f12b 55px 57px,transparent 58px 86px),linear-gradient(125deg,#0a657e,#1789a1 45%,#164a72);border:1px solid #8bdbea;box-shadow:0 5px 0 #286c8629}.plot-heading{background:var(--panel);border:1px solid #6fc8da;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 20px}.plot-heading h1{color:white;font:clamp(32px,4vw,48px) var(--heading);margin:0}.plot-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.plot-card{min-height:155px;background:var(--panel);border:1px solid #8cd4df;display:flex;flex-direction:column;position:relative;overflow:hidden;isolation:isolate;transition:transform .15s,border-color .15s}.plot-card:hover{border-color:white;transform:translateY(-2px)}.plot-card-title{background:#90c1ceeb;color:var(--ink);display:flex;align-items:center;gap:10px;padding:12px 16px;font:clamp(25px,2.5vw,34px) var(--heading);position:relative;z-index:2}.plot-icon{width:25px;height:25px;flex:none;display:inline-flex;align-items:center;vertical-align:middle;margin-right:3px}.plot-icon svg{width:100%;height:100%}.plot-card-body{padding:18px 16px;display:grid;gap:5px;position:relative;z-index:2;color:white;max-width:72%;line-height:1.4;text-shadow:0 1px 3px #18465a}.plot-card-body strong{font-weight:500;font-size:17px}.plot-card-body small{color:var(--light);font-size:14px}.plot-decoration{position:absolute;z-index:1;right:0;top:0;bottom:0;width:57%;overflow:hidden;pointer-events:none;mask-image:linear-gradient(to right,transparent,#000 55%);background:linear-gradient(135deg,#53b5df,#123958)}.plot-decoration.city i{position:absolute;background:repeating-linear-gradient(0deg,#70c8ed77 0 2px,transparent 2px 7px),repeating-linear-gradient(90deg,#184b72 0 5px,#32658f 5px 9px);border:1px solid #c4eaff33}.plot-decoration.screens{background:linear-gradient(135deg,#225a80,#04182c)}.plot-decoration.screens i{position:absolute;width:29%;height:28%;background:repeating-linear-gradient(0deg,#1ca1ee77 0 2px,transparent 3px 7px),#063e87;border:3px solid #102943;box-shadow:0 0 8px #50bfff88}.plot-decoration.stars{background:repeating-linear-gradient(145deg,#051a38 0 23px,#12668e 24px 35px,#123453 36px 54px)}.plot-decoration.stars span{position:absolute;color:#b7efff}.plot-card:has(.plot-decoration) .plot-card-title{background:linear-gradient(90deg,#90c1ce 0%,#90c1ce 47%,#90c1ce00 96%)}.plot-add{width:100%;border:1px solid #8cd4df;background:var(--panel);color:white;font:26px var(--heading);padding:15px}.plot-add:hover{background:#347c90}.plot-note{color:#effbff;margin:0;font-size:13px;text-shadow:0 1px 3px #133445}.plot-category-view h2{display:flex;align-items:center;gap:8px}.plot-category-view p,.plot-category-view h3{color:white}.plot-heading .action{font-size:20px}@media(max-width:650px){.plot-workspace{margin:20px 10px;padding:10px}.plot-grid{grid-template-columns:1fr}.plot-card{min-height:140px}.plot-heading{padding:12px}.plot-card-title{font-size:28px}.plot-heading .action{font-size:18px}}@media(prefers-reduced-motion:reduce){.plot-card{transition:none}.plot-card:hover{transform:none}}';
-document.head.append(plotStyles);
+plotStyles.textContent += '.plot-workspace{position:relative;isolation:isolate}.plot-workspace>*:not(.plot-wallpaper){position:relative;z-index:1;min-width:0}.plot-wallpaper{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none;opacity:.65}.plot-toolbar{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}.plot-toolbar .action,.plot-edit{font-size:20px}.plot-card-wrap{position:relative;min-width:0}.plot-card{height:100%}.plot-card-title{padding-right:66px;overflow-wrap:anywhere}.plot-card-body{overflow-wrap:anywhere}.plot-edit{position:absolute;top:9px;right:9px;z-index:3;background:#b9f1ff;color:#173d49;border:1px solid #4397ac;padding:5px 10px;font-family:var(--heading)}.plot-decoration.custom-cover{background:none}.plot-form{display:grid;gap:14px;max-width:850px}.plot-field{display:grid;gap:6px;color:white;font:24px var(--heading)}.plot-field input,.plot-field textarea,.plot-field select{font:16px var(--body);padding:10px;width:100%;min-width:0;border:2px solid #90c1ce;background:white;color:#173d49}.plot-field textarea{resize:vertical}.plot-field input[type=file]{background:transparent;color:white}.plot-check{color:white;display:flex;align-items:center;gap:8px}.plot-cover-preview{width:min(380px,100%);aspect-ratio:2;position:relative;overflow:hidden;background:#90c1ce}.plot-preview-image{position:absolute;inset:0}.plot-archived{background:var(--panel);color:white;padding:14px}.plot-archived summary{cursor:pointer;font:24px var(--heading)}.plot-archived-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid #90c1ce}.plot-archived-row a{flex:1;overflow-wrap:anywhere}.plot-archived-row .action{font-size:20px}.plot-heading{flex-wrap:wrap}.plot-custom-background .plot-card{background:#4397aceb}';document.head.append(plotStyles);
 void initialize();
 
 
