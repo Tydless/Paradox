@@ -275,6 +275,10 @@ async function renderCharacters(view){
 
 
 const turnaroundViews=[['fullBodyId','Front'],['sideViewId','Side'],['backViewId','Back']];
+function characterCreatorCredit(row){
+ const name=typeof row.createdBy==='string'?row.createdBy.trim():'';
+ const credit=el('p',undefined,'character-creator-credit');credit.append(el('span','Created by: '),el('strong',name||'Not specified'));return credit
+}
 function turnaroundViewer(row){
  const wrap=el('div',undefined,'profile-turnaround');
  const illustration=el('div',undefined,'profile-illustration');
@@ -297,7 +301,7 @@ function turnaroundViewer(row){
   button.className='turnaround-button';button.title=row[key]?label+' view':label+' view not uploaded yet';
   buttons.set(key,button);tabs.append(button)
  }
- wrap.append(illustration,tabs,status);draw();return wrap
+ wrap.append(illustration,tabs,characterCreatorCredit(row),status);draw();return wrap
 }
 
 const genderOptions=[['male','Male'],['nonbinary','Nonbinary'],['female','Female']];
@@ -358,6 +362,7 @@ async function openCharacter(id){
   for(const [key,label] of longFields){if(!row[key])continue;const section=el('section',undefined,'profile-info-card');section.append(el('h2',label),el('p',row[key]));details.append(section)}
   if(details.childElementCount)layout.append(details);else if(hasArtwork)layout.classList.add('art-only');
   if(layout.childElementCount)body.append(layout);
+  if(!hasArtwork)body.append(characterCreatorCredit(row));
  }catch(e){if(alive(view,user))status.textContent=charsError(e)}
 }
 
@@ -450,6 +455,13 @@ function editor(row){
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
     if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='nickname')f.append(picker.wrap,gender.wrap);
   }
+  let legacyCreator=null;
+  if(row&&!String(row.createdBy??'').trim()){
+    const creditField=el('label','Created by','legacy-creator-field');
+    legacyCreator=el('input');legacyCreator.maxLength=150;legacyCreator.placeholder='Original creator’s name';creditField.append(legacyCreator);
+    const creditMe=action('Use my name',()=>{legacyCreator.value=String(authorized?.name||'Creator').slice(0,150)});
+    const creditBox=el('div',undefined,'legacy-creator-box');creditBox.append(creditField,creditMe);f.append(creditBox);
+  }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
   const topStatus=el('p','','notice');topStatus.hidden=true;topStatus.setAttribute('role','status');imageBar.after(topStatus);const statusMirror=new MutationObserver(()=>{topStatus.hidden=status.hidden;topStatus.textContent=status.textContent});statusMirror.observe(status,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
@@ -457,6 +469,8 @@ function editor(row){
   let saving=false;let createId=crypto.randomUUID();save.disabled=topSave.disabled=true;void listTags().then(tags=>{if(alive(view,user))picker.populate(tags)}).catch(()=>{if(alive(view,user))picker.fail()}).finally(()=>{if(alive(view,user))save.disabled=topSave.disabled=false});
   f.addEventListener('submit',async e=>{
     e.preventDefault();if(saving||!alive(view,user))return;const data={};for(const [key] of fields){const value=controls[key].value.trim();if(key==='name'&&!value){status.hidden=false;status.textContent='Please enter a name.';controls[key].focus();return}if(!row||value!==String(row[key]??''))data[key]=value||null}
+    if(!row)data.createdBy=String(authorized.name||'Creator').trim().slice(0,150)||'Creator';
+    else if(legacyCreator?.value.trim())data.createdBy=legacyCreator.value.trim();
     if(gender.changed)data.gender=gender.value;
     if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
     saving=true;save.disabled=topSave.disabled=true;cancel.disabled=topCancel.disabled=true;if(imageButton)imageButton.disabled=true;status.hidden=false;status.textContent='Saving…';
@@ -464,7 +478,7 @@ function editor(row){
       if(picker.loaded&&picker.changed){const currentTags=await listTags();if(!alive(view,user))return;const oldIds=new Set(characterTagIds(row));if([...picker.selected].some(id=>!oldIds.has(id)&&!currentTags.some(t=>t.$id===id&&!t.isArchived))){status.textContent='A selected tag was archived or removed. Reopen the editor before assigning it.';return}}
       if(row){const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){status.textContent='Your friend may have edited this profile. Copy your unsaved changes before reopening it to avoid overwriting their work.';return}if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id)}
       else{const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
-    }catch(e){if(alive(view,user)){if(!row&&e.status===409){try{const existing=await request(profilePath(createId));if(alive(view,user)&&existing?.$id){void openCharacter(createId);return}}catch{}}status.textContent=charsError(e)}}
+    }catch(e){if(alive(view,user)){if(!row&&e.status===409){try{const existing=await request(profilePath(createId));if(alive(view,user)&&existing?.$id){void openCharacter(createId);return}}catch{}}status.textContent=e.status===400&&Object.hasOwn(data,'createdBy')?'Appwrite rejected the character data. Make sure the optional createdBy Varchar (150) column is available and the other fields are valid.':charsError(e)}}
     finally{saving=false;save.disabled=topSave.disabled=false;cancel.disabled=topCancel.disabled=false;if(imageButton)imageButton.disabled=false}
   });
 }
@@ -863,6 +877,7 @@ function renderCreatorProfileSettings(){
  sync()
 }
 neonTheme.textContent += ".creator-header-avatar{position:absolute;inset:0;border-radius:50%;overflow:hidden;pointer-events:none}.profile-notification-dot{z-index:3}.creator-profile-page,.creator-profile-settings{display:grid;gap:20px}.creator-profile-head{display:flex;align-items:center;gap:24px;padding-bottom:20px;border-bottom:1px solid #77678d;flex-wrap:wrap}.creator-avatar-preview{position:relative;display:grid;place-items:center;width:140px;aspect-ratio:1;border:2px solid var(--cyan);border-radius:50%;background:#293640;color:var(--cyan);font:48px var(--heading);overflow:hidden;flex:none;box-shadow:0 0 10px #29e8f120}.creator-profile-info{flex:1;min-width:120px}.creator-profile-info h1{font:clamp(34px,5vw,58px) var(--heading);color:var(--cyan);margin:0;text-shadow:0 0 8px color-mix(in srgb,var(--cyan) 35%,transparent)}.creator-profile-info p{margin:5px 0;color:var(--pink)}.creator-avatar-grid{display:grid;grid-template-columns:160px minmax(0,1fr);gap:24px;align-items:start}.creator-avatar-controls{display:grid;gap:10px;min-width:0}.creator-avatar-controls input{max-width:100%;width:100%}.creator-shortcuts{display:flex;gap:12px;flex-wrap:wrap}.creator-shortcuts a{text-decoration:none}.creator-profile-settings>.action{justify-self:start}@media(max-width:600px){.creator-avatar-grid{grid-template-columns:1fr;gap:15px}.creator-avatar-preview{width:105px}.creator-profile-head{gap:14px}}";
+neonTheme.textContent += ".character-creator-credit{margin:10px 0 0;text-align:center;font:14px/1.5 var(--body);color:#c1c5d1;overflow-wrap:anywhere}.character-creator-credit strong{color:var(--cyan);font-weight:500}.legacy-creator-box{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.legacy-creator-field{display:grid;gap:6px;flex:1;min-width:180px;color:var(--ink);font:24px var(--heading)}.legacy-creator-field input{width:100%;padding:12px;font:16px var(--body)}.legacy-creator-box .action{font-size:17px;padding:8px 12px}";
 void initialize();
 
 
