@@ -725,6 +725,8 @@ async function renderPlotHub(route){
   const rows=await loadPlotRows(view,user);if(!rows||!alive(view,user))return;
   const settings=rows.find(r=>r.$id===plotSettingsId);const categories=rows.filter(r=>r.$id!==plotSettingsId).map(r=>({...r,name:r.$id==='mainstory'&&r.name==='Main Story'?'Story':r.$id==='worldbuilding'&&r.name==='Worldbuilding'?'World':r.name})).sort(plotSort);plotBackground(wrap,settings);status.remove();
   const cat=route.startsWith('plot/')?categories.find(c=>c.$id===route.slice(5)):null;
+  if(route==='plot/mainstory'){renderStoryLanding(wrap,categories,view,user);return}
+  if(route==='plot/mainstory/main'||route==='plot/subplots'){await renderStoryBoard(wrap,route==='plot/subplots'?'subplots':'mainstory',view,user);return}
   if(cat){
    const panel=el('section',undefined,'panel plot-category-view'),title=el('h2');title.append(plotIcon(cat.icon),el('span',cat.name));panel.append(title);
    const body=el('div',undefined,'panel-inner'),bar=flexBar(),state=plotStatus();state.hidden=true;
@@ -737,14 +739,15 @@ async function renderPlotHub(route){
   for(const c of overview){
    const item=el('div',undefined,'plot-card-wrap'),card=el('a',undefined,'plot-card');card.href='#plot/'+encodeURIComponent(c.$id);item.dataset.plotCategory=c.$id;
    const top=el('div',undefined,'plot-card-title');top.append(plotIcon(c.icon),el('span',c.name));
-   const desc=el('div',undefined,'plot-card-body');if(c.$id!=='archive')desc.append(el('strong',c.description??''));desc.append(el('small','0 entries'));
+   const desc=el('div',undefined,'plot-card-body');if(c.$id!=='archive')desc.append(el('strong',c.description??''));const count=el('small',c.$id==='mainstory'?'— entries':'0 entries');desc.append(count);
+   if(c.$id==='mainstory')void listStoryEntries().then(rows=>{if(alive(view,user))count.textContent=storyCount(rows.length)}).catch(()=>{});
    plotCover(card,c);card.append(top,desc);const edit=plotButton('Edit',()=>plotEditor(c,categories,settings));edit.className='plot-edit';edit.setAttribute('aria-label','Edit '+c.name);item.append(card,edit);grid.append(item)
   }
   wrap.append(grid);
   
   const archived=categories.filter(r=>r.isArchived);
   if(archived.length){const details=el('details',undefined,'plot-archived');details.append(el('summary','Archived categories ('+archived.length+')'));for(const c of archived){const line=el('div',undefined,'plot-archived-row'),link=el('a',c.name);link.href='#plot/'+encodeURIComponent(c.$id);line.append(link,plotButton('Edit',()=>plotEditor(c,categories,settings)));const restore=plotButton('Restore',()=>void togglePlotArchive(c,view,user,status,restore));line.append(restore);details.append(line)}status.hidden=true;wrap.append(details,status)}
-  wrap.append(el('p','Categories and appearance are shared. Entry creation, counts and discussions will be connected in the next phase.','plot-note'));
+  wrap.append(el('p','Categories and appearance are shared. Story plotlines have their own workspace; other categories and discussions are pending.','plot-note'));
  }catch(e){if(alive(view,user))status.textContent=plotError(e)}
 }
 const plotStyles=document.createElement('style');
@@ -1091,6 +1094,143 @@ async function renderDirectMessages(view){
 neonTheme.textContent += "\n.creator-profile-actions{display:grid;gap:8px}.creator-pronouns{font-size:15px;color:var(--ink)!important}\n.workspace-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.workspace-toolbar h3,.workspace-toolbar h4{margin:0 auto 0 0}.workspace-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.workspace-tabs .selected{border-color:var(--cyan);box-shadow:0 0 6px var(--cyan)}\n.workspace-task-list{display:grid;gap:10px;margin:12px 0}.workspace-task{padding:14px;background:color-mix(in srgb,var(--cyan) 7%,#25292b);border:1px solid #596477;display:grid;gap:9px}.workspace-task h4{font:24px var(--heading);color:var(--cyan);overflow-wrap:anywhere}.workspace-task p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.workspace-task>.action{justify-self:start;font-size:16px}.workspace-state{border:1px solid #79758a;padding:4px 8px;font-size:13px;color:var(--ink)}.workspace-state[data-state=\"Completed\"]{color:#8ce4a6}.workspace-state[data-state=\"Needs discussion\"]{color:var(--pink)}\n.workspace-field{display:grid;gap:6px;margin:8px 0;color:var(--ink);font:20px var(--heading)}.workspace-field input,.workspace-field textarea,.workspace-field select,.workspace-chat-compose textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;font:16px var(--body);background:#1b2128;color:#f5f3fa;border:1px solid #596f80}.workspace-form{display:grid;gap:8px}.workspace-assignees{display:flex;gap:14px;flex-wrap:wrap;border:1px solid #665780}.workspace-assignees label{display:flex;gap:6px;align-items:center}\ndialog.workspace-dialog{width:min(650px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:#25323b!important;color:#f5f3fa;border:1px solid var(--cyan);padding:22px;box-sizing:border-box}dialog.workspace-dialog::backdrop{background:#07070ac9}\n.workspace-chat-history{height:min(55vh,530px);min-height:220px;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid #596f80;background:#171b20aa;overscroll-behavior:contain}.workspace-chat-bubble{max-width:85%;align-self:flex-start;background:#303342;border:1px solid #596f80;padding:10px 14px;border-radius:4px 12px 12px 12px;overflow-wrap:anywhere}.workspace-chat-bubble.own{align-self:flex-end;background:color-mix(in srgb,var(--cyan) 15%,#202831);border-color:var(--cyan);border-radius:12px 4px 12px 12px}.workspace-chat-bubble p{margin:6px 0 0;white-space:pre-wrap;color:#f7f5fa}.workspace-chat-compose{display:flex;align-items:flex-end;gap:12px;margin:12px 0}.workspace-chat-compose textarea{flex:1;resize:vertical}.workspace-chat-compose button{flex:none}\n@media(max-width:600px){.workspace-toolbar .action{font-size:16px}.workspace-chat-compose{flex-wrap:wrap}.workspace-chat-compose textarea{flex-basis:100%}.workspace-chat-compose button{margin-left:auto}.workspace-chat-bubble{max-width:95%}}\n";
 neonTheme.textContent += ".plot-grid .plot-card-wrap[data-plot-category=archive]{grid-column:1/-1}.plot-grid .plot-card-wrap[data-plot-category=archive] .plot-card{min-height:112px}.plot-grid .plot-card-wrap[data-plot-category=archive] .plot-card-body{padding-top:8px}.plot-grid .plot-card-wrap:is([data-plot-category=mainstory],[data-plot-category=worldbuilding],[data-plot-category=timeline]) .plot-card-title{color:var(--cyan)}.plot-grid .plot-card-wrap:is([data-plot-category=ideas],[data-plot-category=archive]) .plot-card-title{color:var(--pink)}";
 neonTheme.textContent += ".plot-decoration.cosmos{background:linear-gradient(125deg,color-mix(in srgb,var(--motif-secondary,var(--pink)) 13%,var(--motif-base,#25263b)),color-mix(in srgb,var(--motif-base,#25263b) 55%,#090a13));}.plot-decoration.cosmos svg{width:100%;height:100%;display:block;image-rendering:pixelated}";
+
+/* Story hub and shared, ordered plotlines. Existing category IDs are preserved. */
+const storyEntryPath=plotPath.slice(0,plotPath.lastIndexOf('/tables/'))+'/tables/plotentries/rows';
+const storyEntryRow=id=>storyEntryPath+'/'+encodeURIComponent(id);
+const storyCount=n=>n+' '+(n===1?'entry':'entries');
+const storyOrder=(a,b)=>(a.position??0)-(b.position??0)||String(a.$createdAt).localeCompare(String(b.$createdAt))||a.$id.localeCompare(b.$id);
+const storyGroups=['mainstory','subplots'];
+async function listStoryEntries(){
+ const rows=[];let cursor='';
+ for(;;){
+  const p=new URLSearchParams();p.append('queries[]',query('limit',[100]));if(cursor)p.append('queries[]',query('cursorAfter',[cursor]));
+  const result=await request(storyEntryPath+'?'+p);if(!Array.isArray(result?.rows))throw Error('Invalid plotline response');
+  rows.push(...result.rows.filter(r=>storyGroups.includes(r.categoryId)));
+  if(result.rows.length<100)return rows.sort(storyOrder);
+  const next=result.rows.at(-1)?.$id;if(!next||next===cursor)throw Error('Pagination failed');cursor=next;
+ }
+}
+function storyError(e){return e.status===404?'Plot Entries table is not connected yet. Complete the Appwrite setup.':e.status===409?'This plotline changed elsewhere. Refresh before editing.':workspaceError(e)}
+function storyDiagram(branch){
+ const holder=el('div',undefined,'story-diagram');
+ holder.innerHTML='<svg viewBox="0 0 360 70" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
+ (branch?'<path d="M12 36H180M108 36V12H278M180 36V60H278M248 12V28H340"/><circle cx="12" cy="36" r="3" fill="currentColor"/><circle cx="278" cy="12" r="3" fill="currentColor"/><circle cx="278" cy="60" r="3" fill="currentColor"/><circle cx="340" cy="28" r="3" fill="currentColor"/>':'<path d="M12 35H348"/><circle cx="12" cy="35" r="4" fill="currentColor"/><circle cx="348" cy="35" r="4" fill="currentColor"/>')+'</svg>';
+ return holder
+}
+function renderStoryLanding(wrap,categories,view,user){
+ const shell=el('section',undefined,'story-landing'),banner=el('div',undefined,'story-landing-banner plot-card'),top=el('div',undefined,'plot-card-title');
+ const cat=categories.find(c=>c.$id==='mainstory');if(cat)plotCover(banner,cat);
+ top.append(plotIcon('book'),el('span','Story'));banner.append(top);
+ const grid=el('div',undefined,'story-landing-grid'),counts=[];
+ for(const [id,title,desc,route] of [['mainstory','Main','Central storyline','plot/mainstory/main'],['subplots','Subplot','Side stories','plot/subplots']]){
+  const a=el('a',undefined,'story-choice');a.dataset.group=id;a.href='#'+route;
+  const count=el('small','— entries','story-choice-count');counts.push([id,count]);
+  a.append(el('h3',title),el('p',desc),storyDiagram(id==='subplots'),count);grid.append(a);
+ }
+ shell.append(banner,grid);wrap.append(shell);
+ void listStoryEntries().then(rows=>{if(alive(view,user))for(const [id,node] of counts)node.textContent=storyCount(rows.filter(r=>r.categoryId===id).length)}).catch(()=>{});
+}
+function storyTimeline(rows,open){
+ const wrap=el('div',undefined,'story-timeline'),scroll=el('div',undefined,'story-timeline-scroll'),track=el('div',undefined,'story-timeline-track');
+ const marks=rows.filter(r=>String(r.milestone||'').trim());
+ track.style.minWidth=Math.max(300,(marks.length+2)*112)+'px';
+ track.append(el('div',undefined,'story-timeline-line'));
+ const nodes=[{label:'Start'},...marks.map(r=>({label:r.milestone,row:r})),{label:'End'}];
+ nodes.forEach((n,i)=>{
+  const point=el('div',undefined,'story-timeline-point');point.style.left=(i/(nodes.length-1)*100)+'%';
+  point.classList.toggle('endpoint',!n.row);point.classList.toggle('above',!!n.row&&i%2===0);
+  const dot=n.row?action('●',()=>open(n.row)):el('span');dot.className='story-timeline-dot';if(n.row){dot.setAttribute('aria-label','Open '+n.row.title);dot.title=n.row.title}
+  const label=el('span',n.label,'story-timeline-label');point.append(dot,label);track.append(point);
+ });
+ scroll.append(track);wrap.append(scroll);return wrap
+}
+async function renderStoryBoard(wrap,group,view,user){
+ wrap.classList.add('story-board-wrap');const heading=wrap.querySelector('.plot-heading');if(heading)heading.append(action('← Story',()=>{location.hash='plot/mainstory'}));
+ const board=el('section',undefined,'story-board'),bar=el('header',undefined,'story-board-header'),title=el('h2',group==='mainstory'?'Main':'Subplot'),edit=action('Edit',()=>{editing=!editing;draw()});edit.disabled=true;bar.append(title,edit);
+ const content=el('div',undefined,'story-board-content'),notice=plotStatus('Loading plotlines…');board.append(bar,content,notice);wrap.append(board);
+ let rows=[],editing=false;
+ const open=row=>storyEntryDialog(board,group,row,rows,view,user,async()=>{await load()});
+ function draw(){
+  if(!alive(view,user))return;edit.textContent=editing?'Done':'Edit';edit.setAttribute('aria-pressed',String(editing));content.replaceChildren(storyTimeline(rows,open));
+  if(editing||!rows.length){const actions=el('div',undefined,'story-board-actions');actions.append(action('+ Add plotline',()=>open(null)));if(editing)actions.append(el('small','Set the order and optional timeline label in each plotline.','tag-helper'));content.append(actions)}
+  const region=el('div',undefined,'story-scroll-region'),scroller=el('div',undefined,'story-card-scroll'),grid=el('div',undefined,'story-card-grid');
+  scroller.tabIndex=0;scroller.setAttribute('aria-label','Scrollable plotlines');
+  for(const [i,row] of rows.entries()){
+   const card=el('article',undefined,'story-entry-card');card.dataset.accent=['neutral','pink','cyan','cyan','neutral','pink'][i%6];card.dataset.imageSide=i%3===0?'left':'right';
+   if(row.coverId)card.append(plotPrivateImage(row.coverId,'story-entry-cover'));
+   const button=action('',()=>open(row));button.className='story-entry-open';button.setAttribute('aria-label',(editing?'Edit ':'Read ')+row.title);
+   button.append(el('h3',row.title),el('p',row.summary||'No summary yet.'));
+   if(row.milestone)button.append(el('small',row.milestone,'story-entry-label'));
+   card.append(button);grid.append(card)
+  }
+  if(!rows.length)grid.append(el('p','No plotlines yet. Add your first story entry!','story-empty'));
+  const arrows=el('div',undefined,'story-scroll-arrows'),up=action('↑',()=>scroller.scrollBy({top:-Math.max(180,scroller.clientHeight*.85),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})),down=action('↓',()=>scroller.scrollBy({top:Math.max(180,scroller.clientHeight*.85),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'}));
+  up.setAttribute('aria-label','Scroll plotlines up');down.setAttribute('aria-label','Scroll plotlines down');arrows.append(up,down);
+  function updateArrows(){up.disabled=scroller.scrollTop<=1;down.disabled=scroller.scrollTop+scroller.clientHeight>=scroller.scrollHeight-2}
+  scroller.append(grid);region.append(scroller,arrows);content.append(region);
+  scroller.addEventListener('scroll',updateArrows,{passive:true});requestAnimationFrame(updateArrows);
+  const observer=new ResizeObserver(updateArrows);observer.observe(scroller);observer.observe(grid);
+  // Disconnect the observer when this rendering is replaced.
+  const mutation=new MutationObserver(()=>{if(!scroller.isConnected){observer.disconnect();mutation.disconnect()}});
+  mutation.observe(main,{subtree:true,childList:true});
+ }
+ async function load(){
+  notice.hidden=false;notice.textContent='Loading plotlines…';edit.disabled=true;
+  try{const all=await listStoryEntries();if(!alive(view,user))return;rows=all.filter(r=>r.categoryId===group);notice.hidden=true;edit.disabled=false;draw()}
+  catch(e){if(!alive(view,user))return;notice.textContent=storyError(e);if(!content.children.length)content.append(storyTimeline([],()=>{}));}
+ }
+ await load()
+}
+function storyEntryDialog(host,group,row,rows,view,user,reload){
+ if(!alive(view,user)||host.querySelector('dialog'))return;
+ const d=el('dialog',undefined,'workspace-dialog story-entry-dialog');d.setAttribute('aria-label',row?'Plotline':'New plotline');host.append(d);d.addEventListener('close',()=>d.remove(),{once:true});
+ let busy=false;d.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
+ function read(){
+  d.replaceChildren();const h=el('h2',row.title);d.append(h);
+  if(row.coverId)d.append(plotPrivateImage(row.coverId,'story-detail-cover'));
+  if(row.milestone)d.append(el('p',row.milestone,'story-detail-milestone'));
+  if(row.summary)d.append(el('p',row.summary,'story-detail-summary'));
+  d.append(el('p',row.content||'No story text yet.','story-detail-text'));
+  const bar=el('div',undefined,'workspace-toolbar');bar.append(action('Edit plotline',form),action('Close',()=>d.close()));d.append(bar)
+ }
+ function form(){
+  d.replaceChildren();d.append(el('h2',row?'Edit plotline':'New plotline'));
+  const f=el('form',undefined,'workspace-form');d.append(f);
+  const field=(label,key,max,tag='input')=>{const node=el(tag);node.maxLength=max;node.value=row?.[key]??'';f.append(workspaceField(label,node));return node};
+  const title=field('Title *','title',150);title.required=true;
+  const summary=field('Card summary','summary',500,'textarea');summary.rows=3;
+  const content=field('Story text','content',60000,'textarea');content.rows=9;
+  const position=el('input');position.type='number';position.min='0';position.max='1000000';position.step='1';position.required=true;position.value=String(row?.position??Math.min(1000000,Math.max(0,...rows.map(r=>r.position||0))+10));f.append(workspaceField('Story order',position));
+  const milestone=field('Timeline label (optional)','milestone',60);
+  const file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';f.append(workspaceField('Optional cover image (up to 5 MB)',file));
+  const remove=el('input');remove.type='checkbox';if(row?.coverId){const l=el('label',' Remove current cover','plot-check');l.prepend(remove);f.append(l)}
+  const msg=plotStatus();msg.hidden=true;f.append(msg);
+  const bar=el('div',undefined,'workspace-toolbar'),save=el('button','Save plotline','action');save.type='submit';const cancel=action('Cancel',()=>{if(!busy){if(row)read();else d.close()}});bar.append(save,cancel);f.append(bar);
+  const id=row?.$id??crypto.randomUUID();let pending=null;
+  f.addEventListener('submit',async e=>{
+   e.preventDefault();if(busy||!alive(view,user))return;msg.hidden=false;
+   const chosen=file.files?.[0],pos=Number(position.value);
+   if(!title.value.trim()||!Number.isInteger(pos)||pos<0||pos>1000000){msg.textContent='Enter a title and valid story order.';return}
+   if(chosen&&(!validPlotImage(chosen)||remove.checked)){msg.textContent='Choose a valid image up to 5 MB, or remove the current cover.';return}
+   busy=true;save.disabled=cancel.disabled=true;msg.textContent='Saving…';
+   try{
+    if(row){const fresh=await request(storyEntryRow(id));if(fresh.$updatedAt!==row.$updatedAt){const err=Error('Conflict');err.status=409;throw err}}
+    if(!alive(view,user))return;
+    let coverId=remove.checked?null:row?.coverId||null;
+    if(chosen){if(!pending||pending.file!==chosen)pending={file:chosen,id:crypto.randomUUID()};coverId=await uploadPlotImage(chosen,pending.id)}
+    if(!alive(view,user))return;
+    const data={categoryId:group,title:title.value.trim(),summary:summary.value.trim()||null,content:content.value.trim()||null,position:pos,milestone:milestone.value.trim()||null,coverId};
+    if(row)await request(storyEntryRow(id),'PATCH',{data});else await request(storyEntryPath,'POST',{rowId:id,data,permissions:[]});
+    if(alive(view,user)){d.close();await reload()}
+   }catch(e){if(alive(view,user))msg.textContent=storyError(e)}
+   finally{busy=false;save.disabled=cancel.disabled=false}
+  });
+ }
+ if(row)read();else form();d.showModal()
+}
+
+neonTheme.textContent += "\n.story-landing{position:relative;isolation:isolate;background:var(--panel);border:1px solid color-mix(in srgb,var(--cyan) 20%,transparent);padding-bottom:22px;overflow:hidden}\n.story-landing-banner.plot-card{min-height:295px;height:auto;border:0;background:var(--panel);pointer-events:none}\n.story-landing-banner.plot-card .plot-card-title{font:clamp(36px,4vw,60px) var(--heading);padding:26px 30px;color:var(--cyan);min-height:100px}\n.story-landing-banner .plot-icon{width:42px;height:42px}\n.story-landing-grid{position:relative;z-index:4;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;padding:0 18px;margin-top:-113px}\n.story-choice{--story-color:var(--cyan);display:flex;flex-direction:column;min-width:0;background:color-mix(in srgb,var(--story-color) 20%,var(--surface-deep));border:1px solid color-mix(in srgb,var(--story-color) 35%,transparent);color:var(--ink);text-decoration:none;transition:border-color .15s,box-shadow .15s}\n.story-choice[data-group=subplots]{--story-color:var(--pink)}\n.story-choice:hover,.story-choice:focus-visible{border-color:var(--story-color);box-shadow:0 0 14px color-mix(in srgb,var(--story-color) 30%,transparent)}\n.story-choice h3{margin:0;padding:16px;text-align:center;background:color-mix(in srgb,var(--panel) 83%,transparent);color:var(--white);font:clamp(38px,5vw,68px) var(--heading)}\n.story-choice p{margin:18px 22px 4px;font:clamp(22px,3vw,34px) var(--heading)}\n.story-diagram{padding:10px 24px;color:var(--white);min-height:60px}.story-diagram svg{display:block;width:100%;height:auto;max-height:80px}\n.story-choice-count{padding:12px 22px 18px;font:24px var(--heading)}\n.story-board-wrap{max-width:1450px}\n.story-board{padding:clamp(12px,3vw,45px);background:color-mix(in srgb,var(--surface-deep) 44%,transparent);min-width:0}\n.story-board-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 25px;background:var(--panel)}\n.story-board-header h2{margin:0;font:clamp(36px,5vw,64px) var(--heading);color:var(--white)}\n.story-board-header .action{font-size:26px}\n.story-timeline{background:color-mix(in srgb,var(--cyan) 22%,var(--panel));padding:10px 22px}\n.story-timeline-scroll{overflow-x:auto;padding:0 40px}\n.story-timeline-track{height:150px;position:relative;margin:0 15px}\n.story-timeline-line{position:absolute;height:5px;border-radius:4px;top:50%;left:0;right:0;background:color-mix(in srgb,var(--ink) 70%,var(--panel));transform:translateY(-50%)}\n.story-timeline-point{position:absolute;top:50%;width:0;height:0;color:var(--ink)}\n.story-timeline-dot{display:block;position:absolute;left:0;top:0;width:18px;height:18px;transform:translate(-50%,-50%);border:1px solid var(--panel);border-radius:50%;background:var(--muted);padding:0!important;color:transparent!important;cursor:pointer}\n.story-timeline-point.endpoint .story-timeline-dot{width:29px;height:29px;cursor:default}\n.story-timeline-label{position:absolute;top:20px;left:0;transform:translateX(-50%);width:105px;text-align:center;overflow-wrap:anywhere;font:18px var(--heading);line-height:1.05}\n.story-timeline-point:not(.endpoint) .story-timeline-label:before{content:'';position:absolute;bottom:100%;left:50%;height:13px;border-left:1px solid var(--muted)}\n.story-timeline-point.above .story-timeline-label{top:auto;bottom:20px}\n.story-timeline-point.above .story-timeline-label:before{top:100%;bottom:auto}\n.story-timeline-point.endpoint .story-timeline-label{top:44px;font-size:23px}\n.story-board-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:15px 0}\n.story-scroll-region{display:grid;grid-template-columns:minmax(0,1fr) 35px;gap:10px;margin-top:24px}\n.story-card-scroll{max-height:420px;overflow-y:auto;overscroll-behavior:contain;padding:2px;scrollbar-width:thin;scrollbar-color:var(--muted) transparent}\n.story-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}\n.story-entry-card{--entry-accent:var(--ink);position:relative;isolation:isolate;min-width:0;min-height:190px;background:color-mix(in srgb,var(--cyan) 13%,var(--panel));border:2px solid var(--entry-accent);overflow:hidden}\n.story-entry-card[data-accent=pink]{--entry-accent:var(--pink)}.story-entry-card[data-accent=cyan]{--entry-accent:var(--cyan)}\n.story-entry-cover{position:absolute;inset:0;z-index:-1;opacity:.55;mask-image:linear-gradient(to left,#000,transparent 90%)}\n.story-entry-card[data-image-side=left] .story-entry-cover{mask-image:linear-gradient(to right,#000,transparent 90%)}\n.story-entry-cover img,.story-detail-cover img{width:100%;height:100%;object-fit:cover;display:block}\n.story-entry-open{display:flex;flex-direction:column;align-items:flex-start;text-align:left;width:100%;height:100%;min-height:190px;padding:14px;border:0;background:transparent;color:var(--ink);cursor:pointer}\n.story-entry-open:hover,.story-entry-open:focus-visible{background:color-mix(in srgb,var(--entry-accent) 9%,transparent)}\n.story-entry-open h3{font:clamp(25px,3vw,36px) var(--heading);margin:0 0 10px;color:var(--entry-accent);overflow-wrap:anywhere}\n.story-entry-open p{font:14px/1.5 var(--body);margin:0 0 12px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:pre-wrap;text-shadow:0 1px 3px #000}\n.story-entry-label{margin-top:auto;background:var(--panel);padding:4px 8px;border:1px solid var(--entry-accent);max-width:100%;overflow-wrap:anywhere}\n.story-entry-card[data-image-side=left]:has(.story-entry-cover) .story-entry-open{padding-left:34%}\n.story-scroll-arrows{display:flex;flex-direction:column;justify-content:space-between}.story-scroll-arrows .action{font-size:32px;line-height:1;padding:4px;border:0;background:transparent;color:var(--cyan)}.story-scroll-arrows .action:disabled{opacity:.3}\n.story-empty{grid-column:1/-1;color:var(--muted);padding:20px;text-align:center}\ndialog.story-entry-dialog{width:min(850px,calc(100% - 32px));background:var(--panel)!important}.story-entry-dialog h2{font:34px var(--heading);color:var(--cyan);margin:0 0 15px}.story-detail-cover{height:260px;overflow:hidden;margin-bottom:16px}.story-detail-summary,.story-detail-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}.story-detail-milestone{color:var(--pink)}\n@media(max-width:850px){.story-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.story-landing-grid{gap:12px}.story-board{padding:12px}}\n@media(max-width:560px){.story-landing-grid,.story-card-grid{grid-template-columns:1fr}.story-landing-grid{margin-top:-55px}.story-landing-banner.plot-card{min-height:200px}.story-landing-banner.plot-card .plot-card-title{min-height:75px;padding:15px}.story-timeline-scroll{padding:0 20px}.story-timeline{padding:10px}.story-entry-card[data-image-side=left]:has(.story-entry-cover) .story-entry-open{padding-left:14px}.story-scroll-region{gap:5px;grid-template-columns:minmax(0,1fr) 26px}}\n@media(prefers-reduced-motion:reduce){.story-choice{transition:none}}\n";
 void initialize();
 
 
