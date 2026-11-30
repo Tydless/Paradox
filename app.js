@@ -255,6 +255,19 @@ function characterFormButtons(a,selected,choose){
  if(a.forms.length>1){alternate.append(el('small',' ▾'));alternate.setAttribute('aria-expanded','false');for(const form of a.forms)menu.append(action((form.symbol||'✦')+' '+form.name,()=>choose(form.id)))}
  right.append(alternate,menu);layer.append(normal,right);return layer
 }
+
+/* Copy a transformation as an independent version; share only immutable artwork references. */
+function duplicateCharacterForm(model,sourceArc,sourceForm,targetArc,id){
+ const source=model.arcs[sourceArc]?.forms.find(f=>f.id===sourceForm),target=model.arcs[targetArc];
+ if(!source||!target?.enabled||target.forms.some(f=>f.id===id))return null;
+ const names=new Set(target.forms.map(f=>f.name.trim().toLowerCase()));
+ const original=(source.name.trim()||'New form').slice(0,80);
+ let name=original,n=1;
+ while(names.has(name.toLowerCase())){const suffix=n===1?' (copy)':' (copy '+n+')';name=original.slice(0,80-suffix.length)+suffix;n++}
+ const form={id,name,symbol:source.symbol,data:variantData(source.data)};
+ target.forms.push(form);return form
+}
+
 function editCharacterVersions(row,initialArc='1',initialForm='normal'){
  if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit story arcs & forms'),model=readCharacterVersions(row);
  const status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
@@ -284,6 +297,19 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
   const select=el('select');select.setAttribute('aria-label','Form to edit');for(const f of [{id:'normal',name:'Normal form',symbol:'⊙'},...a.forms]){const opt=el('option',(f.symbol||'✦')+' '+f.name);opt.value=f.id;select.append(opt)}
   if(formId!=='normal'&&!a.forms.some(f=>f.id===formId))formId='normal';select.value=formId;select.addEventListener('change',()=>{formId=select.value;draw()});
   const bar=el('div',undefined,'version-form-bar');bar.append(select,action('+ Add form',()=>{const id=crypto.randomUUID();a.forms.push({id,name:'New form',symbol:'✦',data:variantData(resolveCharacterVariant(row,model,active))});copyPending(active,'normal',active,id);formId=id;mark();draw()}));section.append(bar);
+  const sources=characterArcs.flatMap(([arcId,arcLabel])=>(model.arcs[arcId]?.forms||[]).map(f=>({arcId,arcLabel,form:f})));
+  if(sources.length){
+   const copyBar=el('div',undefined,'version-copy-form'),sourceSelect=el('select');sourceSelect.setAttribute('aria-label','Transformation to copy');
+   const ordered=[...sources].sort((x,y)=>Number(y.arcId===active&&y.form.id===formId)-Number(x.arcId===active&&x.form.id===formId));
+   ordered.forEach((source,index)=>{const opt=el('option',source.arcLabel+' — '+(source.form.symbol||'✦')+' '+source.form.name);opt.value=String(index);sourceSelect.append(opt)});
+   const copy=action('Copy form',()=>{
+    if(busy)return;const source=ordered[Number(sourceSelect.value)];if(!source)return;
+    const id=crypto.randomUUID(),duplicate=duplicateCharacterForm(model,source.arcId,source.form.id,active,id);
+    if(!duplicate){report('Could not copy this form.');return}
+    copyPending(source.arcId,source.form.id,active,id);formId=id;mark();draw();report('Form copied into '+characterArcs.find(([arcId])=>arcId===active)[1]+'. Save to keep the new form.')
+   });
+   copyBar.append(workspaceField('Copy existing transformation into this arc',sourceSelect),copy);section.append(copyBar)
+  }
   const showcase=el('input');showcase.type='checkbox';showcase.checked=a.showcase===formId;const sl=el('label',' Use this form in the Character Showcase');sl.prepend(showcase);showcase.addEventListener('change',()=>{a.showcase=showcase.checked?formId:'normal';mark();draw()});section.append(sl);
   const alt=a.forms.find(f=>f.id===formId),data=dataFor(a,formId);
   if(alt){
@@ -1485,6 +1511,7 @@ neonTheme.textContent += "\n/* Independent plotline cover and background framing
 neonTheme.textContent += "\n/* Reuse the reader's actual 4:5 portrait viewport on the showcase.\n   A landscape object-fit viewport would recompute the crop and lose the face. */\n.story-entry-card .story-entry-cover.story-card-portrait{\n top:0;bottom:0;left:auto;right:0;width:auto;height:100%;aspect-ratio:4/5;max-width:100%;\n box-sizing:border-box;overflow:hidden;\n mask-image:linear-gradient(to left,#000 58%,transparent 100%);\n}\n.story-entry-card[data-image-side=left] .story-entry-cover.story-card-portrait{\n left:0;right:auto;mask-image:linear-gradient(to right,#000 58%,transparent 100%);\n}\n.story-entry-card .story-card-portrait img{\n width:100%;height:100%;object-fit:cover!important;\n object-position:var(--crop-x,50%) var(--crop-y,50%);\n transform:scale(var(--crop-zoom,1));\n transform-origin:var(--crop-x,50%) var(--crop-y,50%);\n}\n";
 neonTheme.textContent += "\n/* Narrow cards show the saved portrait; wider cards use the illustrated background. */\n.story-entry-card .story-entry-cover.story-card-landscape{\n position:absolute;inset:0;width:100%;height:100%;max-width:none;aspect-ratio:auto;\n opacity:.65;mask-image:linear-gradient(to left,#000 22%,rgba(0,0,0,.8) 48%,transparent 94%);\n}\n.story-entry-card[data-image-side=left] .story-entry-cover.story-card-landscape{\n mask-image:linear-gradient(to right,#000 22%,rgba(0,0,0,.8) 48%,transparent 94%);\n}\n";
 neonTheme.textContent += "\n.showcase-arc-filters{margin-right:auto;min-width:0}\n.character-arc-buttons{display:flex;align-items:center;gap:12px;flex-wrap:wrap}\n.character-arc-buttons .character-arc-button{font:16px var(--heading);padding:5px 8px;line-height:1.2;border:1px solid color-mix(in srgb,var(--arc-color) 65%,transparent);border-radius:4px;background:color-mix(in srgb,var(--arc-color) 10%,#202126);color:color-mix(in srgb,var(--arc-color) 60%,#777);box-shadow:none;cursor:pointer}\n.character-arc-buttons .character-arc-button.arc-selected{background:color-mix(in srgb,var(--arc-color) 28%,#171a22);border-color:var(--arc-color);color:#fff;box-shadow:0 0 7px color-mix(in srgb,var(--arc-color) 38%,transparent)}\n.character-arc-buttons .character-arc-button:disabled{background:#292929;color:#6b6b6b;border-color:#545454;box-shadow:none;opacity:.65;cursor:default}\n.profile-arc-toolbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}\n.profile-arc-toolbar>button{justify-self:start}\n.profile-arc-toolbar .profile-actions{justify-self:end}\n.profile-illustration{position:relative}\n.character-form-buttons{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:start;pointer-events:none;z-index:3}\n.character-form-choice{position:relative;pointer-events:auto}\n.character-form-buttons .character-form-button{pointer-events:auto;color:#a78bfa;border:1px solid #6b50b0;background:#31283e;padding:3px 8px;min-width:40px;height:44px;font:26px/1 var(--body);box-shadow:none}\n.character-form-buttons .character-form-button.form-selected{color:#c8b0ff;border-color:#a17aff;background:#493474;box-shadow:0 0 9px #8f5cff66}\n.character-form-button small{font-size:11px}\n.character-form-menu{position:absolute;right:0;top:calc(100% + 6px);width:max-content;max-width:230px;padding:5px;background:#282333;border:1px solid #8764cb;box-shadow:0 5px 15px #0008;z-index:5}\n.character-form-menu[hidden]{display:none}\n.character-form-menu button{display:block;width:100%;text-align:left;color:#cbbaff;background:transparent;border:0;padding:8px;font:14px var(--body);white-space:normal}\n.version-editor-content{display:grid;gap:16px;margin:16px 0}\n.version-form-bar{display:flex;gap:12px;flex-wrap:wrap}\n.version-editor-section{display:grid;gap:14px;border:1px solid var(--head);padding:16px;min-width:0}\n.version-editor-section>.action{justify-self:start}\n.version-editor-section .workspace-field{min-width:0}\n.version-editor-section textarea{resize:vertical}\n.version-image-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}\n.version-image-slot{display:grid;gap:8px;min-width:0;border:1px solid var(--head);padding:10px;justify-items:start}\n.version-image-slot>img,.version-image-slot>.showcase-figure{height:180px;width:100%;object-fit:contain;max-width:180px}\n.version-image-slot input[type=file]{width:100%;min-width:0;box-sizing:border-box}\n@media(max-width:720px){.profile-arc-toolbar{display:flex;flex-wrap:wrap}.profile-arc-toolbar .character-arc-buttons{order:3;flex-basis:100%;justify-content:center}.showcase-arc-filters{flex-basis:100%}.version-image-grid{grid-template-columns:1fr}}\n";
+neonTheme.textContent += "\n.version-copy-form{display:flex;align-items:end;gap:12px;flex-wrap:wrap}\n.version-copy-form>label,.version-copy-form>.workspace-field{flex:1;min-width:0;margin:0}\n.version-copy-form select{width:100%;min-width:0}\n@media(max-width:560px){.version-copy-form{align-items:stretch;flex-direction:column}}\n";
 void initialize();
 
 
