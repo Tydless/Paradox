@@ -27,7 +27,7 @@ function lock(message=''){
 }
 function unlock(user){
   authorized=user;gate.hidden=true;nav.hidden=false;tools.hidden=false;main.hidden=false;notice.textContent='';
-  footer.textContent='PARADOX / Signed in · Characters database connected · Artwork storage pending.';show(location.hash.slice(1)||'home');
+  footer.textContent='PARADOX / Signed in · Characters database connected · Portrait uploads available · Other sections pending.';show(location.hash.slice(1)||'home');
 }
 async function accept(user){
   if(!user||!Array.isArray(user.labels)||!user.labels.includes(creatorLabel)){
@@ -101,7 +101,7 @@ async function renderCharacters(view){
       grid.replaceChildren();status.textContent=rows.length===0?'No characters yet. Add your first character!':items.length+' of '+rows.length+' characters'+(rows.length===1000?' (first 1,000 loaded)':'');
       for(const row of items){
         const card=el('button');card.type='button';card.style.cssText='background:#90C1CE;color:#173d49;border:0;text-align:left;padding:18px;min-width:0;overflow-wrap:anywhere;display:grid;gap:8px';
-        const name=el('strong',row.name||'Unnamed');name.style.cssText='font:32px var(--heading)';card.append(name);
+        if(row.portraitId)card.append(portraitImage(row,'card'));const name=el('strong',row.name||'Unnamed');name.style.cssText='font:32px var(--heading)';card.append(name);
         if(row.nickname)card.append(el('span',row.nickname));if(row.category)card.append(el('span',row.category));
         if(row.description)card.append(el('span',String(row.description).slice(0,160)));
         card.addEventListener('click',()=>void openCharacter(row.$id));grid.append(card);
@@ -113,7 +113,7 @@ async function openCharacter(id){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Character profile');
   body.append(action('Back to characters',()=>show('characters')));const status=el('p','Loading profile…','notice');body.append(status);
   try{const row=await request(profilePath(id));if(!alive(view,user))return;status.remove();
-    const name=el('h3',row.name);name.style.marginTop='24px';body.append(name);
+    const name=el('h3',row.name);name.style.marginTop='24px';body.append(name);body.append(portraitControls(row,view,user));
     const bar=flexBar();bar.append(action('Edit profile',()=>editor(row)));let deleting=false;
     const del=action('Delete',async()=>{if(deleting||!alive(view,user)||!confirm('Permanently delete this character?'))return;deleting=true;del.disabled=true;
       try{const latest=await request(profilePath(id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){alert('This profile changed. Reload it before deleting.');void openCharacter(id);return}await request(profilePath(id),'DELETE');if(alive(view,user))show('characters')}catch(e){if(alive(view,user))alert(charsError(e))}finally{deleting=false;del.disabled=false}});
@@ -123,7 +123,7 @@ async function openCharacter(id){
 }
 function editor(row){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
-  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';const controls={};
+  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';f.append(el('p','Save your character first, then upload or change their portrait from the character profile.'));const controls={};
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
@@ -148,9 +148,81 @@ async function renderRecent(view){
     const left=main.querySelector('.left');if(!left)return;
     const recent=left.querySelectorAll('.panel-inner')[1];if(!recent)return;recent.replaceChildren();
     const bar=el('div',undefined,'portraits');
-    for(const row of rows){const link=el('a',undefined,'portrait');link.href='#characters';link.style.cssText='color:white;overflow-wrap:anywhere';const icon=el('span',String(row.name||'?').slice(0,1).toUpperCase());icon.style.cssText='display:grid;place-items:center;background:#90C1CE;color:#173d49;border-radius:50%;aspect-ratio:1;font:36px var(--heading);max-width:100px;margin:0 auto 8px';link.append(icon,el('span',row.name));link.addEventListener('click',e=>{e.preventDefault();location.hash='characters';});bar.append(link)}
+    for(const row of rows){const link=el('a',undefined,'portrait');link.href='#characters';link.style.cssText='color:white;overflow-wrap:anywhere';const icon=el('span',String(row.name||'?').slice(0,1).toUpperCase());icon.style.cssText='display:grid;place-items:center;background:#90C1CE;color:#173d49;border-radius:50%;aspect-ratio:1;font:36px var(--heading);max-width:100px;margin:0 auto 8px';link.append(row.portraitId?portraitImage(row,'home'):icon,el('span',row.name));link.addEventListener('click',e=>{e.preventDefault();location.hash='characters';});bar.append(link)}
     recent.append(bar)
   }catch{}
 }
+
+const artworkPath='/storage/buckets/6b0d4807002ca14de681/files';
+const imageTypes=new Set(['image/jpeg','image/png','image/webp','image/gif']);
+const portraitNodes=new Map();
+async function artworkRequest(path,method='GET',body){
+  const headers={'X-Appwrite-Project':project,'Accept':method==='GET'?'image/*':'application/json'};
+  if(fallback)headers['X-Fallback-Cookies']=fallback;
+  const res=await fetch(endpoint+path,{method,headers,credentials:'include',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000),...(body?{body}:{})});
+  const cookie=res.headers.get('X-Fallback-Cookies');if(cookie!==null&&res.ok)fallback=cookie==='{}'?'':cookie;
+  if(!res.ok){const e=new Error('Artwork request failed');e.status=res.status;throw e}
+  return res
+}
+function filePath(id){return artworkPath+'/'+encodeURIComponent(id)}
+const portraitObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting){portraitObserver.unobserve(entry.target);void loadPortrait(entry.target)}
+},{rootMargin:'100px'});
+const removalObserver=new MutationObserver(()=>{
+  for(const [node,state] of portraitNodes)if(!node.isConnected){portraitObserver.unobserve(node);if(state.url)URL.revokeObjectURL(state.url);portraitNodes.delete(node)}
+});
+removalObserver.observe(main,{childList:true,subtree:true});
+function portraitImage(row,mode){
+  const frame=el('div');frame.style.cssText='display:grid;place-items:center;overflow:hidden;background:#90C1CE;color:#173d49;aspect-ratio:1;position:relative;'+(mode==='home'?'border-radius:50%;max-width:100px;margin:0 auto 8px;':mode==='profile'?'width:min(240px,100%);':'width:100%;max-width:220px;margin:0 auto;');
+  const initial=el('span',String(row.name||'?').slice(0,1).toUpperCase());initial.style.cssText='font:36px var(--heading)';frame.append(initial);
+  if(row.portraitId&&authorized){portraitNodes.set(frame,{id:row.portraitId,user:authorized.$id,url:''});portraitObserver.observe(frame)}
+  return frame
+}
+async function loadPortrait(node){
+  const state=portraitNodes.get(node);if(!state||!node.isConnected||authorized?.$id!==state.user)return;
+  try{const res=await artworkRequest(filePath(state.id)+'/view');const blob=await res.blob();
+    if(!imageTypes.has(blob.type.split(';')[0]))throw Error('Unexpected image type');
+    if(!node.isConnected||portraitNodes.get(node)!==state||authorized?.$id!==state.user)return;
+    const url=URL.createObjectURL(blob);state.url=url;const img=el('img');img.alt='Character portrait';img.style.cssText='width:100%;height:100%;object-fit:cover;position:absolute;inset:0';
+    img.addEventListener('error',()=>{img.remove();URL.revokeObjectURL(url);state.url='';node.title='Portrait could not be decoded.'},{once:true});img.src=url;node.append(img)
+  }catch{if(node.isConnected)node.title='Portrait unavailable. Check artwork permissions and try refreshing.'}
+}
+function portraitControls(row,view,user){
+  const box=el('div');box.style.cssText='display:grid;gap:12px;margin:0 0 24px;max-width:700px';
+  box.append(portraitImage(row,'profile'));
+  const label=el('label',row.portraitId?'Replace portrait':'Upload portrait');label.style.cssText='display:grid;gap:8px;color:white;font:24px var(--heading)';
+  const file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';file.style.cssText='font:16px var(--body);max-width:100%;color:white';label.append(file);box.append(label);
+  const help=el('p','JPG, PNG, WebP or GIF · Up to 5 MB · Original file is uploaded without AI or compression.');help.style.margin='0';box.append(help);
+  const status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
+  const bar=flexBar();let saving=false;let pending=null;
+  function setStatus(message){status.hidden=false;status.textContent=message}
+  async function change(remove){
+    if(saving||!alive(view,user))return;
+    const selected=file.files?.[0];
+    if(!remove&&(!selected||!imageTypes.has(selected.type)||!/\.(jpe?g|png|webp|gif)$/i.test(selected.name)||selected.size===0||selected.size>5000000)){setStatus('Choose a JPG, PNG, WebP or GIF image no larger than 5 MB.');return}
+    if(remove&&!confirm('Remove this portrait from the character profile? The original file will remain in private storage.'))return;
+    saving=true;upload.disabled=true;file.disabled=true;if(clear)clear.disabled=true;setStatus(remove?'Removing portrait…':'Uploading portrait…');
+    try{
+      const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
+      if(latest.$updatedAt!==row.$updatedAt){setStatus('This profile changed. Reopen it before changing the portrait.');return}
+      let id=null;
+      if(!remove){
+        if(!pending||pending.file!==selected)pending={file:selected,id:crypto.randomUUID()};
+        id=pending.id;const data=new FormData();data.append('fileId',id);data.append('file',selected,selected.name);
+        try{await artworkRequest(artworkPath,'POST',data)}catch(e){if(e.status!==409)throw e;const existing=await request(filePath(id));if(existing.sizeOriginal!==selected.size||existing.name!==selected.name||existing.chunksUploaded!==existing.chunksTotal)throw e}
+      }
+      if(!alive(view,user))return;
+      const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
+      if(fresh.$updatedAt!==row.$updatedAt){setStatus('Profile changed during upload. Your uploaded file remains private; reopen the profile and try again.');return}
+      await request(profilePath(row.$id),'PATCH',{data:{portraitId:id}});
+      if(alive(view,user))void openCharacter(row.$id)
+    }catch(e){if(alive(view,user))setStatus(e.status===413?'The file exceeds the server upload limit. Choose a smaller image.':e.status===401||e.status===403?'Artwork access denied. Check the bucket creator permissions or sign in again.':e.status===400?'Upload rejected. Check the file type, size and bucket settings.':'Portrait could not be saved. Please try again.')}
+    finally{saving=false;upload.disabled=false;file.disabled=false;if(clear)clear.disabled=false}
+  }
+  const upload=action('Save portrait',()=>void change(false));const clear=row.portraitId?action('Remove portrait',()=>void change(true)):null;bar.append(upload);if(clear)bar.append(clear);box.append(bar,status);
+  if(row.portraitId){const hint=el('p','Replacing or removing a portrait does not delete the previous file from storage.');hint.style.cssText='font-size:13px;margin:0';box.append(hint)}
+  return box
+}
 void initialize();
+
 
