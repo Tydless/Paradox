@@ -22,7 +22,7 @@ async function request(path,method='GET',body){
   const res=await fetch(endpoint+path,{method,headers,credentials:'include',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   const cookie=res.headers.get('X-Fallback-Cookies');
   if(cookie!==null&&res.ok)fallback=cookie==='{}'?'':cookie;
-  if(!res.ok){const error=new Error('Appwrite request failed');error.status=res.status;throw error}
+  if(!res.ok){const error=new Error('Appwrite request failed');error.status=res.status;if(res.status===400&&path.startsWith('/tablesdb/')){try{const detail=await res.json();if(typeof detail?.message==='string')error.appwriteDetail=detail.message.slice(0,600);if(typeof detail?.type==='string'&&/^[a-zA-Z0-9_]{1,100}$/.test(detail.type))error.appwriteType=detail.type}catch{}}throw error}
   if(res.status===204)return null;
   const raw=await res.text();if(!raw)return null;
   try{return JSON.parse(raw)}catch{return raw}
@@ -913,7 +913,7 @@ const workspacePath=key=>workspaceBase+workspaceTables[key]+'/rows';
 const workspaceRow=(key,id)=>workspacePath(key)+'/'+encodeURIComponent(id);
 const workspaceStates=['To do','In progress','Needs discussion','Completed'];
 const workspaceValidId=id=>typeof id==='string'&&/^[a-zA-Z0-9._-]{1,36}$/.test(id);
-function workspaceError(e){return e.status===404?'Workspace table not found. Finish the Appwrite table setup.':e.status===400?'Appwrite rejected the data. Check table columns and indexes.':e.status===401||e.status===403?'Access denied. Check creator permissions and sign in again.':'Unable to connect. Please try again.'}
+function workspaceError(e){return e.status===404?'Workspace table not found. Finish the Appwrite table setup.':e.status===400?(e.appwriteDetail?'Appwrite: '+e.appwriteDetail+(e.appwriteType?' ('+e.appwriteType+')':''):'Appwrite rejected the data. Check table columns and indexes.'):e.status===401||e.status===403?'Access denied. Check creator permissions and sign in again.':'Unable to connect. Please try again.'}
 async function workspaceRows(key,{limit=100,cursor='',recipient='',ascending=false}={}){
  const params=new URLSearchParams();
  params.append('queries[]',JSON.stringify({method:ascending?'orderAsc':'orderDesc',attribute:'$createdAt',values:[]}));
