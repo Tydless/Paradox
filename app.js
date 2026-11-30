@@ -1161,7 +1161,7 @@ async function renderStoryBoard(wrap,group,view,user){
   const visible=selectedMilestone?rows.filter(r=>r.milestone===selectedMilestone):rows;
   for(const [i,row] of visible.entries()){
    const card=el('article',undefined,'story-entry-card');card.dataset.accent=['neutral','pink','cyan','cyan','neutral','pink'][i%6];card.dataset.imageSide=['left','right','right','right','left','left'][i%6];card.dataset.titleSide=['right','left','left','left','right','right'][i%6];card.dataset.pattern=String(i%6);card.style.setProperty('--story-span',String([7,12,11,11,12,7][i%6]));
-   if(row.coverId)card.append(plotPrivateImage(row.coverId,'story-entry-cover'));
+   if(row.coverId||row.backgroundId)card.append(applyStoryCrop(plotPrivateImage(row.coverId||row.backgroundId,'story-entry-cover'),storyCrop(row.coverId?row.coverCrop:row.backgroundCrop)));
    const button=action('',()=>open(row,card.dataset.accent));button.className='story-entry-open';button.setAttribute('aria-label',(editing?'Edit ':'Read ')+row.title);
    button.append(el('h3',row.title),el('p',row.summary||'No summary yet.'));
    if(row.milestone){const m=milestones.find(m=>m.$id===row.milestone);button.append(el('small',m?.title||row.milestone,'story-entry-label'));}
@@ -1195,37 +1195,60 @@ function storyCrop(value){
 function applyStoryCrop(node,crop){
  node.style.setProperty('--crop-x',crop.x+'%');node.style.setProperty('--crop-y',crop.y+'%');node.style.setProperty('--crop-zoom',String(crop.zoom));return node
 }
-function storyCropEditor(row,file,remove,accent){
- const panel=el('fieldset',undefined,'story-crop-editor');panel.append(el('legend','Cover positioning'));
- panel.dataset.accent=accent;
- let crop=storyCrop(row?.coverCrop),dirty=false,localUrl='',drag=null;
- const initial=JSON.stringify(crop);
- const frame=el('div',undefined,'story-crop-frame');frame.setAttribute('aria-label','Drag to position cover artwork');
- const controls=el('div',undefined,'story-crop-controls');
- const inputs={};
- function refresh(){applyStoryCrop(frame,crop);for(const key of Object.keys(inputs))inputs[key].value=String(crop[key]);zoomText.textContent=Math.round(crop.zoom*100)+'%'}
+
+function storyCropEditor(row,cover,background,accent){
+ const panel=el('fieldset',undefined,'story-crop-editor');panel.append(el('legend','Image positioning'));panel.dataset.accent=accent;
+ const tabs=el('div',undefined,'story-crop-tabs'),frame=el('div',undefined,'story-crop-frame'),controls=el('div',undefined,'story-crop-controls'),layout=el('div',undefined,'story-crop-layout');
+ const slots={cover,background},crops={cover:storyCrop(row?.coverCrop),background:storyCrop(row?.backgroundCrop)},initial={cover:row?.coverCrop||null,background:row?.backgroundCrop||null};
+ let active='cover',localUrl='',drag=null;const inputs={},buttons={};
+ for(const [key,label] of [['cover','Cover'],['background','Background']]){
+  const button=action(label,()=>{active=key;preview()});buttons[key]=button;tabs.append(button);
+ }
+ panel.append(tabs);
+ const zoomText=el('small'),hint=el('small');
+ function refresh(){
+  const crop=crops[active];applyStoryCrop(frame,crop);
+  for(const key of Object.keys(inputs))inputs[key].value=String(crop[key]);
+  zoomText.textContent=Math.round(crop.zoom*100)+'%';
+ }
  for(const [key,label,min,max,step] of [['x','Horizontal position',0,100,1],['y','Vertical position',0,100,1],['zoom','Zoom',1,3,.01]]){
   const input=el('input');input.type='range';input.min=String(min);input.max=String(max);input.step=String(step);inputs[key]=input;
-  input.addEventListener('input',()=>{crop[key]=Number(input.value);dirty=true;refresh()});controls.append(workspaceField(label,input));
+  input.addEventListener('input',()=>{crops[active][key]=Number(input.value);refresh()});controls.append(workspaceField(label,input));
  }
- const zoomText=el('small');controls.append(zoomText,action('Reset framing',()=>{crop=storyCrop(null);dirty=true;refresh()}),el('small','Drag the image or use the sliders to choose the visible area. The original file stays unchanged.'));
- const layout=el('div',undefined,'story-crop-layout');layout.append(frame,controls);panel.append(layout);
- function disposePreview(){if(localUrl){URL.revokeObjectURL(localUrl);localUrl=''}const old=frame.firstElementChild;if(old){const state=portraitNodes.get(old);portraitObserver.unobserve(old);if(state?.url)URL.revokeObjectURL(state.url);portraitNodes.delete(old)}frame.replaceChildren()}
+ const reset=action('Reset framing',()=>{crops[active]=storyCrop(null);refresh()});
+ controls.append(zoomText,reset,hint);layout.append(controls,frame);panel.append(layout);
+ function disposePreview(){
+  drag=null;if(localUrl){URL.revokeObjectURL(localUrl);localUrl=''}
+  const old=frame.firstElementChild;if(old){const state=portraitNodes.get(old);portraitObserver.unobserve(old);if(state?.url)URL.revokeObjectURL(state.url);portraitNodes.delete(old)}frame.replaceChildren()
+ }
+ function source(key){
+  const slot=slots[key];if(slot.remove.checked)return null;
+  const file=slot.file.files?.[0];return file?{file}:slot.id?{id:slot.id}:null
+ }
  function preview(){
-  disposePreview();const chosen=file.files?.[0];panel.hidden=remove.checked||(!chosen&&!row?.coverId);
-  if(panel.hidden)return;
-  if(chosen){if(!validPlotImage(chosen)){frame.append(el('span','Choose a valid image up to 5 MB.'));return}localUrl=URL.createObjectURL(chosen);const node=el('div',undefined,'story-crop-art'),img=el('img');img.alt='Cover preview';img.draggable=false;img.src=localUrl;node.append(img);frame.append(node)}
-  else frame.append(plotPrivateImage(row.coverId,'story-crop-art'));
+  disposePreview();panel.dataset.mode=active;
+  for(const [key,button] of Object.entries(buttons)){button.setAttribute('aria-pressed',String(key===active));button.classList.toggle('selected',key===active)}
+  frame.setAttribute('aria-label','Drag to position '+active+' artwork');
+  let chosen=source(active);const fallback=active==='background'&&!chosen;if(fallback)chosen=source('cover');
+  const valid=!!chosen&&(!chosen.file||validPlotImage(chosen.file));
+  for(const input of Object.values(inputs))input.disabled=!valid;reset.disabled=!valid;
+  hint.textContent=fallback&&valid?'Using cover artwork as the background. Adjust its framing independently.':'Drag the image or use the sliders. The original file stays unchanged.';
+  if(!valid){frame.append(el('span',chosen?'Choose a valid image up to 5 MB.':'No '+active+' image selected.','story-crop-empty'));refresh();return}
+  if(chosen.file){localUrl=URL.createObjectURL(chosen.file);const node=el('div',undefined,'story-crop-art'),img=el('img');img.alt=active+' preview';img.draggable=false;img.src=localUrl;node.append(img);frame.append(node)}
+  else frame.append(plotPrivateImage(chosen.id,'story-crop-art'));
   refresh()
  }
- file.addEventListener('change',()=>{if(file.files?.length){crop=storyCrop(null);dirty=true;remove.checked=false}else{crop=storyCrop(row?.coverCrop);dirty=false}preview()});
- remove.addEventListener('change',preview);
- frame.addEventListener('pointerdown',e=>{if(e.button!==0)return;const img=frame.querySelector('img');if(!img?.naturalWidth)return;const w=frame.clientWidth,h=frame.clientHeight,scale=Math.max(w/img.naturalWidth,h/img.naturalHeight)*crop.zoom;drag={id:e.pointerId,x:e.clientX,y:e.clientY,px:crop.x,py:crop.y,dx:Math.max(0,img.naturalWidth*scale-w),dy:Math.max(0,img.naturalHeight*scale-h)};frame.setPointerCapture(e.pointerId);e.preventDefault()});
- frame.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const clamp=n=>Math.min(100,Math.max(0,n));if(drag.dx>0)crop.x=clamp(drag.px-(e.clientX-drag.x)*100/drag.dx);if(drag.dy>0)crop.y=clamp(drag.py-(e.clientY-drag.y)*100/drag.dy);dirty=true;refresh()});
+ for(const [key,slot] of Object.entries(slots)){
+  slot.file.addEventListener('change',()=>{if(slot.file.files?.length){crops[key]=storyCrop(null);slot.remove.checked=false;active=key}else crops[key]=storyCrop(initial[key]);preview()});
+  slot.remove.addEventListener('change',()=>{if(slot.remove.checked){slot.file.value='';crops[key]=storyCrop(null)}else crops[key]=storyCrop(initial[key]);preview()});
+ }
+ frame.addEventListener('pointerdown',e=>{if(e.button!==0)return;const img=frame.querySelector('img');if(!img?.naturalWidth)return;const crop=crops[active],w=frame.clientWidth,h=frame.clientHeight,scale=Math.max(w/img.naturalWidth,h/img.naturalHeight)*crop.zoom;drag={id:e.pointerId,x:e.clientX,y:e.clientY,px:crop.x,py:crop.y,dx:Math.max(0,img.naturalWidth*scale-w),dy:Math.max(0,img.naturalHeight*scale-h)};frame.setPointerCapture(e.pointerId);e.preventDefault()});
+ frame.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const crop=crops[active],clamp=n=>Math.min(100,Math.max(0,n));if(drag.dx>0)crop.x=clamp(drag.px-(e.clientX-drag.x)*100/drag.dx);if(drag.dy>0)crop.y=clamp(drag.py-(e.clientY-drag.y)*100/drag.dy);refresh()});
  for(const event of ['pointerup','pointercancel','lostpointercapture'])frame.addEventListener(event,()=>{drag=null});
  frame.addEventListener('dragstart',e=>e.preventDefault());
- refresh();preview();
- return {panel,dispose:disposePreview,changed:()=>dirty&&JSON.stringify(crop)!==initial||!!row?.coverCrop&&(remove.checked||!!file.files?.length),value:()=>JSON.stringify({x:Math.round(crop.x*100)/100,y:Math.round(crop.y*100)/100,zoom:Math.round(crop.zoom*100)/100})}
+ function value(key){const c=crops[key];return JSON.stringify({x:Math.round(c.x*100)/100,y:Math.round(c.y*100)/100,zoom:Math.round(c.zoom*100)/100})}
+ function changed(key){return JSON.stringify(crops[key])!==JSON.stringify(storyCrop(initial[key]))||!!initial[key]&&(slots[key].remove.checked||!!slots[key].file.files?.length)}
+ preview();return {panel,dispose:disposePreview,changed,value}
 }
 
 function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],editing=false,accent='neutral'){
@@ -1246,7 +1269,7 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
  }
  function read(){
   disposeCrop();disposeCrop=()=>{};d.replaceChildren();d.classList.add('story-reading');d.dataset.accent=accent;
-  if(row.coverId)d.append(plotPrivateImage(row.coverId,'story-reading-wallpaper'));
+  if(row.backgroundId||row.coverId)d.append(applyStoryCrop(plotPrivateImage(row.backgroundId||row.coverId,'story-reading-wallpaper'),storyCrop(row.backgroundCrop)));
   const header=el('header',undefined,'story-reading-header'),h=el('h2',row.title),close=action('×',()=>{if(!busy)d.close()});
   close.classList.add('story-reading-close');close.setAttribute('aria-label','Close plotline');header.append(h,close);d.append(header);
   const layout=el('div',undefined,'story-reading-layout'),details=el('div',undefined,'story-reading-details');
@@ -1270,12 +1293,20 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
   const content=field('Story text','content',60000,'textarea');content.rows=9;
   const position=el('input');position.type='number';position.min='0';position.max='1000000';position.step='1';position.required=true;position.value=String(row?.position??Math.min(1000000,Math.max(0,...rows.map(r=>r.position||0))+10));f.append(workspaceField('Story order',position));
   const milestone=el('select');const none=el('option','No milestone');none.value='';milestone.append(none);for(const m of milestones){const o=el('option',m.title);o.value=m.$id;milestone.append(o)}if(row?.milestone&&!milestones.some(m=>m.$id===row.milestone)){const o=el('option',row.milestone+' (previous label)');o.value=row.milestone;milestone.append(o)}milestone.value=row?.milestone||'';f.append(workspaceField('Linked milestone (optional)',milestone));
-  const file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';f.append(workspaceField('Optional cover image (up to 5 MB)',file));
-  const remove=el('input');remove.type='checkbox';if(row?.coverId){const l=el('label',' Remove current cover','plot-check');l.prepend(remove);f.append(l)}
-  const cropEditor=storyCropEditor(row,file,remove,accent);f.append(cropEditor.panel);disposeCrop=cropEditor.dispose;
+  const imageFields=el('div',undefined,'story-image-fields');
+  function imageSlot(key,label){
+   const wrap=el('div'),file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';
+   const id=row?.[key+'Id']||null,remove=el('input');remove.type='checkbox';
+   wrap.append(workspaceField('Optional '+label+' image (up to 5 MB)',file));
+   if(id){const l=el('label',' Remove current '+label,'plot-check');l.prepend(remove);wrap.append(l)}
+   if(key==='background')wrap.append(el('small','Uses cover artwork when no separate background is selected.','tag-helper'));
+   imageFields.append(wrap);return {file,remove,id}
+  }
+  const cover=imageSlot('cover','cover'),background=imageSlot('background','background');f.append(imageFields);
+  const cropEditor=storyCropEditor(row,cover,background,accent);f.append(cropEditor.panel);disposeCrop=cropEditor.dispose;
   const msg=plotStatus();msg.hidden=true;f.append(msg);
-  const bar=el('div',undefined,'workspace-toolbar'),save=el('button','Save plotline','action');save.type='submit';const cancel=action('Cancel',()=>{if(!busy){if(row)read();else d.close()}});bar.append(save,cancel);f.append(bar);
-  const id=row?.$id??crypto.randomUUID();let pending=null,deleteButton=null;
+  const bar=el('div',undefined,'workspace-toolbar'),save=el('button','Save','action');save.type='submit';const cancel=action('Cancel',()=>{if(!busy){if(row)read();else d.close()}});bar.append(save,cancel);f.append(bar);
+  const id=row?.$id??crypto.randomUUID();const pending={};let deleteButton=null;
   if(row){
    deleteButton=action('Delete plotline',()=>deleteEntry(msg));
    deleteButton.classList.add('story-delete');
@@ -1283,22 +1314,29 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
   }
   f.addEventListener('submit',async e=>{
    e.preventDefault();if(busy||!alive(view,user))return;msg.hidden=false;
-   const chosen=file.files?.[0],pos=Number(position.value);
+   const pos=Number(position.value),images={cover,background};
    if(!title.value.trim()||!Number.isInteger(pos)||pos<0||pos>1000000){msg.textContent='Enter a title and valid story order.';return}
-   if(chosen&&(!validPlotImage(chosen)||remove.checked)){msg.textContent='Choose a valid image up to 5 MB, or remove the current cover.';return}
-   busy=true;save.disabled=cancel.disabled=true;if(deleteButton)deleteButton.disabled=true;msg.textContent='Saving…';
+   const snapshot={};
+   for(const [key,slot] of Object.entries(images)){
+    const chosen=slot.file.files?.[0];if(chosen&&(!validPlotImage(chosen)||slot.remove.checked)){msg.textContent='Choose a valid '+key+' image up to 5 MB, or remove the current image.';return}
+    snapshot[key]={chosen,remove:slot.remove.checked,id:slot.id,cropChanged:cropEditor.changed(key),crop:cropEditor.value(key)}
+   }
+   const data={categoryId:group,title:title.value.trim(),summary:summary.value.trim()||null,content:content.value.trim()||null,position:pos,milestone:milestone.value.trim()||null};
+   busy=true;const enabled=[...f.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);msg.textContent='Saving…';
    try{
     if(row){const fresh=await request(storyEntryRow(id));if(fresh.$updatedAt!==row.$updatedAt){const err=Error('Conflict');err.status=409;throw err}}
     if(!alive(view,user))return;
-    let coverId=remove.checked?null:row?.coverId||null;
-    if(chosen){if(!pending||pending.file!==chosen)pending={file:chosen,id:crypto.randomUUID()};coverId=await uploadPlotImage(chosen,pending.id)}
-    if(!alive(view,user))return;
-    const data={categoryId:group,title:title.value.trim(),summary:summary.value.trim()||null,content:content.value.trim()||null,position:pos,milestone:milestone.value.trim()||null,coverId};
-    if(cropEditor.changed())data.coverCrop=coverId?cropEditor.value():null;
+    for(const [key,v] of Object.entries(snapshot)){
+     let imageId=v.remove?null:v.id;
+     if(v.chosen){if(!pending[key]||pending[key].file!==v.chosen)pending[key]={file:v.chosen,id:crypto.randomUUID()};imageId=await uploadPlotImage(v.chosen,pending[key].id)}
+     if(!alive(view,user))return;
+     if(key==='cover'||v.chosen||v.remove)data[key+'Id']=imageId;
+     if(v.cropChanged)data[key+'Crop']=(imageId||key==='background')?v.crop:null;
+    }
     if(row)await request(storyEntryRow(id),'PATCH',{data});else await request(storyEntryPath,'POST',{rowId:id,data,permissions:[]});
     if(alive(view,user)){d.close();await reload()}
-   }catch(e){if(alive(view,user))msg.textContent=e.status===400&&String(e.appwriteDetail||'').includes('coverCrop')?'Create the optional coverCrop column in Plot Entries before saving custom framing. Your previous plotline is unchanged.':storyError(e)}
-   finally{busy=false;save.disabled=cancel.disabled=false;if(deleteButton)deleteButton.disabled=false}
+   }catch(e){if(alive(view,user))msg.textContent=e.status===400&&/coverCrop|backgroundCrop|backgroundId/.test(String(e.appwriteDetail||e.message||''))?'Check the optional coverCrop, backgroundId and backgroundCrop columns in Plot Entries. Your previous plotline is unchanged.':storyError(e)}
+   finally{busy=false;enabled.forEach(n=>n.disabled=false)}
   });
  }
  if(row&&!editing)read();else form();d.showModal()
@@ -1323,6 +1361,7 @@ neonTheme.textContent += "\n/* Alternating storyboard widths and opposite-corner
 neonTheme.textContent += "\n/* Clean storyboard scrolling and illustrated plotline reader. */\n.story-scroll-region{min-width:0;grid-template-columns:minmax(0,1fr) 35px}\n.story-card-scroll{min-width:0;width:100%;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;max-height:396px;padding:2px}\n.story-card-scroll::-webkit-scrollbar{display:none;width:0;height:0}\n.story-card-grid{width:100%;min-width:0;box-sizing:border-box;margin-inline:0;padding:0;column-gap:0}\n.story-card-grid .story-entry-card[data-pattern]{min-width:0;margin-inline:7px;box-sizing:border-box}\n.story-card-grid .story-entry-card[data-pattern=\"0\"],.story-card-grid .story-entry-card[data-pattern=\"3\"]{margin-left:0}\n.story-card-grid .story-entry-card[data-pattern=\"2\"],.story-card-grid .story-entry-card[data-pattern=\"5\"]{margin-right:0}\n.story-entry-card .story-entry-open{width:100%;min-width:0;max-width:100%}\ndialog.story-entry-dialog.story-reading{isolation:isolate;position:fixed;width:min(920px,calc(100% - 32px));padding:22px;background:color-mix(in srgb,var(--panel) 90%,#17191d)!important;overflow-x:hidden}\n.story-reading-wallpaper{position:absolute;inset:0;z-index:0;opacity:.13;pointer-events:none;overflow:hidden}\n.story-reading-wallpaper img{object-fit:cover!important;object-position:center}\n.story-reading-header{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--head);position:relative;z-index:1;margin:0 0 16px}\n.story-reading-header h2{flex:1;min-width:0;margin:0;background:transparent;padding:16px 20px;overflow-wrap:anywhere}\n.story-reading-header .story-reading-close{flex:none;padding:4px 16px;margin-right:6px;border:0;background:transparent;color:var(--cyan);font:44px/1 var(--heading)}\n.story-reading-header .story-reading-close:hover{background:color-mix(in srgb,var(--cyan) 12%,transparent)}\n.story-reading-layout{display:grid;position:relative;z-index:1;grid-template-columns:minmax(0,1fr);gap:22px;align-items:stretch}\n.story-reading-layout.has-cover{grid-template-columns:minmax(0,1fr) minmax(0,41%)}\n.story-reading-details{display:flex;flex-direction:column;justify-content:flex-end;min-width:0;min-height:320px}\n.story-reading-copy{min-width:0;overflow-wrap:anywhere}\n.story-reading-copy p{margin:0 0 14px;white-space:pre-wrap;line-height:1.6}\n.story-reading-cover{position:relative;align-self:start;min-width:0;width:100%;height:clamp(240px,38vh,410px);box-sizing:border-box;border:2px solid var(--pink);background:var(--surface-deep);overflow:hidden;pointer-events:none}\n.story-reading-cover img{object-fit:contain!important}\n.story-reading-actions{margin-top:4px}\n.story-reading-actions .action{font:24px var(--heading);padding:10px 20px}\n.story-reading-actions .story-delete{color:#ff9292;border:1px solid #bc6576;background:color-mix(in srgb,#a33b55 26%,var(--panel))}\n.story-reading-actions .story-delete:hover:not(:disabled){background:color-mix(in srgb,#a33b55 48%,var(--panel))}\n@media(max-width:850px){.story-card-grid{gap:16px}.story-card-grid .story-entry-card[data-pattern]{margin-inline:0}}\n@media(max-width:560px){.story-scroll-region{grid-template-columns:minmax(0,1fr) 26px}.story-reading-layout.has-cover{grid-template-columns:1fr}.story-reading-cover{grid-row:1;height:240px}.story-reading-details{min-height:0}dialog.story-entry-dialog.story-reading{padding:14px}}\n";
 neonTheme.textContent += "\n/* Match the reader accent to the actual clicked card, including filtered boards. */\ndialog.story-entry-dialog.story-reading{--story-reader-title:var(--ink);--story-reader-frame:var(--pink)}\ndialog.story-entry-dialog.story-reading[data-accent=pink]{--story-reader-title:var(--pink);--story-reader-frame:var(--cyan)}\ndialog.story-entry-dialog.story-reading[data-accent=cyan]{--story-reader-title:var(--cyan);--story-reader-frame:var(--ink)}\ndialog.story-entry-dialog.story-reading .story-reading-header h2{color:var(--story-reader-title)}\ndialog.story-entry-dialog.story-reading .story-reading-cover{border-color:var(--story-reader-frame)}\n";
 neonTheme.textContent += "\n/* Translucent gray title strip and adjustable reader cover. */\ndialog.story-entry-dialog.story-reading .story-reading-header{background:rgba(105,111,118,.35)}\nhtml[data-paradox-theme] dialog.story-entry-dialog.story-reading .story-reading-header h2,dialog.story-entry-dialog.story-reading .story-reading-header h2{background:transparent!important;color:var(--story-reader-title);text-shadow:0 1px 5px #0009}\ndialog.story-entry-dialog.story-reading .story-reading-cover{height:auto;aspect-ratio:4/5}\n.story-crop-editor{min-width:0;border:1px solid var(--muted);padding:12px;margin:12px 0}\n.story-crop-editor[hidden]{display:none}\n.story-crop-editor legend{font:24px var(--heading);color:var(--cyan);padding:0 8px}\n.story-crop-layout{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:18px;align-items:start}\n.story-crop-frame{position:relative;min-width:0;width:100%;aspect-ratio:4/5;overflow:hidden;background:var(--surface-deep);border:2px solid var(--pink);cursor:grab;touch-action:none;box-sizing:border-box}\n.story-crop-editor[data-accent=pink] .story-crop-frame{border-color:var(--cyan)}\n.story-crop-editor[data-accent=cyan] .story-crop-frame{border-color:var(--ink)}\n.story-crop-frame:active{cursor:grabbing}\n.story-crop-art{position:absolute;inset:0;pointer-events:none}\n.story-crop-art img,dialog.story-entry-dialog.story-reading .story-reading-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover!important;object-position:var(--crop-x,50%) var(--crop-y,50%);transform:scale(var(--crop-zoom,1));transform-origin:var(--crop-x,50%) var(--crop-y,50%);pointer-events:none}\n.story-crop-controls{display:grid;gap:8px;min-width:0}\n.story-crop-controls input[type=range]{width:100%;padding:0;accent-color:var(--cyan)}\n@media(max-width:560px){.story-crop-layout{grid-template-columns:1fr}.story-crop-frame{max-width:220px}dialog.story-entry-dialog.story-reading .story-reading-cover{max-width:280px;justify-self:center}}\n";
+neonTheme.textContent += "\n/* Independent plotline cover and background framing. */\n.story-image-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}\n.story-image-fields>div{min-width:0}\n.story-image-fields input[type=file]{width:100%;min-width:0;box-sizing:border-box}\n.story-crop-tabs{display:flex;gap:8px;margin:0 0 16px}\n.story-crop-tabs .action{flex:1}\n.story-crop-tabs .action.selected{border-color:var(--cyan);box-shadow:0 0 8px color-mix(in srgb,var(--cyan) 40%,transparent);background:color-mix(in srgb,var(--cyan) 19%,var(--panel))}\n.story-crop-layout{grid-template-columns:minmax(0,1fr) minmax(0,220px);align-items:start}\n.story-crop-editor[data-mode=background] .story-crop-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}\n.story-crop-editor[data-mode=background] .story-crop-frame{aspect-ratio:16/10;border-color:var(--muted)}\n.story-crop-frame{display:grid;place-items:center}\n.story-crop-empty{padding:10px;text-align:center;color:var(--muted);font:13px var(--body)}\n.story-crop-controls input[type=range]{appearance:auto!important;height:24px;min-height:0;border:0;background:transparent;accent-color:var(--cyan)}\n.story-entry-cover img,.story-reading-wallpaper img{object-fit:cover!important;object-position:var(--crop-x,50%) var(--crop-y,50%);transform:scale(var(--crop-zoom,1));transform-origin:var(--crop-x,50%) var(--crop-y,50%)}\n.story-entry-cover,.story-reading-wallpaper{overflow:hidden}\n@media(max-width:560px){.story-image-fields,.story-crop-layout,.story-crop-editor[data-mode=background] .story-crop-layout{grid-template-columns:1fr}.story-crop-editor[data-mode=background] .story-crop-frame{max-width:none}.story-crop-frame{justify-self:center}}\n";
 void initialize();
 
 
