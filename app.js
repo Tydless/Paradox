@@ -1189,16 +1189,37 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
  if(!alive(view,user)||host.querySelector('dialog'))return;
  const d=el('dialog',undefined,'workspace-dialog story-entry-dialog');d.setAttribute('aria-label',row?'Plotline':'New plotline');host.append(d);d.addEventListener('close',()=>d.remove(),{once:true});
  let busy=false;d.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
+ async function deleteEntry(msg){
+  if(!row||busy||!alive(view,user)||!confirm('Permanently delete "'+row.title+'"? This removes the plotline for both creators and cannot be undone. Its milestone and original artwork will be kept.'))return;
+  busy=true;const buttons=[...d.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);msg.hidden=false;msg.textContent='Deleting…';
+  try{
+   const fresh=await request(storyEntryRow(row.$id));
+   if(!alive(view,user))return;
+   if(fresh.categoryId!==group||fresh.$updatedAt!==row.$updatedAt){const err=Error('Conflict');err.status=409;throw err}
+   await request(storyEntryRow(row.$id),'DELETE');
+   if(alive(view,user)){d.close();await reload()}
+  }catch(e){if(alive(view,user))msg.textContent=e.status===404?'This plotline is no longer available. Close and refresh the board.':storyError(e)}
+  finally{busy=false;buttons.forEach(b=>b.disabled=false)}
+ }
  function read(){
-  d.replaceChildren();const h=el('h2',row.title);d.append(h);
-  if(row.coverId)d.append(plotPrivateImage(row.coverId,'story-detail-cover'));
-  if(row.milestone)d.append(el('p',milestones.find(m=>m.$id===row.milestone)?.title||row.milestone,'story-detail-milestone'));
-  if(row.summary)d.append(el('p',row.summary,'story-detail-summary'));
-  d.append(el('p',row.content||'No story text yet.','story-detail-text'));
-  const bar=el('div',undefined,'workspace-toolbar');bar.append(action('Edit plotline',form),action('Close',()=>d.close()));d.append(bar)
+  d.replaceChildren();d.classList.add('story-reading');
+  if(row.coverId)d.append(plotPrivateImage(row.coverId,'story-reading-wallpaper'));
+  const header=el('header',undefined,'story-reading-header'),h=el('h2',row.title),close=action('×',()=>{if(!busy)d.close()});
+  close.classList.add('story-reading-close');close.setAttribute('aria-label','Close plotline');header.append(h,close);d.append(header);
+  const layout=el('div',undefined,'story-reading-layout'),details=el('div',undefined,'story-reading-details');
+  if(row.coverId)layout.classList.add('has-cover');
+  const copy=el('div',undefined,'story-reading-copy');
+  if(row.milestone)copy.append(el('p',milestones.find(m=>m.$id===row.milestone)?.title||row.milestone,'story-detail-milestone'));
+  if(row.summary)copy.append(el('p',row.summary,'story-detail-summary'));
+  copy.append(el('p',row.content||'No story text yet.','story-detail-text'));
+  const msg=plotStatus();msg.hidden=true;
+  const bar=el('div',undefined,'workspace-toolbar story-reading-actions'),del=action('Delete',()=>deleteEntry(msg));del.classList.add('story-delete');
+  bar.append(action('Edit',form),del);details.append(copy,msg,bar);layout.append(details);
+  if(row.coverId)layout.append(plotPrivateImage(row.coverId,'story-reading-cover'));
+  d.append(layout)
  }
  function form(){
-  d.replaceChildren();d.append(el('h2',row?'Edit plotline':'New plotline'));
+  d.classList.remove('story-reading');d.replaceChildren();d.append(el('h2',row?'Edit plotline':'New plotline'));
   const f=el('form',undefined,'workspace-form');d.append(f);
   const field=(label,key,max,tag='input')=>{const node=el(tag);node.maxLength=max;node.value=row?.[key]??'';f.append(workspaceField(label,node));return node};
   const title=field('Title *','title',150);title.required=true;
@@ -1212,18 +1233,7 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
   const bar=el('div',undefined,'workspace-toolbar'),save=el('button','Save plotline','action');save.type='submit';const cancel=action('Cancel',()=>{if(!busy){if(row)read();else d.close()}});bar.append(save,cancel);f.append(bar);
   const id=row?.$id??crypto.randomUUID();let pending=null,deleteButton=null;
   if(row){
-   deleteButton=action('Delete plotline',async()=>{
-    if(busy||!alive(view,user)||!confirm('Permanently delete "'+row.title+'"? This removes the plotline for both creators and cannot be undone. Its milestone and original artwork will be kept.'))return;
-    busy=true;save.disabled=cancel.disabled=deleteButton.disabled=true;msg.hidden=false;msg.textContent='Deleting…';
-    try{
-     const fresh=await request(storyEntryRow(id));
-     if(!alive(view,user))return;
-     if(fresh.categoryId!==group||fresh.$updatedAt!==row.$updatedAt){const err=Error('Conflict');err.status=409;throw err}
-     await request(storyEntryRow(id),'DELETE');
-     if(alive(view,user)){d.close();await reload()}
-    }catch(e){if(alive(view,user))msg.textContent=e.status===404?'This plotline is no longer available. Close and refresh the board.':storyError(e)}
-    finally{busy=false;save.disabled=cancel.disabled=deleteButton.disabled=false}
-   });
+   deleteButton=action('Delete plotline',()=>deleteEntry(msg));
    deleteButton.classList.add('story-delete');
    const danger=el('div',undefined,'story-delete-row');danger.append(deleteButton);f.append(danger);
   }
@@ -1265,6 +1275,7 @@ function storyMilestoneDialog(host,group,row,milestones,view,user,reload){
 
 neonTheme.textContent += ".story-card-grid{grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}.story-entry-card{grid-column:span 4;min-height:180px}.story-entry-card[data-pattern=\"0\"],.story-entry-card[data-pattern=\"2\"],.story-entry-card[data-pattern=\"5\"]{grid-column:span 3}.story-entry-card[data-pattern=\"1\"]{grid-column:span 6}.story-entry-card[data-pattern=\"3\"]{grid-column:span 5}.story-entry-card[data-pattern=\"4\"]{grid-column:span 4}.story-entry-cover,.story-entry-cover img{pointer-events:none!important}.story-entry-cover{width:100%;height:100%;position:absolute!important;inset:0;opacity:.65;mask-image:linear-gradient(to left,#000 15%,transparent 87%)}.story-entry-card[data-image-side=left] .story-entry-cover{mask-image:linear-gradient(to right,#000 15%,transparent 87%)}.story-entry-open{position:relative;z-index:2;min-height:180px}.story-entry-card[data-image-side=left]:has(.story-entry-cover) .story-entry-open{padding-left:45%;align-items:flex-start}.story-entry-card[data-image-side=right]:has(.story-entry-cover) .story-entry-open{padding-right:36%}.story-entry-open h3{font-size:clamp(23px,2.4vw,34px)}.story-entry-label{align-self:flex-end;background:var(--panel);color:var(--ink);font:13px var(--body);border:1px solid var(--entry-accent)}.story-entry-card[data-image-side=left] .story-entry-label{align-self:flex-start}.story-detail-cover{position:relative!important;height:240px;max-height:32vh;overflow:hidden}.story-detail-cover img{object-fit:contain!important;position:absolute;inset:0;width:100%;height:100%}.story-entry-dialog{max-height:85dvh;overflow:auto}.story-board-wrap .plot-heading h1{margin-right:auto}.story-board-wrap .plot-heading{justify-content:flex-end}.story-timeline-label{font-size:16px}.story-timeline-track{height:170px}@media(max-width:850px){.story-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.story-card-grid .story-entry-card{grid-column:span 1}}@media(max-width:560px){.story-card-grid{grid-template-columns:1fr}.story-card-grid .story-entry-card{grid-column:span 1}}";
 neonTheme.textContent += "\n/* Alternating storyboard widths and opposite-corner milestone labels. */\n.story-card-grid{grid-template-columns:repeat(30,minmax(0,1fr));column-gap:0;row-gap:16px;margin-inline:-8px}\n.story-card-grid .story-entry-card[data-pattern]{grid-column:span var(--story-span,10);margin-inline:8px;min-width:0}\n.story-entry-card .story-entry-open{position:relative;box-sizing:border-box;min-height:180px;padding:12px 14px 40px;align-items:flex-start;text-align:left}\n.story-entry-card[data-title-side=right] .story-entry-open{align-items:flex-end;text-align:right}\n.story-entry-card[data-image-side=left]:has(.story-entry-cover) .story-entry-open{padding-left:45%;padding-right:14px;align-items:flex-end;text-align:right}\n.story-entry-card[data-image-side=right]:has(.story-entry-cover) .story-entry-open{padding-right:36%;padding-left:14px;align-items:flex-start;text-align:left}\n.story-entry-open h3,.story-entry-open p{max-width:100%;overflow-wrap:anywhere}\n.story-entry-card .story-entry-label{position:absolute;bottom:8px;right:9px;top:auto;left:auto;margin:0;padding:3px 7px;max-width:calc(100% - 18px);box-sizing:border-box;overflow-wrap:anywhere;text-align:left;line-height:1.2}\n.story-entry-card[data-title-side=right] .story-entry-label{left:9px;right:auto}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]) .story-entry-label{top:9px;bottom:auto;max-width:32%}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]) .story-entry-open{padding-bottom:14px}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]):not(:has(.story-entry-cover)):has(.story-entry-label) .story-entry-open h3{max-width:58%}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]):not(:has(.story-entry-cover)):has(.story-entry-label) .story-entry-open p{max-width:58%}\n.story-delete-row{border-top:1px solid color-mix(in srgb,var(--ink) 20%,transparent);padding-top:14px;margin-top:8px}\n.story-delete-row .story-delete{color:#ffabb7;border-color:#bc6576;background:color-mix(in srgb,#a33b55 26%,var(--panel))}\n.story-delete-row .story-delete:hover:not(:disabled){background:color-mix(in srgb,#a33b55 48%,var(--panel))}\n@media(max-width:850px){.story-card-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-inline:0}.story-card-grid .story-entry-card[data-pattern]{grid-column:span 1;margin-inline:0}}\n@media(max-width:560px){.story-card-grid{grid-template-columns:1fr}}\n";
+neonTheme.textContent += "\n/* Clean storyboard scrolling and illustrated plotline reader. */\n.story-scroll-region{min-width:0;grid-template-columns:minmax(0,1fr) 35px}\n.story-card-scroll{min-width:0;width:100%;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;max-height:396px;padding:2px}\n.story-card-scroll::-webkit-scrollbar{display:none;width:0;height:0}\n.story-card-grid{width:100%;min-width:0;box-sizing:border-box;margin-inline:0;padding:0;column-gap:0}\n.story-card-grid .story-entry-card[data-pattern]{min-width:0;margin-inline:7px;box-sizing:border-box}\n.story-card-grid .story-entry-card[data-pattern=\"0\"],.story-card-grid .story-entry-card[data-pattern=\"3\"]{margin-left:0}\n.story-card-grid .story-entry-card[data-pattern=\"2\"],.story-card-grid .story-entry-card[data-pattern=\"5\"]{margin-right:0}\n.story-entry-card .story-entry-open{width:100%;min-width:0;max-width:100%}\ndialog.story-entry-dialog.story-reading{isolation:isolate;position:fixed;width:min(920px,calc(100% - 32px));padding:22px;background:color-mix(in srgb,var(--panel) 90%,#17191d)!important;overflow-x:hidden}\n.story-reading-wallpaper{position:absolute;inset:0;z-index:0;opacity:.13;pointer-events:none;overflow:hidden}\n.story-reading-wallpaper img{object-fit:cover!important;object-position:center}\n.story-reading-header{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--head);position:relative;z-index:1;margin:0 0 16px}\n.story-reading-header h2{flex:1;min-width:0;margin:0;background:transparent;padding:16px 20px;overflow-wrap:anywhere}\n.story-reading-header .story-reading-close{flex:none;padding:4px 16px;margin-right:6px;border:0;background:transparent;color:var(--cyan);font:44px/1 var(--heading)}\n.story-reading-header .story-reading-close:hover{background:color-mix(in srgb,var(--cyan) 12%,transparent)}\n.story-reading-layout{display:grid;position:relative;z-index:1;grid-template-columns:minmax(0,1fr);gap:22px;align-items:stretch}\n.story-reading-layout.has-cover{grid-template-columns:minmax(0,1fr) minmax(0,41%)}\n.story-reading-details{display:flex;flex-direction:column;justify-content:flex-end;min-width:0;min-height:320px}\n.story-reading-copy{min-width:0;overflow-wrap:anywhere}\n.story-reading-copy p{margin:0 0 14px;white-space:pre-wrap;line-height:1.6}\n.story-reading-cover{position:relative;align-self:start;min-width:0;width:100%;height:clamp(240px,38vh,410px);box-sizing:border-box;border:2px solid var(--pink);background:var(--surface-deep);overflow:hidden;pointer-events:none}\n.story-reading-cover img{object-fit:contain!important}\n.story-reading-actions{margin-top:4px}\n.story-reading-actions .action{font:24px var(--heading);padding:10px 20px}\n.story-reading-actions .story-delete{color:#ff9292;border:1px solid #bc6576;background:color-mix(in srgb,#a33b55 26%,var(--panel))}\n.story-reading-actions .story-delete:hover:not(:disabled){background:color-mix(in srgb,#a33b55 48%,var(--panel))}\n@media(max-width:850px){.story-card-grid{gap:16px}.story-card-grid .story-entry-card[data-pattern]{margin-inline:0}}\n@media(max-width:560px){.story-scroll-region{grid-template-columns:minmax(0,1fr) 26px}.story-reading-layout.has-cover{grid-template-columns:1fr}.story-reading-cover{grid-row:1;height:240px}.story-reading-details{min-height:0}dialog.story-entry-dialog.story-reading{padding:14px}}\n";
 void initialize();
 
 
