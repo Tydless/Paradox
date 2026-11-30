@@ -1185,10 +1185,53 @@ async function renderStoryBoard(wrap,group,view,user){
  }
  await load()
 }
+
+/* Non-destructive framing for the portrait-shaped plotline reader cover. */
+function storyCrop(value){
+ let v;try{v=JSON.parse(value||'null')}catch{}
+ const clamp=(n,min,max,base)=>typeof n==='number'&&Number.isFinite(n)?Math.min(max,Math.max(min,n)):base;
+ return {x:clamp(v?.x,0,100,50),y:clamp(v?.y,0,100,50),zoom:clamp(v?.zoom,1,3,1)}
+}
+function applyStoryCrop(node,crop){
+ node.style.setProperty('--crop-x',crop.x+'%');node.style.setProperty('--crop-y',crop.y+'%');node.style.setProperty('--crop-zoom',String(crop.zoom));return node
+}
+function storyCropEditor(row,file,remove,accent){
+ const panel=el('fieldset',undefined,'story-crop-editor');panel.append(el('legend','Cover positioning'));
+ panel.dataset.accent=accent;
+ let crop=storyCrop(row?.coverCrop),dirty=false,localUrl='',drag=null;
+ const initial=JSON.stringify(crop);
+ const frame=el('div',undefined,'story-crop-frame');frame.setAttribute('aria-label','Drag to position cover artwork');
+ const controls=el('div',undefined,'story-crop-controls');
+ const inputs={};
+ function refresh(){applyStoryCrop(frame,crop);for(const key of Object.keys(inputs))inputs[key].value=String(crop[key]);zoomText.textContent=Math.round(crop.zoom*100)+'%'}
+ for(const [key,label,min,max,step] of [['x','Horizontal position',0,100,1],['y','Vertical position',0,100,1],['zoom','Zoom',1,3,.01]]){
+  const input=el('input');input.type='range';input.min=String(min);input.max=String(max);input.step=String(step);inputs[key]=input;
+  input.addEventListener('input',()=>{crop[key]=Number(input.value);dirty=true;refresh()});controls.append(workspaceField(label,input));
+ }
+ const zoomText=el('small');controls.append(zoomText,action('Reset framing',()=>{crop=storyCrop(null);dirty=true;refresh()}),el('small','Drag the image or use the sliders to choose the visible area. The original file stays unchanged.'));
+ const layout=el('div',undefined,'story-crop-layout');layout.append(frame,controls);panel.append(layout);
+ function disposePreview(){if(localUrl){URL.revokeObjectURL(localUrl);localUrl=''}const old=frame.firstElementChild;if(old){const state=portraitNodes.get(old);portraitObserver.unobserve(old);if(state?.url)URL.revokeObjectURL(state.url);portraitNodes.delete(old)}frame.replaceChildren()}
+ function preview(){
+  disposePreview();const chosen=file.files?.[0];panel.hidden=remove.checked||(!chosen&&!row?.coverId);
+  if(panel.hidden)return;
+  if(chosen){if(!validPlotImage(chosen)){frame.append(el('span','Choose a valid image up to 5 MB.'));return}localUrl=URL.createObjectURL(chosen);const node=el('div',undefined,'story-crop-art'),img=el('img');img.alt='Cover preview';img.draggable=false;img.src=localUrl;node.append(img);frame.append(node)}
+  else frame.append(plotPrivateImage(row.coverId,'story-crop-art'));
+  refresh()
+ }
+ file.addEventListener('change',()=>{if(file.files?.length){crop=storyCrop(null);dirty=true;remove.checked=false}else{crop=storyCrop(row?.coverCrop);dirty=false}preview()});
+ remove.addEventListener('change',preview);
+ frame.addEventListener('pointerdown',e=>{if(e.button!==0)return;const img=frame.querySelector('img');if(!img?.naturalWidth)return;const w=frame.clientWidth,h=frame.clientHeight,scale=Math.max(w/img.naturalWidth,h/img.naturalHeight)*crop.zoom;drag={id:e.pointerId,x:e.clientX,y:e.clientY,px:crop.x,py:crop.y,dx:Math.max(0,img.naturalWidth*scale-w),dy:Math.max(0,img.naturalHeight*scale-h)};frame.setPointerCapture(e.pointerId);e.preventDefault()});
+ frame.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId)return;const clamp=n=>Math.min(100,Math.max(0,n));if(drag.dx>0)crop.x=clamp(drag.px-(e.clientX-drag.x)*100/drag.dx);if(drag.dy>0)crop.y=clamp(drag.py-(e.clientY-drag.y)*100/drag.dy);dirty=true;refresh()});
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])frame.addEventListener(event,()=>{drag=null});
+ frame.addEventListener('dragstart',e=>e.preventDefault());
+ refresh();preview();
+ return {panel,dispose:disposePreview,changed:()=>dirty&&JSON.stringify(crop)!==initial||!!row?.coverCrop&&(remove.checked||!!file.files?.length),value:()=>JSON.stringify({x:Math.round(crop.x*100)/100,y:Math.round(crop.y*100)/100,zoom:Math.round(crop.zoom*100)/100})}
+}
+
 function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],editing=false,accent='neutral'){
  if(!alive(view,user)||host.querySelector('dialog'))return;
  const d=el('dialog',undefined,'workspace-dialog story-entry-dialog');d.setAttribute('aria-label',row?'Plotline':'New plotline');host.append(d);d.addEventListener('close',()=>d.remove(),{once:true});
- let busy=false;d.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
+ let busy=false,disposeCrop=()=>{};d.addEventListener('close',()=>disposeCrop(),{once:true});d.addEventListener('cancel',e=>{if(busy)e.preventDefault()});
  async function deleteEntry(msg){
   if(!row||busy||!alive(view,user)||!confirm('Permanently delete "'+row.title+'"? This removes the plotline for both creators and cannot be undone. Its milestone and original artwork will be kept.'))return;
   busy=true;const buttons=[...d.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);msg.hidden=false;msg.textContent='Deleting…';
@@ -1202,7 +1245,7 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
   finally{busy=false;buttons.forEach(b=>b.disabled=false)}
  }
  function read(){
-  d.replaceChildren();d.classList.add('story-reading');d.dataset.accent=accent;
+  disposeCrop();disposeCrop=()=>{};d.replaceChildren();d.classList.add('story-reading');d.dataset.accent=accent;
   if(row.coverId)d.append(plotPrivateImage(row.coverId,'story-reading-wallpaper'));
   const header=el('header',undefined,'story-reading-header'),h=el('h2',row.title),close=action('×',()=>{if(!busy)d.close()});
   close.classList.add('story-reading-close');close.setAttribute('aria-label','Close plotline');header.append(h,close);d.append(header);
@@ -1215,7 +1258,7 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
   const msg=plotStatus();msg.hidden=true;
   const bar=el('div',undefined,'workspace-toolbar story-reading-actions'),del=action('Delete',()=>deleteEntry(msg));del.classList.add('story-delete');
   bar.append(action('Edit',form),del);details.append(copy,msg,bar);layout.append(details);
-  if(row.coverId)layout.append(plotPrivateImage(row.coverId,'story-reading-cover'));
+  if(row.coverId)layout.append(applyStoryCrop(plotPrivateImage(row.coverId,'story-reading-cover'),storyCrop(row.coverCrop)));
   d.append(layout)
  }
  function form(){
@@ -1229,6 +1272,7 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
   const milestone=el('select');const none=el('option','No milestone');none.value='';milestone.append(none);for(const m of milestones){const o=el('option',m.title);o.value=m.$id;milestone.append(o)}if(row?.milestone&&!milestones.some(m=>m.$id===row.milestone)){const o=el('option',row.milestone+' (previous label)');o.value=row.milestone;milestone.append(o)}milestone.value=row?.milestone||'';f.append(workspaceField('Linked milestone (optional)',milestone));
   const file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';f.append(workspaceField('Optional cover image (up to 5 MB)',file));
   const remove=el('input');remove.type='checkbox';if(row?.coverId){const l=el('label',' Remove current cover','plot-check');l.prepend(remove);f.append(l)}
+  const cropEditor=storyCropEditor(row,file,remove,accent);f.append(cropEditor.panel);disposeCrop=cropEditor.dispose;
   const msg=plotStatus();msg.hidden=true;f.append(msg);
   const bar=el('div',undefined,'workspace-toolbar'),save=el('button','Save plotline','action');save.type='submit';const cancel=action('Cancel',()=>{if(!busy){if(row)read();else d.close()}});bar.append(save,cancel);f.append(bar);
   const id=row?.$id??crypto.randomUUID();let pending=null,deleteButton=null;
@@ -1250,9 +1294,10 @@ function storyEntryDialog(host,group,row,rows,view,user,reload,milestones=[],edi
     if(chosen){if(!pending||pending.file!==chosen)pending={file:chosen,id:crypto.randomUUID()};coverId=await uploadPlotImage(chosen,pending.id)}
     if(!alive(view,user))return;
     const data={categoryId:group,title:title.value.trim(),summary:summary.value.trim()||null,content:content.value.trim()||null,position:pos,milestone:milestone.value.trim()||null,coverId};
+    if(cropEditor.changed())data.coverCrop=coverId?cropEditor.value():null;
     if(row)await request(storyEntryRow(id),'PATCH',{data});else await request(storyEntryPath,'POST',{rowId:id,data,permissions:[]});
     if(alive(view,user)){d.close();await reload()}
-   }catch(e){if(alive(view,user))msg.textContent=storyError(e)}
+   }catch(e){if(alive(view,user))msg.textContent=e.status===400&&String(e.appwriteDetail||'').includes('coverCrop')?'Create the optional coverCrop column in Plot Entries before saving custom framing. Your previous plotline is unchanged.':storyError(e)}
    finally{busy=false;save.disabled=cancel.disabled=false;if(deleteButton)deleteButton.disabled=false}
   });
  }
@@ -1277,6 +1322,7 @@ neonTheme.textContent += ".story-card-grid{grid-template-columns:repeat(12,minma
 neonTheme.textContent += "\n/* Alternating storyboard widths and opposite-corner milestone labels. */\n.story-card-grid{grid-template-columns:repeat(30,minmax(0,1fr));column-gap:0;row-gap:16px;margin-inline:-8px}\n.story-card-grid .story-entry-card[data-pattern]{grid-column:span var(--story-span,10);margin-inline:8px;min-width:0}\n.story-entry-card .story-entry-open{position:relative;box-sizing:border-box;min-height:180px;padding:12px 14px 40px;align-items:flex-start;text-align:left}\n.story-entry-card[data-title-side=right] .story-entry-open{align-items:flex-end;text-align:right}\n.story-entry-card[data-image-side=left]:has(.story-entry-cover) .story-entry-open{padding-left:45%;padding-right:14px;align-items:flex-end;text-align:right}\n.story-entry-card[data-image-side=right]:has(.story-entry-cover) .story-entry-open{padding-right:36%;padding-left:14px;align-items:flex-start;text-align:left}\n.story-entry-open h3,.story-entry-open p{max-width:100%;overflow-wrap:anywhere}\n.story-entry-card .story-entry-label{position:absolute;bottom:8px;right:9px;top:auto;left:auto;margin:0;padding:3px 7px;max-width:calc(100% - 18px);box-sizing:border-box;overflow-wrap:anywhere;text-align:left;line-height:1.2}\n.story-entry-card[data-title-side=right] .story-entry-label{left:9px;right:auto}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]) .story-entry-label{top:9px;bottom:auto;max-width:32%}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]) .story-entry-open{padding-bottom:14px}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]):not(:has(.story-entry-cover)):has(.story-entry-label) .story-entry-open h3{max-width:58%}\n.story-entry-card:is([data-pattern=\"1\"],[data-pattern=\"4\"]):not(:has(.story-entry-cover)):has(.story-entry-label) .story-entry-open p{max-width:58%}\n.story-delete-row{border-top:1px solid color-mix(in srgb,var(--ink) 20%,transparent);padding-top:14px;margin-top:8px}\n.story-delete-row .story-delete{color:#ffabb7;border-color:#bc6576;background:color-mix(in srgb,#a33b55 26%,var(--panel))}\n.story-delete-row .story-delete:hover:not(:disabled){background:color-mix(in srgb,#a33b55 48%,var(--panel))}\n@media(max-width:850px){.story-card-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-inline:0}.story-card-grid .story-entry-card[data-pattern]{grid-column:span 1;margin-inline:0}}\n@media(max-width:560px){.story-card-grid{grid-template-columns:1fr}}\n";
 neonTheme.textContent += "\n/* Clean storyboard scrolling and illustrated plotline reader. */\n.story-scroll-region{min-width:0;grid-template-columns:minmax(0,1fr) 35px}\n.story-card-scroll{min-width:0;width:100%;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none;max-height:396px;padding:2px}\n.story-card-scroll::-webkit-scrollbar{display:none;width:0;height:0}\n.story-card-grid{width:100%;min-width:0;box-sizing:border-box;margin-inline:0;padding:0;column-gap:0}\n.story-card-grid .story-entry-card[data-pattern]{min-width:0;margin-inline:7px;box-sizing:border-box}\n.story-card-grid .story-entry-card[data-pattern=\"0\"],.story-card-grid .story-entry-card[data-pattern=\"3\"]{margin-left:0}\n.story-card-grid .story-entry-card[data-pattern=\"2\"],.story-card-grid .story-entry-card[data-pattern=\"5\"]{margin-right:0}\n.story-entry-card .story-entry-open{width:100%;min-width:0;max-width:100%}\ndialog.story-entry-dialog.story-reading{isolation:isolate;position:fixed;width:min(920px,calc(100% - 32px));padding:22px;background:color-mix(in srgb,var(--panel) 90%,#17191d)!important;overflow-x:hidden}\n.story-reading-wallpaper{position:absolute;inset:0;z-index:0;opacity:.13;pointer-events:none;overflow:hidden}\n.story-reading-wallpaper img{object-fit:cover!important;object-position:center}\n.story-reading-header{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--head);position:relative;z-index:1;margin:0 0 16px}\n.story-reading-header h2{flex:1;min-width:0;margin:0;background:transparent;padding:16px 20px;overflow-wrap:anywhere}\n.story-reading-header .story-reading-close{flex:none;padding:4px 16px;margin-right:6px;border:0;background:transparent;color:var(--cyan);font:44px/1 var(--heading)}\n.story-reading-header .story-reading-close:hover{background:color-mix(in srgb,var(--cyan) 12%,transparent)}\n.story-reading-layout{display:grid;position:relative;z-index:1;grid-template-columns:minmax(0,1fr);gap:22px;align-items:stretch}\n.story-reading-layout.has-cover{grid-template-columns:minmax(0,1fr) minmax(0,41%)}\n.story-reading-details{display:flex;flex-direction:column;justify-content:flex-end;min-width:0;min-height:320px}\n.story-reading-copy{min-width:0;overflow-wrap:anywhere}\n.story-reading-copy p{margin:0 0 14px;white-space:pre-wrap;line-height:1.6}\n.story-reading-cover{position:relative;align-self:start;min-width:0;width:100%;height:clamp(240px,38vh,410px);box-sizing:border-box;border:2px solid var(--pink);background:var(--surface-deep);overflow:hidden;pointer-events:none}\n.story-reading-cover img{object-fit:contain!important}\n.story-reading-actions{margin-top:4px}\n.story-reading-actions .action{font:24px var(--heading);padding:10px 20px}\n.story-reading-actions .story-delete{color:#ff9292;border:1px solid #bc6576;background:color-mix(in srgb,#a33b55 26%,var(--panel))}\n.story-reading-actions .story-delete:hover:not(:disabled){background:color-mix(in srgb,#a33b55 48%,var(--panel))}\n@media(max-width:850px){.story-card-grid{gap:16px}.story-card-grid .story-entry-card[data-pattern]{margin-inline:0}}\n@media(max-width:560px){.story-scroll-region{grid-template-columns:minmax(0,1fr) 26px}.story-reading-layout.has-cover{grid-template-columns:1fr}.story-reading-cover{grid-row:1;height:240px}.story-reading-details{min-height:0}dialog.story-entry-dialog.story-reading{padding:14px}}\n";
 neonTheme.textContent += "\n/* Match the reader accent to the actual clicked card, including filtered boards. */\ndialog.story-entry-dialog.story-reading{--story-reader-title:var(--ink);--story-reader-frame:var(--pink)}\ndialog.story-entry-dialog.story-reading[data-accent=pink]{--story-reader-title:var(--pink);--story-reader-frame:var(--cyan)}\ndialog.story-entry-dialog.story-reading[data-accent=cyan]{--story-reader-title:var(--cyan);--story-reader-frame:var(--ink)}\ndialog.story-entry-dialog.story-reading .story-reading-header h2{color:var(--story-reader-title)}\ndialog.story-entry-dialog.story-reading .story-reading-cover{border-color:var(--story-reader-frame)}\n";
+neonTheme.textContent += "\n/* Translucent gray title strip and adjustable reader cover. */\ndialog.story-entry-dialog.story-reading .story-reading-header{background:rgba(105,111,118,.35)}\nhtml[data-paradox-theme] dialog.story-entry-dialog.story-reading .story-reading-header h2,dialog.story-entry-dialog.story-reading .story-reading-header h2{background:transparent!important;color:var(--story-reader-title);text-shadow:0 1px 5px #0009}\ndialog.story-entry-dialog.story-reading .story-reading-cover{height:auto;aspect-ratio:4/5}\n.story-crop-editor{min-width:0;border:1px solid var(--muted);padding:12px;margin:12px 0}\n.story-crop-editor[hidden]{display:none}\n.story-crop-editor legend{font:24px var(--heading);color:var(--cyan);padding:0 8px}\n.story-crop-layout{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:18px;align-items:start}\n.story-crop-frame{position:relative;min-width:0;width:100%;aspect-ratio:4/5;overflow:hidden;background:var(--surface-deep);border:2px solid var(--pink);cursor:grab;touch-action:none;box-sizing:border-box}\n.story-crop-editor[data-accent=pink] .story-crop-frame{border-color:var(--cyan)}\n.story-crop-editor[data-accent=cyan] .story-crop-frame{border-color:var(--ink)}\n.story-crop-frame:active{cursor:grabbing}\n.story-crop-art{position:absolute;inset:0;pointer-events:none}\n.story-crop-art img,dialog.story-entry-dialog.story-reading .story-reading-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover!important;object-position:var(--crop-x,50%) var(--crop-y,50%);transform:scale(var(--crop-zoom,1));transform-origin:var(--crop-x,50%) var(--crop-y,50%);pointer-events:none}\n.story-crop-controls{display:grid;gap:8px;min-width:0}\n.story-crop-controls input[type=range]{width:100%;padding:0;accent-color:var(--cyan)}\n@media(max-width:560px){.story-crop-layout{grid-template-columns:1fr}.story-crop-frame{max-width:220px}dialog.story-entry-dialog.story-reading .story-reading-cover{max-width:280px;justify-self:center}}\n";
 void initialize();
 
 
