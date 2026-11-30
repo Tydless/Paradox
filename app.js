@@ -907,7 +907,7 @@ neonTheme.textContent += ".character-creator-credit{margin:10px 0 0;text-align:c
 neonTheme.textContent += ".character-creator-credit .creator-credit-link{color:var(--cyan);font-weight:500;text-decoration:none}.creator-credit-link:hover,.creator-credit-link:focus-visible{text-decoration:underline;text-shadow:0 0 6px var(--cyan)}.creator-character-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:16px}.creator-character-link{text-align:center;color:var(--cyan);text-decoration:none;padding:8px;overflow-wrap:anywhere}.creator-character-link:hover{text-decoration:underline}.creator-profile-page>.action{justify-self:start}";
 
 /* Private two-creator collaboration workspace. Fixed table IDs; no server keys in browser. */
-const workspaceTables={creators:'creatorprofiles',tasks:'creatortasks',messages:'directmessages'};
+const workspaceTables={creators:'6b0d8c620015926a812f',tasks:'6b0d8cee000ff1ffa117',messages:'6b0d8d9600137a80df4a'};
 const workspaceBase=characterPath.slice(0,characterPath.indexOf('/tables/',10))+'/tables/';
 const workspacePath=key=>workspaceBase+workspaceTables[key]+'/rows';
 const workspaceRow=(key,id)=>workspacePath(key)+'/'+encodeURIComponent(id);
