@@ -21,13 +21,13 @@ async function request(path,method='GET',body){
   try{return JSON.parse(raw)}catch{return raw}
 }
 function lock(message=''){
-  authorized=null;++viewVersion;main.replaceChildren();main.hidden=true;nav.hidden=true;tools.hidden=true;closeMenu();
+  authorized=null;++viewVersion;showcaseTags.clear();showcaseSearch='';showcasePage=0;main.replaceChildren();main.hidden=true;nav.hidden=true;tools.hidden=true;closeMenu();
   if(dialog.open)dialog.close();
   gate.hidden=false;notice.textContent=message;footer.textContent='PARADOX / Private workspace · Sign-in required · Content storage not configured.';
 }
 function unlock(user){
   authorized=user;gate.hidden=true;nav.hidden=false;tools.hidden=false;main.hidden=false;notice.textContent='';
-  footer.textContent='PARADOX / Signed in · Characters database connected · Portrait uploads and Plot categories available · Other sections pending.';show(location.hash.slice(1)||'home');
+  footer.textContent='PARADOX / Signed in · Characters database connected · Portrait uploads, character tags and Plot categories available · Other sections pending.';show(location.hash.slice(1)||'home');
 }
 async function accept(user){
   if(!user||!Array.isArray(user.labels)||!user.labels.includes(creatorLabel)){
@@ -64,7 +64,7 @@ async function initialize(){
 }
 
 const characterPath='/tablesdb/6b0d445d000f2de8cecf/tables/6b0d44aa00311c9c5996/rows';
-const shortFields=[['name','Name',150],['nickname','Nickname',150],['category','Category',100],['pronouns','Pronouns',100],['age','Age',100]];
+const shortFields=[['name','Name',150],['nickname','Nickname',150],['pronouns','Pronouns',100],['age','Age',100]];
 const longFields=[['description','Description',10000],['personality','Personality',10000],['abilities','Abilities & limitations',10000],['appearance','Appearance',10000],['backstory','Backstory',100000],['notes','Notes',10000]];
 const fields=[...shortFields,...longFields];
 function el(tag,value,cls){const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e}
@@ -86,7 +86,127 @@ async function listCharacters(max=1000){
 function profilePath(id){return characterPath+'/'+encodeURIComponent(id)}
 function flexBar(){const b=el('div');b.style.cssText='display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 20px';return b}
 
-let showcasePage=0,showcaseSort='recent',showcaseSearch='';
+
+const tagPath='/tablesdb/6b0d445d000f2de8cecf/tables/6b0d6604003a4a63a1bf/rows';
+const tagDefaultColor='#29E8F1';
+let showcasePage=0,showcaseSort='recent',showcaseSearch='',showcaseTags=new Set(),showcaseTagMode='all';
+function tagRow(id){return tagPath+'/'+encodeURIComponent(id)}
+function characterTagIds(row){return Array.isArray(row?.tagIds)?[...new Set(row.tagIds.filter(id=>typeof id==='string'&&id))]:[]}
+function safeTagColor(color){return /^#[0-9a-f]{6}$/i.test(color??'')?color:tagDefaultColor}
+function tagOrder(a,b){return (a.position??999999)-(b.position??999999)||String(a.name).localeCompare(String(b.name),undefined,{sensitivity:'base'})||String(a.$id).localeCompare(String(b.$id))}
+function normalizedTagName(name){return String(name??'').trim().normalize('NFKC').toLowerCase()}
+async function listTags(){
+ const out=[];let cursor='';
+ for(;;){
+  const p=new URLSearchParams();p.append('queries[]',query('limit',[100]));if(cursor)p.append('queries[]',query('cursorAfter',[cursor]));
+  const result=await request(tagPath+'?'+p);
+  if(!Array.isArray(result?.rows))throw Error('Invalid tags response');
+  out.push(...result.rows);if(result.rows.length<100)return out.sort(tagOrder);
+  const next=result.rows.at(-1)?.$id;if(!next||next===cursor)throw Error('Tag pagination failed');cursor=next
+ }
+}
+function tagError(e){return e.status===401||e.status===403?'Tag access denied. Check the creator label and Character Tags table permissions.':e.status===404?'Character Tags table or tag not found.':e.status===400?'Appwrite rejected the tag data. Check the table columns and tagIds array.':e.status===409?'Another change conflicts with this one. Refresh and try again.':'Could not load or save tags. Check your connection and try again.'}
+function tagChip(tag,button=false){
+ const chip=el(button?'button':'span',undefined,'tag-chip');if(button)chip.type='button';
+ chip.style.setProperty('--tag-color',safeTagColor(tag.color));
+ chip.append(el('span',tag.name||'Unnamed tag'));
+ if(tag.isArchived){chip.classList.add('tag-archived');chip.append(el('small','Archived'))}
+ return chip
+}
+function tagsFor(row,tags){const ids=new Set(characterTagIds(row));return tags.filter(t=>ids.has(t.$id))}
+function legacyCategory(row,tags){
+ const value=String(row?.category??'').trim();if(!value)return '';
+ return tagsFor(row,tags).some(t=>normalizedTagName(t.name)===normalizedTagName(value))?'':value
+}
+function profileTags(row,tags,failed=false){
+ const line=el('div',undefined,'profile-tags');
+ for(const tag of tagsFor(row,tags))line.append(tagChip(tag));
+ const unknown=characterTagIds(row).filter(id=>!tags.some(t=>t.$id===id));
+ if(unknown.length&&!failed)line.append(el('span',unknown.length+' unavailable tag'+(unknown.length===1?'':'s'),'tag-legacy'));
+ const legacy=legacyCategory(row,tags);if(legacy)line.append(el('span','Previous category: '+legacy,'tag-legacy'));
+ if(failed)line.append(el('span','Tags unavailable — refresh to retry.','tag-legacy'));
+ return line
+}
+function tagPicker(row){
+ const wrap=el('fieldset',undefined,'tag-picker');wrap.append(el('legend','Tags'));
+ const status=el('p','Loading available tags…','tag-helper'),choices=el('div',undefined,'tag-options');wrap.append(status,choices);
+ const selected=new Set(characterTagIds(row));let loaded=false,changed=false,clearLegacy=null;
+ const state={wrap,selected,get loaded(){return loaded},get changed(){return changed},get clearLegacy(){return !!clearLegacy?.checked},
+ populate(tags){
+  loaded=true;choices.replaceChildren();status.textContent='Choose any number of tags. Create or edit the shared options in Manage tags.';
+  for(const t of tags){
+   if(t.isArchived&&!selected.has(t.$id))continue;
+   const chip=tagChip(t,true);
+   function sync(){chip.setAttribute('aria-pressed',String(selected.has(t.$id)));chip.classList.toggle('tag-selected',selected.has(t.$id));chip.disabled=!!t.isArchived&&!selected.has(t.$id)}
+   chip.addEventListener('click',()=>{if(selected.has(t.$id))selected.delete(t.$id);else if(!t.isArchived)selected.add(t.$id);changed=true;sync()});sync();choices.append(chip)
+  }
+  for(const id of selected){if(tags.some(t=>t.$id===id))continue;const chip=tagChip({name:'Unavailable tag — remove',color:'#aeb5c2'},true);chip.classList.add('tag-selected');chip.setAttribute('aria-pressed','true');chip.addEventListener('click',()=>{selected.delete(id);changed=true;chip.remove()});choices.append(chip)}
+  if(!choices.childElementCount)choices.append(el('p','No tags yet. You can create your own in Manage tags.'));
+  if(row?.category){const legacy=el('div',undefined,'tag-legacy-box');legacy.append(el('p','Previous category: '+row.category));const label=el('label',' Remove previous category when saving');clearLegacy=el('input');clearLegacy.type='checkbox';label.prepend(clearLegacy);legacy.append(label);wrap.append(legacy)}
+ },
+ fail(){status.textContent='Tags could not be loaded. You can still edit other fields; existing tags and category will be kept.'}
+ };return state
+}
+async function manageCharacterTags(){
+ if(!authorized)return;
+ const user=authorized.$id,view=++viewVersion,body=characterShell('Manage tags');body.classList.add('tag-manager');
+ const toolbar=flexBar();toolbar.append(action('← Back to characters',()=>show('characters')),action('Refresh',()=>void manageCharacterTags()));body.append(toolbar);
+ body.append(el('p','Create your own shared tags. Renaming or recoloring a tag updates every assigned character. Archived tags stay on existing profiles but cannot be assigned to new characters.'));
+ const status=el('p','Loading tags…','notice');status.setAttribute('role','status');body.append(status);
+ try{
+  const tags=await listTags();if(!alive(view,user))return;
+  let chars=null;try{chars=await listCharacters(1000)}catch{}if(!alive(view,user))return;
+  status.remove();
+  const usage=new Map();if(chars)for(const row of chars)for(const id of characterTagIds(row))usage.set(id,(usage.get(id)||0)+1);
+  if(!chars||chars.length>=1000)body.append(el('p',chars?'Usage counts include the first 1,000 characters only.':'Character usage counts are unavailable.','tag-helper'));
+  const bar=flexBar();bar.append(action('+ Create tag',()=>tagManagerEditor(null,tags)));body.append(bar);
+  if(!tags.length)body.append(el('p','No tags yet. Create your first tag together!','notice'));
+  for(const archived of [false,true]){
+   const group=tags.filter(t=>(t.isArchived===true)===archived);if(!group.length)continue;
+   const section=el('section',undefined,'tag-manager-group');section.append(el('h3',archived?'Archived tags':'Active tags'));
+   for(const tag of group){
+    const line=el('div',undefined,'tag-manager-row');line.append(tagChip(tag),el('span',chars?(usage.get(tag.$id)||0)+' character'+((usage.get(tag.$id)||0)===1?'':'s'):'Usage unavailable','tag-helper'));
+    const controls=el('div',undefined,'tag-manager-actions');controls.append(action('Edit',()=>tagManagerEditor(tag,tags)));
+    const toggle=action(archived?'Restore':'Archive',async()=>{
+     if(toggle.disabled||!alive(view,user))return;
+     if(!archived&&!confirm('Archive "'+tag.name+'"? Existing character assignments will be kept.'))return;
+     toggle.disabled=true;status.hidden=false;status.textContent='Saving…';body.append(status);
+     try{const latest=await request(tagRow(tag.$id));if(!alive(view,user))return;if(latest.$updatedAt!==tag.$updatedAt){status.textContent='This tag changed. Refresh before editing.';return}await request(tagRow(tag.$id),'PATCH',{data:{isArchived:!archived}});if(alive(view,user))void manageCharacterTags()}
+     catch(e){if(alive(view,user))status.textContent=tagError(e)}finally{toggle.disabled=false}
+    });
+    controls.append(toggle);line.append(controls);section.append(line)
+   }body.append(section)
+  }
+ }catch(e){if(alive(view,user))status.textContent=tagError(e)}
+}
+function tagManagerEditor(tag,tags){
+ if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(tag?'Edit tag':'Create tag');body.classList.add('tag-manager');
+ const form=el('form',undefined,'tag-editor');
+ const name=plotField(form,'Tag name *');name.required=true;name.maxLength=100;name.value=tag?.name??'';
+ const color=plotField(form,'Tag color');color.type='color';color.value=safeTagColor(tag?.color);
+ const position=plotField(form,'Display order (smaller numbers appear first)');position.type='number';position.min='0';position.max='1000000';position.step='1';position.required=true;position.value=String(tag?.position??Math.min(1000000,Math.max(0,...tags.map(t=>t.position??0))+10));
+ const preview=el('div',undefined,'tag-options');
+ function drawPreview(){preview.replaceChildren(tagChip({name:name.value.trim()||'Tag preview',color:color.value}))}
+ name.addEventListener('input',drawPreview);color.addEventListener('input',drawPreview);drawPreview();form.append(preview);
+ const status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
+ const bar=flexBar(),save=el('button','Save tag','action');save.type='submit';const cancel=action('Cancel',()=>void manageCharacterTags());bar.append(save,cancel);form.append(status,bar);body.append(form);
+ const id=tag?.$id??crypto.randomUUID();let saving=false;
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(saving||!alive(view,user))return;
+  const value=name.value.trim(),pos=Number(position.value);status.hidden=false;
+  if(!value||!Number.isInteger(pos)||pos<0||pos>1000000){status.textContent='Enter a tag name and valid display order.';return}
+  saving=true;save.disabled=cancel.disabled=true;status.textContent='Saving…';
+  const data={name:value,color:safeTagColor(color.value),position:pos,isArchived:tag?.isArchived===true};
+  try{
+   const fresh=await listTags();if(!alive(view,user))return;
+   if(fresh.some(t=>t.$id!==id&&normalizedTagName(t.name)===normalizedTagName(value))){status.textContent='A tag with this name already exists (possibly archived).';return}
+   if(tag){const latest=fresh.find(t=>t.$id===id);if(!latest||latest.$updatedAt!==tag.$updatedAt){status.textContent='This tag changed. Reopen it before editing.';return}await request(tagRow(id),'PATCH',{data})}
+   else{const prior=fresh.find(t=>t.$id===id);if(prior){if(!Object.entries(data).every(([k,v])=>prior[k]===v))throw Object.assign(Error('Conflict'),{status:409})}else await request(tagPath,'POST',{rowId:id,data,permissions:[]})}
+   if(alive(view,user))void manageCharacterTags()
+  }catch(e){if(alive(view,user))status.textContent=tagError(e)}finally{saving=false;save.disabled=cancel.disabled=false}
+ })
+}
+
 function fullBodyFrame(row,key='fullBodyId'){
  const frame=el('div',undefined,'showcase-figure');
  frame.innerHTML='<svg viewBox="0 0 140 320" aria-hidden="true" fill="currentColor"><ellipse cx="70" cy="30" rx="21" ry="25"/><path d="M65 51h10v14l23 8 9 67-7 43-8-1 2-43-8-48-5 82 14 120 29 10v5l-43-1-13-112-13 112-43 4v-5l30-13 15-120-6-82-8 48 2 43-8 1-7-43 9-67 23-8Z"/></svg>';
@@ -100,31 +220,50 @@ function showcaseCard(row){
 }
 function sortShowcase(items,sort){
  const byName=(a,b)=>String(a.name??'').localeCompare(String(b.name??''),undefined,{sensitivity:'base',numeric:true})||String(a.$id).localeCompare(String(b.$id));
- return items.sort((a,b)=>sort==='az'?byName(a,b):sort==='za'?-byName(a,b):sort==='category'?String(a.category??'').localeCompare(String(b.category??''),undefined,{sensitivity:'base'})||byName(a,b):String(b[sort==='created'?'$createdAt':'$updatedAt']??'').localeCompare(String(a[sort==='created'?'$createdAt':'$updatedAt']??''))||byName(a,b))
+ return items.sort((a,b)=>sort==='az'?byName(a,b):sort==='za'?-byName(a,b):String(b[sort==='created'?'$createdAt':'$updatedAt']??'').localeCompare(String(a[sort==='created'?'$createdAt':'$updatedAt']??''))||byName(a,b))
 }
 async function renderCharacters(view){
  const user=authorized.$id,wrap=el('section',undefined,'character-showcase');wrap.setAttribute('aria-label','Characters');
  const tools=el('div',undefined,'showcase-tools'),search=el('input');search.type='search';search.placeholder='Search characters';search.setAttribute('aria-label','Search characters');search.value=showcaseSearch;
  const sort=el('select');sort.setAttribute('aria-label','Sort characters');
- for(const [value,label] of [['recent','Recently updated'],['az','Name A–Z'],['za','Name Z–A'],['category','Category'],['created','Newest added']]){const opt=el('option',label);opt.value=value;sort.append(opt)}
- sort.value=showcaseSort;const sortLabel=el('label','Sort by…');sortLabel.append(sort);tools.append(search,sortLabel);wrap.append(tools);
+ for(const [value,label] of [['recent','Recently updated'],['az','Name A–Z'],['za','Name Z–A'],['created','Newest added']]){const opt=el('option',label);opt.value=value;sort.append(opt)}
+ if(showcaseSort==='category')showcaseSort='recent';sort.value=showcaseSort;const sortLabel=el('label','Sort by…');sortLabel.append(sort);tools.append(search,sortLabel,action('Manage tags',()=>void manageCharacterTags()));wrap.append(tools);const filters=el('div',undefined,'showcase-tag-filters');wrap.append(filters);
  const status=el('p','Loading characters…','showcase-status');status.setAttribute('role','status');wrap.append(status);
  const grid=el('div',undefined,'showcase-grid');wrap.append(grid);
  const bottom=el('div',undefined,'showcase-bottom'),paging=el('div',undefined,'showcase-paging'),actions=el('div',undefined,'showcase-actions');
  const next=action('↓',()=>{showcasePage++;draw()}),prev=action('↑',()=>{showcasePage--;draw()});next.className=prev.className='showcase-arrow';next.setAttribute('aria-label','Next characters');prev.setAttribute('aria-label','Previous characters');next.title='Next characters';prev.title='Previous characters';next.disabled=prev.disabled=true;
  const page=el('span','','showcase-page');paging.append(next,prev,page);
  actions.append(action('+ Add character',()=>editor(null)),action('Refresh',()=>show('characters')));bottom.append(paging,actions);wrap.append(bottom);main.replaceChildren(wrap);
- let rows=[];let loaded=false;
+ let rows=[],tags=[];let loaded=false;
  function draw(){
   if(!loaded||!alive(view,user))return;
-  const term=showcaseSearch.toLowerCase().trim(),items=sortShowcase(rows.filter(r=>[r.name,r.nickname,r.category,r.pronouns].some(v=>String(v??'').toLowerCase().includes(term))),showcaseSort);
+  const term=showcaseSearch.toLowerCase().trim(),items=sortShowcase(rows.filter(r=>{const ids=characterTagIds(r);const matchesText=[r.name,r.nickname,r.category,r.pronouns,...tagsFor(r,tags).map(t=>t.name)].some(v=>String(v??'').toLowerCase().includes(term));const matchesTags=!showcaseTags.size||(showcaseTagMode==='all'?[...showcaseTags].every(id=>ids.includes(id)):[...showcaseTags].some(id=>ids.includes(id)));return matchesText&&matchesTags}),showcaseSort);
   const pages=Math.max(1,Math.ceil(items.length/4));showcasePage=Math.max(0,Math.min(showcasePage,pages-1));
   grid.replaceChildren(...items.slice(showcasePage*4,showcasePage*4+4).map(showcaseCard));
   status.textContent=rows.length===0?'No characters yet. Add your first character!':items.length===0?'No matching characters.':items.length+' character'+(items.length===1?'':'s')+(rows.length===1000?' · First 1,000 loaded':'');
   page.textContent=items.length?'Page '+(showcasePage+1)+' / '+pages:'';next.disabled=showcasePage+1>=pages;prev.disabled=showcasePage===0;
  }
  search.addEventListener('input',()=>{showcaseSearch=search.value;showcasePage=0;draw()});sort.addEventListener('change',()=>{showcaseSort=sort.value;showcasePage=0;draw()});
- try{rows=await listCharacters();if(!alive(view,user))return;loaded=true;draw()}catch(e){if(alive(view,user))status.textContent=charsError(e)}
+ try{
+ rows=await listCharacters();if(!alive(view,user))return;
+ try{
+  tags=await listTags();if(!alive(view,user))return;
+  showcaseTags=new Set([...showcaseTags].filter(id=>tags.some(t=>t.$id===id&&!t.isArchived)));
+  const active=tags.filter(t=>!t.isArchived);
+  if(active.length){
+   const label=el('span','Filter tags:','tag-filter-label'),chips=el('div',undefined,'tag-options');filters.append(label,chips);
+   const all=action('All characters',()=>{showcaseTags.clear();showcasePage=0;refreshChips();draw()});all.className='tag-chip tag-clear';chips.append(all);
+   const buttons=new Map();
+   for(const tag of active){const b=tagChip(tag,true);buttons.set(tag.$id,b);b.addEventListener('click',()=>{if(showcaseTags.has(tag.$id))showcaseTags.delete(tag.$id);else showcaseTags.add(tag.$id);showcasePage=0;refreshChips();draw()});chips.append(b)}
+   const mode=el('select');mode.setAttribute('aria-label','Match selected tags');
+   for(const [value,label] of [['all','Match all selected'],['any','Match any selected']]){const option=el('option',label);option.value=value;mode.append(option)}
+   mode.value=showcaseTagMode;mode.addEventListener('change',()=>{showcaseTagMode=mode.value;showcasePage=0;draw()});filters.append(mode);
+   function refreshChips(){all.classList.toggle('tag-selected',!showcaseTags.size);all.setAttribute('aria-pressed',String(!showcaseTags.size));for(const [id,b] of buttons){b.classList.toggle('tag-selected',showcaseTags.has(id));b.setAttribute('aria-pressed',String(showcaseTags.has(id)))}}
+   refreshChips()
+  }else filters.append(el('p','No active tags yet. Use Manage tags to create your own.','tag-helper'))
+ }catch(e){if(!alive(view,user))return;showcaseTags.clear();filters.append(el('p',tagError(e),'tag-helper'))}
+ loaded=true;draw()
+ }catch(e){if(alive(view,user))status.textContent=charsError(e)}
 }
 
 
@@ -165,7 +304,7 @@ async function openCharacter(id){
   if(row.portraitId){const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
   const identity=el('div',undefined,'profile-name-block');identity.append(el('h1',row.name||'Unnamed'));
   if(row.nickname)identity.append(el('p',row.nickname,'profile-nickname'));
-  if(row.category)identity.append(el('span',row.category,'profile-category'));
+  const tagLine=profileTags(row,[],false);identity.append(tagLine);void listTags().then(tags=>{if(alive(view,user))tagLine.replaceWith(profileTags(row,tags))}).catch(()=>{if(alive(view,user))tagLine.replaceWith(profileTags(row,[],true))});
   header.append(identity);body.append(header);
   const layout=el('div',undefined,'profile-reading-layout');
   const hasArtwork=turnaroundViews.some(([key])=>!!row[key]);if(hasArtwork){layout.append(turnaroundViewer(row));layout.classList.add('with-art')}
@@ -202,20 +341,22 @@ function characterDeleteButton(row,view,user){
 }
 function editor(row){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
-  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';f.append(el('p','Save your character first, then choose Edit images to manage the portrait and front, side and back references.'));const controls={};
+  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';f.append(el('p','Save your character first, then choose Edit images to manage the portrait and front, side and back references.'));const controls={},picker=tagPicker(row);
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
-    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;
+    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='nickname')f.append(picker.wrap);
   }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
   if(row){const danger=el('div',undefined,'profile-danger');danger.append(characterDeleteButton(row,view,user));body.append(danger)}
-  let saving=false;let createId=crypto.randomUUID();
+  let saving=false;let createId=crypto.randomUUID();save.disabled=true;void listTags().then(tags=>{if(alive(view,user))picker.populate(tags)}).catch(()=>{if(alive(view,user))picker.fail()}).finally(()=>{if(alive(view,user))save.disabled=false});
   f.addEventListener('submit',async e=>{
     e.preventDefault();if(saving||!alive(view,user))return;const data={};for(const [key] of fields){const value=controls[key].value.trim();if(key==='name'&&!value){status.hidden=false;status.textContent='Please enter a name.';controls[key].focus();return}if(!row||value!==String(row[key]??''))data[key]=value||null}
+    if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
     saving=true;save.disabled=true;cancel.disabled=true;status.hidden=false;status.textContent='Saving…';
     try{
+      if(picker.loaded&&picker.changed){const currentTags=await listTags();if(!alive(view,user))return;const oldIds=new Set(characterTagIds(row));if([...picker.selected].some(id=>!oldIds.has(id)&&!currentTags.some(t=>t.$id===id&&!t.isArchived))){status.textContent='A selected tag was archived or removed. Reopen the editor before assigning it.';return}}
       if(row){const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){status.textContent='Your friend may have edited this profile. Copy your unsaved changes before reopening it to avoid overwriting their work.';return}if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id)}
       else{const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
     }catch(e){if(alive(view,user)){if(!row&&e.status===409){try{const existing=await request(profilePath(createId));if(alive(view,user)&&existing?.$id){void openCharacter(createId);return}}catch{}}status.textContent=charsError(e)}}
@@ -505,6 +646,7 @@ showcaseStyles.textContent += '.profile-view{display:grid;gap:24px}.profile-tool
 const neonTheme=document.createElement('style');
 neonTheme.textContent="\n/* PARADOX — neon creative workspace, based on creator's dark mock-up */\n:root{\n color-scheme:dark;--bg:#181719;--panel:#25292b;--head:#55595b;--sub:#403562;\n --light:#43e9f2;--white:#f6f4fa;--dark:#46575e;--ink:#e7edf2;\n --cyan:#29e8f1;--pink:#ff45d9;--violet:#463566;--muted:#b7c5d0;\n --line:#56828c;--surface:#242a30;--surface-deep:#1d2127;\n --gradient:linear-gradient(180deg,#b5f7ff 5%,#8ecddd 36%,#d5a4ec 66%,#f44acb 100%);\n}\nhtml{background:#181719}\nbody{position:relative;isolation:isolate;min-height:100vh;color:var(--ink);background:linear-gradient(180deg,#181818 0%,#191819 42%,#261825 69%,#4a1b40 100%);background-attachment:fixed}\nbody::before{content:\"\";position:fixed;inset:0;z-index:-2;pointer-events:none;background:radial-gradient(ellipse at 48% 108%,#a72b8750,transparent 53%)}\nbody::after{content:\"\";position:fixed;z-index:-1;pointer-events:none;left:-45%;right:-45%;height:70vh;bottom:-19vh;transform:perspective(520px) rotateX(56deg);transform-origin:center bottom;background:repeating-linear-gradient(90deg,transparent 0 145px,#41cbdf25 146px 148px,transparent 149px 150px),repeating-linear-gradient(0deg,transparent 0 84px,#eeb1eb30 85px 87px,transparent 88px 90px);mask-image:linear-gradient(to top,#000 8%,#000a 55%,transparent 100%);opacity:.8}\nbutton:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}\n.top{background:#25292b;border-bottom:1px solid #49626955;box-shadow:0 5px 20px #0002}\n.logo{color:#29e8f1;background:linear-gradient(180deg,#42f3ff 0%,#29cfe7 32%,#9165d7 63%,#ff36cf 92%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;-webkit-text-stroke:.65px #53e7f3;filter:drop-shadow(0 0 5px #29e8f135)}\n.nav a{color:var(--cyan);text-shadow:0 0 7px #29e8f155}\n.nav a:nth-child(odd){color:var(--pink);text-shadow:0 0 7px #ff45d955}\n.nav a:hover,.nav a[aria-current=page]{color:#fff;border-color:currentColor;text-shadow:0 0 8px var(--cyan)}\n.nav a:nth-child(odd):hover,.nav a:nth-child(odd)[aria-current=page]{color:#ffc4f4;text-shadow:0 0 8px var(--pink)}\n.iconbtn{color:var(--cyan);filter:drop-shadow(0 0 4px #29e8f140)}\n.avatar{background:#fff;color:#e916c9;filter:none}\n.avatar svg{width:58%;height:58%;fill:currentColor;stroke-width:1.3}\n.menu{background:#26252f;border-color:#665780;box-shadow:0 10px 30px #0008}\n.menu button{color:#e9e9f5}.menu button:hover{background:#403562;color:var(--cyan)}.menu hr{border-color:#68577d}\n.panel{background:#25292be6;border:1px solid #80969a16;box-shadow:0 8px 24px #0002}\n.panel h2,dialog h2{background:#55595b;color:#dceef6;text-shadow:0 0 8px #b5e8ff22}\n.layout>.panel h2 a{display:inline-block;background:var(--gradient);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;text-shadow:none;filter:drop-shadow(0 0 5px #d88ee340)}\n.layout .left .panel{background:#294955d9}\n.layout .left .panel h2{background:#403562;color:var(--cyan);text-shadow:0 0 8px #29e8f14d}\n.layout .left .panel:nth-child(2) h2,.layout .left .panel:nth-child(2) h2 a{color:var(--pink);text-shadow:0 0 8px #ff45d94d}\n.empty{color:#e5e8ef}.empty small{color:#b2d1df}\n.skeleton span{background:#21838b}.skeleton i{background:#50636b}\n.portrait{color:#f57ddf!important}.portrait:nth-child(even){color:#54e5eb!important}\n.portrait svg{background:#90c1ce}.portrait i{background:#485960}\n.tile{background:#fff}\n.gallery-icon{color:#647e87;opacity:.6}\n.status{color:#bfc3d2;text-shadow:0 1px 3px #000}\n.section h3{color:var(--cyan);text-shadow:0 0 7px #29e8f129}\n.section p{color:#eef0f6}\n.section .panel h2{background:linear-gradient(110deg,#433661,#333840);color:#c7f8ff;text-shadow:0 0 9px #36dce73d}\n.action,.plot-edit,.plot-add,.turnaround-button{background:#243c46;color:var(--cyan);border:1px solid #4b8d97;box-shadow:0 0 6px #29e8f10c}\n.action:hover,.plot-edit:hover,.plot-add:hover,.turnaround-button:not(:disabled):hover{background:#354f60;color:#fff;border-color:var(--cyan);box-shadow:0 0 10px #29e8f12a}\nbutton:disabled{cursor:default}\n.notice{background:#3e345966;border-left-color:#be82de;color:#f0eaf7}\ndialog{background:#26252f;border-color:#746190;box-shadow:0 15px 50px #000a}\ndialog::backdrop{background:#0d0a15b5}\ndialog h2{background:#403562;color:#f1c6fa}\n.auth-gate .connection-status{color:#b8d5de}\n.auth-gate input,.section input:not([type=file]):not([type=checkbox]),.section textarea,.section select,.plot-field input:not([type=file]),.plot-field textarea,.plot-field select,.showcase-tools input,.showcase-tools select{\n background:#1b2128!important;color:#f4f1f8!important;border:1px solid #596f80!important;\n}\ninput::placeholder,textarea::placeholder{color:#aab7c5;opacity:1}\ninput[type=file]{color:#dceaf2!important;accent-color:var(--cyan)}\ninput[type=file]::file-selector-button{background:#263f4a;color:var(--cyan);border:1px solid #5b929e;padding:7px 10px;cursor:pointer;font:inherit}\ninput[type=checkbox]{accent-color:var(--cyan)}\n.plot-workspace{background:radial-gradient(ellipse at 90% 0%,#254b603d,transparent 60%),linear-gradient(135deg,#21252ded,#2f233be8);border:1px solid #6b648754;box-shadow:0 8px 30px #0003}\n.plot-heading{background:#403562e8;border-color:#7b679777}\n.plot-heading h1{color:var(--pink);text-shadow:0 0 10px #ff45d93d}\n.plot-card,.plot-custom-background .plot-card{background:#27343de8;border-color:#5f81916b}\n.plot-card:hover{border-color:var(--cyan);box-shadow:0 0 13px #29e8f124}\n.plot-card-title{background:#403562ed;color:var(--cyan);text-shadow:0 0 6px #29e8f12b}\n.plot-card-wrap:nth-child(even) .plot-card-title{color:#ff8ee8}\n.plot-card:has(.plot-decoration) .plot-card-title{background:linear-gradient(90deg,#403562 0%,#403562ef 47%,#40356200 100%)}\n.plot-card-body{color:#f1f3f8;text-shadow:0 1px 3px #000;max-width:78%}\n.plot-card-body small{color:#b5e7f1}\n.plot-wallpaper{opacity:.55}\n.plot-edit{background:#263741e8;color:var(--cyan);border-color:#69929e;font-size:19px}\n.plot-add{background:#34304be8;color:#f2b1e9;border-color:#77608a}\n.plot-note{color:#d1cbe0}\n.plot-cover-preview{background:#27343d}\n.plot-archived{background:#292935e8}\n.plot-archived-row{border-color:#665780}\n.plot-category-view{background:#242a30ed}\n.plot-category-view h2{background:#403562;color:var(--cyan);text-shadow:0 0 7px #29e8f12b}\n.showcase-tools label,.showcase-status,.showcase-page{color:#c4d9e4}\n.showcase-card{background:linear-gradient(155deg,#30334a,#243640 55%,#30253b);border-color:#2c3440;outline-color:#62c4d3}\n.showcase-card:nth-child(even){outline-color:#c57cb7}\n.showcase-card:hover{box-shadow:0 0 18px #29e8f133}\n.showcase-name{color:var(--cyan);text-shadow:0 0 9px #29e8f14d}\n.showcase-card:nth-child(even) .showcase-name{color:#ff8ee8;text-shadow:0 0 9px #ff45d940}\n.showcase-figure{color:#75c9d4}\n.showcase-arrow{background:#2e3c49;color:var(--cyan);border:1px solid #6d9fae}\n.showcase-arrow:disabled{color:#8d97a7;background:#282a31;border-color:#555b68;opacity:.8}\n.showcase-actions .action{border-color:#5b8594}\n.profile-identity{border-color:#77678d}\n.profile-identity .profile-face{border-color:#75e4ef;box-shadow:0 0 10px #29e8f129}\n.profile-name-block h1{color:var(--cyan);text-shadow:0 0 12px #29e8f14d}\n.profile-name-block .profile-nickname{color:#f4c7e9}\n.profile-category{background:#403562;color:#e9c4f7;border:1px solid #74618b}\n.profile-illustration,.profile-image-grid .profile-image-controls,.profile-image-controls .showcase-figure{background:#24343de6;border-color:#658391}\n.profile-fact,.section .profile-info-card{background:#28323c;border-color:#566a7d}\n.profile-fact span{color:#92e7ef}\n.section .profile-info-card h2{background:#403562;color:#d6d7ff;text-shadow:none}\n.profile-delete{background:#542e42;color:#ffb9cf;border-color:#9b536d}\n.profile-delete:hover{background:#72364e;color:white;border-color:#ff9dbb}\n.turnaround-button:disabled{background:#282d35;color:#8a9aab;border-color:#56606c;opacity:.65}\n.turnaround-button.selected:disabled{background:#575267;color:#e1d7ef;border-color:#8a7b9d;opacity:1}\n.profile-danger{border-color:#665780}\n@media(max-width:570px){body::after{height:55vh;bottom:-12vh}.nav a{font-size:22px}.logo{-webkit-text-stroke:.4px #53e7f3}}\n@media(forced-colors:active){.logo,.layout>.panel h2 a{background:none;-webkit-text-fill-color:currentColor;-webkit-text-stroke:0;filter:none}.logo{color:LinkText}body::before,body::after{display:none}}\n";
 neonTheme.textContent += ".profile-turnaround .profile-illustration{background:transparent;border:0;box-shadow:none}.profile-turnaround .profile-illustration .showcase-figure{background:transparent;border:0;box-shadow:none}";
+neonTheme.textContent += "\n.profile-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;align-items:center}.profile-tags:empty{display:none}\n.tag-chip{--tag-color:#29e8f1;display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;padding:5px 10px;border:1px solid var(--tag-color);color:#f4f3fa;background:#262d37;border-radius:4px;font:17px var(--heading);overflow-wrap:anywhere;text-align:left;line-height:1.2}\n.tag-chip::before{content:\"\";width:8px;height:8px;border-radius:50%;background:var(--tag-color);flex:none;box-shadow:0 0 5px var(--tag-color)}\n.tag-chip small{font:11px var(--body);color:#c8c5d3}.tag-chip.tag-archived{border-style:dashed}.tag-chip.tag-archived::before{opacity:.6}\nbutton.tag-chip{opacity:.85}button.tag-chip:hover:not(:disabled){opacity:1;background:#414354}\nbutton.tag-chip.tag-selected{opacity:1;background:color-mix(in srgb,var(--tag-color) 20%,#252a32);box-shadow:inset 0 0 0 1px var(--tag-color)}\nbutton.tag-chip.tag-selected::before{content:\"✓\";width:auto;height:auto;background:none;color:var(--tag-color);box-shadow:none;font-weight:bold}\nbutton.tag-chip:disabled{opacity:.5;cursor:default}.tag-legacy{color:#d6c2e3;font-size:13px;border:1px dashed #837193;padding:5px 8px;border-radius:3px}\n.tag-picker{border:1px solid #665780;padding:14px;margin:0;min-width:0}.tag-picker legend{padding:0 8px;color:var(--cyan);font:24px var(--heading)}.tag-options{display:flex;flex-wrap:wrap;gap:8px;align-items:center}\n.tag-helper,.section p.tag-helper{font-size:13px;color:#c3c7d5;margin:6px 0 10px}.tag-legacy-box{margin-top:14px;border-top:1px solid #665780;padding-top:10px}.tag-legacy-box p{margin:0 0 7px}.tag-legacy-box label{font-size:14px;color:#d8d2e5}\n.showcase-tag-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}.showcase-tag-filters:empty{display:none}.tag-filter-label{font:19px var(--heading);color:#c5d9e3}.showcase-tag-filters select{font:17px var(--heading);padding:6px;background:#242a30;border:1px solid #596f80;color:#f1edf9}\n.tag-manager-group{margin-top:22px;display:grid;gap:8px}.tag-manager-group h3{margin:0 0 5px}.tag-manager-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#28323c;border:1px solid #566a7d;padding:12px}.tag-manager-row .tag-helper{flex:1;margin:0;min-width:100px}.tag-manager-actions{display:flex;gap:8px;flex-wrap:wrap}.tag-manager .action{font-size:19px;padding:7px 13px}.tag-editor{display:grid;gap:15px;max-width:650px}.tag-editor input[type=color]{max-width:90px;height:45px;padding:3px!important;cursor:pointer}.tag-editor .plot-field{min-width:0}\n@media(max-width:570px){.showcase-tag-filters{justify-content:flex-start}.tag-manager-row{gap:8px}.tag-chip{font-size:16px}}\n";
 document.head.append(neonTheme);
 document.querySelector('meta[name="color-scheme"]').content='dark';
 void initialize();
