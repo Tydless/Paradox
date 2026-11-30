@@ -524,9 +524,9 @@ async function loadPortrait(node){
   }catch{if(node.isConnected)node.title='Portrait unavailable. Check artwork permissions and try refreshing.'}
 }
 const plotDefaults=[
- {id:'mainstory',name:'Main Story',description:'The central storyline',icon:'book',motif:'city'},
+ {id:'mainstory',name:'Story',description:'The central storyline',icon:'book',motif:'city'},
  {id:'subplots',name:'Subplots',description:'Individual storylines',icon:'branch',motif:''},
- {id:'worldbuilding',name:'Worldbuilding',description:'Game world, lore and mechanics',icon:'globe',motif:''},
+ {id:'worldbuilding',name:'World',description:'Game world, lore and mechanics',icon:'globe',motif:''},
  {id:'ideas',name:'Ideas',description:'Unconfirmed concepts',icon:'bulb',motif:'screens'},
  {id:'timeline',name:'Timeline',description:'Chronological story events',icon:'clock',motif:'stars'},
  {id:'archive',name:'Archive',description:'Scrapped and alternative ideas',icon:'archive',motif:''}
@@ -688,24 +688,25 @@ async function renderPlotHub(route){
  if(!authorized)return;const view=viewVersion,user=authorized.$id,wrap=plotWrap(),heading=plotHeader(wrap,route.startsWith('plot/')),status=plotStatus('Loading shared categories…');wrap.append(status);main.replaceChildren(wrap);
  try{
   const rows=await loadPlotRows(view,user);if(!rows||!alive(view,user))return;
-  const settings=rows.find(r=>r.$id===plotSettingsId);const categories=rows.filter(r=>r.$id!==plotSettingsId).sort(plotSort);plotBackground(wrap,settings);status.remove();
+  const settings=rows.find(r=>r.$id===plotSettingsId);const categories=rows.filter(r=>r.$id!==plotSettingsId).map(r=>({...r,name:r.$id==='mainstory'&&r.name==='Main Story'?'Story':r.$id==='worldbuilding'&&r.name==='Worldbuilding'?'World':r.name})).sort(plotSort);plotBackground(wrap,settings);status.remove();
   const cat=route.startsWith('plot/')?categories.find(c=>c.$id===route.slice(5)):null;
   if(cat){
    const panel=el('section',undefined,'panel plot-category-view'),title=el('h2');title.append(plotIcon(cat.icon),el('span',cat.name));panel.append(title);
    const body=el('div',undefined,'panel-inner'),bar=flexBar(),state=plotStatus();state.hidden=true;
    bar.append(plotButton('Edit category',()=>plotEditor(cat,categories,settings)));
-   const archive=plotButton(cat.isArchived?'Restore category':'Archive category',()=>void togglePlotArchive(cat,view,user,state,archive));bar.append(archive);body.append(bar,state,el('p',cat.description??''),el('p','Plot entries are not connected yet.','notice'));panel.append(body);wrap.append(panel);return
+   const archive=plotButton(cat.isArchived?'Restore category':'Archive category',()=>void togglePlotArchive(cat,view,user,state,archive));bar.append(archive);body.append(bar,state,el('p',cat.description??''),el('p','Plot entries are not connected yet.','notice'));if(cat.$id==='mainstory'){const subplot=categories.find(c=>c.$id==='subplots');if(subplot){const link=el('a',subplot.name,'action');link.href='#plot/subplots';body.append(link)}}panel.append(body);wrap.append(panel);return
   }
-  const controls=flexBar();controls.className='plot-toolbar';controls.append(plotButton('Customize background',()=>plotBackgroundEditor(settings)),plotButton('Refresh',()=>show('plot')));wrap.append(controls);
+  const controls=flexBar();controls.className='plot-toolbar';controls.append(plotButton('Customize background',()=>plotBackgroundEditor(settings)));wrap.append(controls);
   const grid=el('div',undefined,'plot-grid');
-  for(const c of categories.filter(r=>!r.isArchived)){
-   const item=el('div',undefined,'plot-card-wrap'),card=el('a',undefined,'plot-card');card.href='#plot/'+encodeURIComponent(c.$id);
+  const order=['mainstory','worldbuilding','timeline','ideas','archive'];const overview=categories.filter(r=>!r.isArchived&&r.$id!=='subplots').sort((a,b)=>(order.includes(a.$id)?order.indexOf(a.$id):4)-(order.includes(b.$id)?order.indexOf(b.$id):4)||Number(a.$id==='archive')-Number(b.$id==='archive')||plotSort(a,b));
+  for(const c of overview){
+   const item=el('div',undefined,'plot-card-wrap'),card=el('a',undefined,'plot-card');card.href='#plot/'+encodeURIComponent(c.$id);item.dataset.plotCategory=c.$id;
    const top=el('div',undefined,'plot-card-title');top.append(plotIcon(c.icon),el('span',c.name));
-   const desc=el('div',undefined,'plot-card-body');desc.append(el('strong',c.description??''),el('small','0 entries'));
+   const desc=el('div',undefined,'plot-card-body');if(c.$id!=='archive')desc.append(el('strong',c.description??''));desc.append(el('small','0 entries'));
    plotCover(card,c);card.append(top,desc);const edit=plotButton('Edit',()=>plotEditor(c,categories,settings));edit.className='plot-edit';edit.setAttribute('aria-label','Edit '+c.name);item.append(card,edit);grid.append(item)
   }
   wrap.append(grid);
-  const add=plotButton('+ Add custom category',()=>plotEditor(null,categories,settings));add.className='plot-add';wrap.append(add);
+  
   const archived=categories.filter(r=>r.isArchived);
   if(archived.length){const details=el('details',undefined,'plot-archived');details.append(el('summary','Archived categories ('+archived.length+')'));for(const c of archived){const line=el('div',undefined,'plot-archived-row'),link=el('a',c.name);link.href='#plot/'+encodeURIComponent(c.$id);line.append(link,plotButton('Edit',()=>plotEditor(c,categories,settings)));const restore=plotButton('Restore',()=>void togglePlotArchive(c,view,user,status,restore));line.append(restore);details.append(line)}status.hidden=true;wrap.append(details,status)}
   wrap.append(el('p','Categories and appearance are shared. Entry creation, counts and discussions will be connected in the next phase.','plot-note'));
@@ -1053,6 +1054,7 @@ async function renderDirectMessages(view){
 }
 
 neonTheme.textContent += "\n.creator-profile-actions{display:grid;gap:8px}.creator-pronouns{font-size:15px;color:var(--ink)!important}\n.workspace-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.workspace-toolbar h3,.workspace-toolbar h4{margin:0 auto 0 0}.workspace-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.workspace-tabs .selected{border-color:var(--cyan);box-shadow:0 0 6px var(--cyan)}\n.workspace-task-list{display:grid;gap:10px;margin:12px 0}.workspace-task{padding:14px;background:color-mix(in srgb,var(--cyan) 7%,#25292b);border:1px solid #596477;display:grid;gap:9px}.workspace-task h4{font:24px var(--heading);color:var(--cyan);overflow-wrap:anywhere}.workspace-task p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.workspace-task>.action{justify-self:start;font-size:16px}.workspace-state{border:1px solid #79758a;padding:4px 8px;font-size:13px;color:var(--ink)}.workspace-state[data-state=\"Completed\"]{color:#8ce4a6}.workspace-state[data-state=\"Needs discussion\"]{color:var(--pink)}\n.workspace-field{display:grid;gap:6px;margin:8px 0;color:var(--ink);font:20px var(--heading)}.workspace-field input,.workspace-field textarea,.workspace-field select,.workspace-chat-compose textarea{box-sizing:border-box;width:100%;min-width:0;padding:10px;font:16px var(--body);background:#1b2128;color:#f5f3fa;border:1px solid #596f80}.workspace-form{display:grid;gap:8px}.workspace-assignees{display:flex;gap:14px;flex-wrap:wrap;border:1px solid #665780}.workspace-assignees label{display:flex;gap:6px;align-items:center}\ndialog.workspace-dialog{width:min(650px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:#25323b!important;color:#f5f3fa;border:1px solid var(--cyan);padding:22px;box-sizing:border-box}dialog.workspace-dialog::backdrop{background:#07070ac9}\n.workspace-chat-history{height:min(55vh,530px);min-height:220px;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:14px;border:1px solid #596f80;background:#171b20aa;overscroll-behavior:contain}.workspace-chat-bubble{max-width:85%;align-self:flex-start;background:#303342;border:1px solid #596f80;padding:10px 14px;border-radius:4px 12px 12px 12px;overflow-wrap:anywhere}.workspace-chat-bubble.own{align-self:flex-end;background:color-mix(in srgb,var(--cyan) 15%,#202831);border-color:var(--cyan);border-radius:12px 4px 12px 12px}.workspace-chat-bubble p{margin:6px 0 0;white-space:pre-wrap;color:#f7f5fa}.workspace-chat-compose{display:flex;align-items:flex-end;gap:12px;margin:12px 0}.workspace-chat-compose textarea{flex:1;resize:vertical}.workspace-chat-compose button{flex:none}\n@media(max-width:600px){.workspace-toolbar .action{font-size:16px}.workspace-chat-compose{flex-wrap:wrap}.workspace-chat-compose textarea{flex-basis:100%}.workspace-chat-compose button{margin-left:auto}.workspace-chat-bubble{max-width:95%}}\n";
+neonTheme.textContent += ".plot-grid .plot-card-wrap[data-plot-category=archive]{grid-column:1/-1}.plot-grid .plot-card-wrap[data-plot-category=archive] .plot-card{min-height:112px}.plot-grid .plot-card-wrap[data-plot-category=archive] .plot-card-body{padding-top:8px}.plot-grid .plot-card-wrap:is([data-plot-category=mainstory],[data-plot-category=worldbuilding],[data-plot-category=timeline]) .plot-card-title{color:var(--cyan)}.plot-grid .plot-card-wrap:is([data-plot-category=ideas],[data-plot-category=archive]) .plot-card-title{color:var(--pink)}";
 void initialize();
 
 
