@@ -299,6 +299,40 @@ function turnaroundViewer(row){
  }
  wrap.append(illustration,tabs,status);draw();return wrap
 }
+
+const genderOptions=[['male','Male'],['nonbinary','Nonbinary'],['female','Female']];
+let genderSymbolSequence=0;
+function genderSymbol(value){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 64 64');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.classList.add('gender-symbol','gender-'+value);
+ const id='gender-gradient-'+(++genderSymbolSequence);
+ const shapes=value==='male'?'<circle cx="24" cy="40" r="15"/><path d="M35 29 55 9M41 9h14v14"/>':value==='female'?'<circle cx="32" cy="22" r="15"/><path d="M32 37v20M22 48h20"/>':'<circle cx="32" cy="43" r="15"/><path d="M32 28V4M23 7l18 18M41 7 23 25"/>';
+ svg.innerHTML='<defs><linearGradient id="'+id+'" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="var(--cyan)"/><stop offset="100%" stop-color="var(--pink)"/></linearGradient></defs><g fill="none" stroke="'+(value==='nonbinary'?'url(#'+id+')':'currentColor')+'" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">'+shapes+'</g>';
+ return svg
+}
+function genderBadge(value){
+ const entry=genderOptions.find(([key])=>key===value);if(!entry)return null;
+ const badge=el('div',undefined,'profile-gender gender-'+value);badge.setAttribute('role','img');badge.setAttribute('aria-label','Gender: '+entry[1]);badge.title=entry[1];badge.append(genderSymbol(value));return badge
+}
+function genderPicker(row){
+ const wrap=el('fieldset',undefined,'gender-picker');wrap.append(el('legend','Gender'));
+ let selected=genderOptions.some(([key])=>key===row?.gender)?row.gender:null,changed=false;
+ const group=el('div',undefined,'gender-slider');const track=el('div',undefined,'gender-track');track.setAttribute('aria-hidden','true');
+ const rail=el('div',undefined,'gender-rail'),stripe=el('div',undefined,'gender-stripe'),knob=el('div',undefined,'gender-knob');
+ rail.append(stripe);track.append(rail);for(let i=0;i<3;i++){const stop=el('span',undefined,'gender-stop');stop.style.setProperty('--stop',String(i));track.append(stop)}track.append(knob);
+ const choices=el('div',undefined,'gender-choices'),inputs=[];
+ for(const [key,label] of genderOptions){
+  const item=el('label',undefined,'gender-choice gender-'+key),radio=el('input');radio.type='radio';radio.name='character-gender';radio.value=key;radio.setAttribute('aria-label',label);
+  item.append(radio,genderSymbol(key),el('span',label,'gender-choice-label'));choices.append(item);inputs.push(radio);
+  radio.addEventListener('change',()=>{selected=key;changed=true;draw()})
+ }
+ const footer=el('div',undefined,'gender-footer'),status=el('span','','gender-selection-status');status.setAttribute('aria-live','polite');
+ const clear=action('Clear selection',()=>{selected=null;changed=true;draw()});clear.className='gender-clear';footer.append(status,clear);
+ group.append(track,choices);wrap.append(group,footer);
+ function draw(){const index=genderOptions.findIndex(([key])=>key===selected);knob.hidden=index<0;knob.style.setProperty('--stop',String(Math.max(0,index)));for(const radio of inputs){radio.checked=radio.value===selected;radio.parentElement.classList.toggle('chosen',radio.checked)}status.textContent=index<0?'Not specified':'Selected: '+genderOptions[index][1];clear.disabled=index<0}
+ if(row&&!Object.hasOwn(row,'gender'))wrap.append(el('p','The gender column must be added in Appwrite before this selection can be saved. Other profile fields can still be edited.','tag-helper'));
+ draw();return {wrap,get value(){return selected},get changed(){return changed}}
+}
 async function openCharacter(id){
  if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Character profile');
  body.classList.add('profile-view');
@@ -317,6 +351,7 @@ async function openCharacter(id){
   const hasArtwork=turnaroundViews.some(([key])=>!!row[key]);if(hasArtwork){layout.append(turnaroundViewer(row));layout.classList.add('with-art')}
   const details=el('div',undefined,'profile-details');
   const facts=el('div',undefined,'profile-facts');
+  const gender=genderBadge(row.gender);if(gender)facts.append(gender);
   for(const [key,label] of [['pronouns','Pronouns'],['age','Age']])if(row[key]){const fact=el('div',undefined,'profile-fact');fact.append(el('span',label),el('strong',row[key]));facts.append(fact)}
   if(facts.childElementCount)details.append(facts);
   for(const [key,label] of longFields){if(!row[key])continue;const section=el('section',undefined,'profile-info-card');section.append(el('h2',label),el('p',row[key]));details.append(section)}
@@ -348,11 +383,11 @@ function characterDeleteButton(row,view,user){
 }
 function editor(row){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
-  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';f.append(el('p','Save your character first, then choose Edit images to manage the portrait and front, side and back references.'));const controls={},picker=tagPicker(row);
+  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';f.append(el('p','Save your character first, then choose Edit images to manage the portrait and front, side and back references.'));const controls={},picker=tagPicker(row),gender=genderPicker(row);
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
-    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='nickname')f.append(picker.wrap);
+    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='nickname')f.append(picker.wrap,gender.wrap);
   }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
@@ -360,6 +395,7 @@ function editor(row){
   let saving=false;let createId=crypto.randomUUID();save.disabled=true;void listTags().then(tags=>{if(alive(view,user))picker.populate(tags)}).catch(()=>{if(alive(view,user))picker.fail()}).finally(()=>{if(alive(view,user))save.disabled=false});
   f.addEventListener('submit',async e=>{
     e.preventDefault();if(saving||!alive(view,user))return;const data={};for(const [key] of fields){const value=controls[key].value.trim();if(key==='name'&&!value){status.hidden=false;status.textContent='Please enter a name.';controls[key].focus();return}if(!row||value!==String(row[key]??''))data[key]=value||null}
+    if(gender.changed)data.gender=gender.value;
     if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
     saving=true;save.disabled=true;cancel.disabled=true;status.hidden=false;status.textContent='Saving…';
     try{
@@ -729,6 +765,7 @@ neonTheme.textContent += "\n/* Compact character showcase controls based on the 
 neonTheme.textContent += "\n/* Palette-aware Plot decorations */\n.plot-workspace{\n --motif-primary:var(--cyan);\n --motif-secondary:var(--pink);\n --motif-base:#25292b;\n --motif-header:#403562;\n}\nhtml[data-paradox-theme=custom] .plot-workspace{\n --motif-primary:var(--personal-primary);\n --motif-secondary:var(--personal-secondary);\n --motif-base:var(--panel);\n --motif-header:var(--sub);\n}\n.plot-decoration.city{\n background:linear-gradient(135deg,color-mix(in srgb,var(--motif-primary) 52%,var(--motif-base)),color-mix(in srgb,var(--motif-primary) 16%,var(--motif-base)));\n}\n.plot-decoration.city i{\n background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--motif-primary) 47%,transparent) 0 2px,transparent 2px 7px),repeating-linear-gradient(90deg,color-mix(in srgb,var(--motif-primary) 22%,var(--motif-base)) 0 5px,color-mix(in srgb,var(--motif-primary) 38%,var(--motif-base)) 5px 9px);\n border:1px solid color-mix(in srgb,var(--motif-primary) 34%,transparent);\n}\n.plot-decoration.screens{\n background:linear-gradient(135deg,color-mix(in srgb,var(--motif-secondary) 28%,var(--motif-base)),color-mix(in srgb,var(--motif-base) 58%,#08080a));\n}\n.plot-decoration.screens i{\n background:repeating-linear-gradient(0deg,color-mix(in srgb,var(--motif-secondary) 58%,transparent) 0 2px,transparent 3px 7px),color-mix(in srgb,var(--motif-secondary) 24%,var(--motif-base));\n border:3px solid color-mix(in srgb,var(--motif-secondary) 9%,#17171b);\n box-shadow:0 0 8px color-mix(in srgb,var(--motif-secondary) 45%,transparent);\n}\n.plot-decoration.stars{\n background:repeating-linear-gradient(145deg,color-mix(in srgb,var(--motif-base) 60%,#0a0a0c) 0 23px,color-mix(in srgb,var(--motif-primary) 43%,var(--motif-base)) 24px 35px,color-mix(in srgb,var(--motif-secondary) 24%,var(--motif-base)) 36px 54px);\n}\n.plot-decoration.stars span{color:color-mix(in srgb,var(--motif-primary) 55%,white);text-shadow:0 0 5px color-mix(in srgb,var(--motif-primary) 42%,transparent)}\n.plot-card:has(.plot-decoration) .plot-card-title,\nhtml[data-paradox-theme=custom] .plot-workspace .plot-card:has(.plot-decoration) .plot-card-title{\n background:linear-gradient(90deg,var(--motif-header) 0%,var(--motif-header) 45%,color-mix(in srgb,var(--motif-header) 75%,transparent) 64%,transparent 100%);\n}\nhtml[data-paradox-theme=custom] .plot-workspace .plot-card-wrap:nth-child(even) .plot-card-title{color:var(--pink)}\nhtml[data-paradox-theme=custom] .plot-card-body small{color:var(--cyan)}\n";
 
 neonTheme.textContent += "\n/* Compact nested header menu, with account notification indicator. */\n.menu{max-height:min(75vh,620px);overflow-y:auto;overscroll-behavior:contain}\n.menu #add-content-toggle{justify-content:space-between;align-items:center}\n.menu-chevron{width:15px;height:15px;flex:none;transition:transform .15s ease}\n#add-content-toggle[aria-expanded=true] .menu-chevron{transform:rotate(180deg)}\n.menu-content-options{margin:0 12px 7px 17px;border-left:1px solid color-mix(in srgb,var(--cyan) 40%,transparent)}\n.menu .menu-content-options button{position:relative;padding:6px 12px 6px 20px;font-size:21px;line-height:1.3}\n.menu-content-options button::before{content:\"\";position:absolute;left:0;top:50%;width:10px;height:1px;background:color-mix(in srgb,var(--cyan) 40%,transparent)}\n.menu .menu-content-options button:hover{color:var(--cyan)}\n#profile{position:relative}\n.profile-notification-dot{position:absolute;right:2px;top:2px;width:13px;height:13px;border-radius:50%;background:var(--pink);border:2px solid #fff;box-shadow:0 0 8px var(--pink);pointer-events:none;animation:paradox-notification-pulse 1.6s ease-in-out infinite}\n@keyframes paradox-notification-pulse{0%,100%{opacity:1;box-shadow:0 0 8px var(--pink)}50%{opacity:.55;box-shadow:0 0 2px var(--pink)}}\n@media(prefers-reduced-motion:reduce){.profile-notification-dot{animation:none}.menu-chevron{transition:none}}\n";
+neonTheme.textContent += "\n/* Three-stop gender selector and compact profile symbol */\n.gender-picker{margin:0;padding:16px 18px 12px;border:1px solid #665780;min-width:0}\n.gender-picker legend{padding:0 8px;font:24px var(--heading);color:var(--cyan)}\n.gender-slider{position:relative;max-width:680px;margin:6px auto 0;--gender-node:clamp(34px,6vw,58px)}\n.gender-choices{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0}\n.gender-choice{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;min-height:145px;cursor:pointer;padding:0 2px 64px;text-align:center;color:#e7edf2;font:20px var(--heading);min-width:0}\n.gender-choice input{position:absolute;width:1px!important;height:1px;opacity:0;pointer-events:none}\n.gender-choice:has(input:focus-visible){outline:2px solid var(--cyan);outline-offset:3px;border-radius:4px}\n.gender-symbol{width:48px;height:48px;display:block;flex:none;filter:drop-shadow(0 0 5px color-mix(in srgb,currentColor 27%,transparent))}\n.gender-male{color:var(--cyan)}\n.gender-female{color:var(--pink)}\n.gender-nonbinary{color:var(--cyan)}\n.gender-choice .gender-symbol{width:60px;height:60px}\n.gender-choice-label{color:#e7edf2;font-size:clamp(14px,2.2vw,20px)}\n.gender-choice.chosen .gender-choice-label{color:white;text-shadow:0 0 8px currentColor}\n.gender-track{position:absolute;left:16.6667%;right:16.6667%;bottom:calc(var(--gender-node)/2 + 5px);height:0;pointer-events:none;z-index:2}\n.gender-rail{position:absolute;inset:auto 0;top:0;transform:translateY(-50%);height:30px;background:var(--cyan);border:4px solid white;box-shadow:0 0 8px color-mix(in srgb,var(--cyan) 28%,transparent);border-radius:8px;display:grid;align-items:center}\n.gender-stripe{height:9px;background:repeating-linear-gradient(135deg,var(--pink) 0 21px,#fff 22px 29px);border-block:2px solid white;z-index:3}\n.gender-stop,.gender-knob{position:absolute;left:calc(var(--stop)*50%);top:0;transform:translate(-50%,-50%);border-radius:50%;width:var(--gender-node);height:var(--gender-node);box-sizing:border-box}\n.gender-stop{background:white;border:4px solid white;box-shadow:inset 0 0 0 6px var(--cyan);z-index:1}\n.gender-rail{z-index:2;height:24px;border:0;border-block:4px solid white;border-radius:0}\n.gender-knob{width:calc(var(--gender-node) - 16px);height:calc(var(--gender-node) - 16px);background:var(--pink);box-shadow:0 3px 0 color-mix(in srgb,var(--pink) 55%,#111),0 0 10px color-mix(in srgb,var(--pink) 55%,transparent);z-index:4;transition:left .2s ease}\n.gender-footer{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;color:#c3c7d5;font-size:13px}\n.gender-clear{background:none;border:0;color:var(--cyan);text-decoration:underline;font:14px var(--body);padding:4px}\n.gender-clear:disabled{opacity:.45}\n.profile-gender{display:grid;place-items:center;flex:0 0 62px;min-height:62px;background:#28323c;border:1px solid currentColor;box-shadow:0 0 6px color-mix(in srgb,currentColor 15%,transparent);align-self:stretch}\n.profile-gender .gender-symbol{width:39px;height:39px}\n.profile-gender.gender-nonbinary{border-image:linear-gradient(90deg,var(--cyan),var(--pink)) 1}\n.profile-facts{align-items:stretch}\n@media(max-width:570px){.gender-picker{padding:12px 8px}.gender-choice .gender-symbol{width:44px;height:44px}.gender-choice{min-height:125px;padding-bottom:50px}.gender-rail{height:19px}.gender-stripe{height:7px}.gender-stop{box-shadow:inset 0 0 0 4px var(--cyan);border-width:3px}.profile-gender{flex-basis:50px;min-height:52px}.profile-gender .gender-symbol{width:32px;height:32px}}\n@media(prefers-reduced-motion:reduce){.gender-knob{transition:none}}\n";
 void initialize();
 
 
