@@ -72,7 +72,7 @@ async function initialize(){
 
 const characterPath='/tablesdb/6b0d445d000f2de8cecf/tables/6b0d44aa00311c9c5996/rows';
 const shortFields=[['name','Name',150],['nickname','Nickname',150],['pronouns','Pronouns',100],['age','Age',100]];
-const longFields=[['description','Description',10000],['personality','Personality',10000],['abilities','Abilities & limitations',10000],['appearance','Appearance',10000],['backstory','Backstory',100000],['notes','Notes',10000]];
+const longFields=[['description','Description',10000],['personality','Personality',10000],['abilities','Abilities',10000],['appearance','Appearance',10000],['backstory','Backstory',100000],['notes','Notes',10000]];
 const fields=[...shortFields,...longFields];
 function el(tag,value,cls){const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e}
 function action(label,fn){const b=el('button',label,'action');b.type='button';b.addEventListener('click',fn);return b}
@@ -412,7 +412,79 @@ function editIllustratedBackstory(row,arc='1',form='normal'){
  draw()
 }
 
-function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId),backstoryBlocks:readBackstoryBlocks(row?.backstoryBlocks)}}
+
+/* Structured abilities belong to the selected arc/form, like illustrated chapters. */
+function readAbilities(value){
+ if(value==null)return [];
+ if(!Array.isArray(value)||value.some(a=>!a||typeof a.id!=='string'||!a.id||a.id.length>36)||new Set(value.map(a=>a.id)).size!==value.length)throw Error('Invalid ability data');
+ const str=v=>typeof v==='string'?v:'';
+ return value.map(a=>({id:a.id,name:str(a.name),category:a.category==='distance'?'distance':'melee',power:Number.isInteger(a.power)?Math.min(5,Math.max(1,a.power)):1,description:str(a.description),limitations:str(a.limitations),icon:str(a.icon)||'sparkles',color:typeof a.color==='string'&&/^#[0-9a-f]{6}$/i.test(a.color)?a.color:'#25DDE8',iconId:validEmotionSheetId(a.iconId),imageId:validEmotionSheetId(a.imageId)}))
+}
+function abilityContent(row){
+ const abilities=readAbilities(row.abilityEntries),notes=String(row.abilities??'');
+ if(!abilities.length&&!notes.trim())return null;
+ const content=el('div',undefined,'profile-abilities-content');
+ if(notes.trim())content.append(el('p',notes));
+ for(const a of abilities){
+  const entry=el('article',undefined,'profile-ability-basic');
+  entry.append(el('h3',a.name),el('p',(a.category==='distance'?'Distance':'Melee')+' · Power '+a.power+'/5','ability-basic-meta'));
+  if(a.description.trim()){const p=el('p');p.append(el('strong','Description: '),document.createTextNode(a.description));entry.append(p)}
+  if(a.limitations.trim()){const p=el('p');p.append(el('strong','Limitations: '),document.createTextNode(a.limitations));entry.append(p)}
+  content.append(entry)
+ }
+ return content
+}
+function editAbilities(row,arc='1',form='normal'){
+ if(!authorized)return;
+ const user=authorized.$id,view=++viewVersion,body=characterShell('Edit abilities'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
+ const back=()=>void openCharacter(row.$id,arc,form);
+ if(model.invalid||!target||!a?.enabled){body.append(el('p','Stored version data cannot be edited safely.'),action('Back to profile',back));return}
+ let entries=readAbilities(target.abilityEntries),notes=String((base?row.abilities:target.abilities)??''),dirty=false,busy=false;
+ const list=el('div',undefined,'ability-editor-list'),status=el('p','','notice'),top=flexBar(),bottom=flexBar();
+ status.hidden=true;status.setAttribute('role','status');
+ const report=t=>{status.hidden=false;status.textContent=t};
+ const mark=()=>{dirty=true;status.hidden=true};
+ const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved ability changes?')))back()};
+ for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
+ body.append(el('h3',(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')),top,status);
+ const intro=el('textarea');intro.rows=4;intro.maxLength=10000;intro.value=notes;intro.addEventListener('input',()=>{notes=intro.value;mark()});
+ const add=action('+ Add ability',()=>{if(busy)return;entries.push(readAbilities([{id:crypto.randomUUID()}])[0]);mark();draw();list.lastElementChild?.querySelector('input')?.focus()});
+ body.append(workspaceField('General ability notes (optional)',intro),el('p','Add individual abilities for this arc and form. Icon selection, visual power bars and illustrations will be added in the next development steps.'),add,list,bottom);
+ function draw(){
+  list.replaceChildren();if(!entries.length)list.append(el('p','No individual abilities yet.'));
+  entries.forEach((entry,index)=>{
+   const card=el('section',undefined,'ability-editor-card'),bar=flexBar();
+   const name=el('input');name.maxLength=150;name.value=entry.name;name.placeholder='Ability name';name.addEventListener('input',()=>{entry.name=name.value;mark()});
+   const category=el('select');for(const [v,label] of [['melee','Melee'],['distance','Distance']]){const opt=el('option',label);opt.value=v;category.append(opt)}category.value=entry.category;category.addEventListener('change',()=>{entry.category=category.value;mark()});
+   const power=el('select');for(let i=1;i<=5;i++){const opt=el('option',i+' / 5');opt.value=String(i);power.append(opt)}power.value=String(entry.power);power.addEventListener('change',()=>{entry.power=Number(power.value);mark()});
+   function area(key){const input=el('textarea');input.rows=4;input.maxLength=10000;input.value=entry[key];input.addEventListener('input',()=>{entry[key]=input.value;mark()});return input}
+   function move(delta){if(busy)return;const next=index+delta;if(next<0||next>=entries.length)return;[entries[index],entries[next]]=[entries[next],entries[index]];mark();draw()}
+   const up=action('↑',()=>move(-1)),down=action('↓',()=>move(1)),duplicate=action('Duplicate',()=>{if(busy)return;const copy=readAbilities([{...entry,id:crypto.randomUUID(),name:entry.name?entry.name.slice(0,143)+' (copy)':''}])[0];entries.splice(index+1,0,copy);mark();draw()}),remove=action('Delete',()=>{if(busy||!confirm('Delete this ability from this version?'))return;entries.splice(index,1);mark();draw()});
+   up.disabled=index===0;down.disabled=index===entries.length-1;up.setAttribute('aria-label','Move ability up');down.setAttribute('aria-label','Move ability down');remove.classList.add('profile-delete');bar.append(up,down,duplicate,remove);
+   const options=el('div',undefined,'ability-editor-options');options.append(workspaceField('Category',category),workspaceField('Power level',power));
+   card.append(el('h3','Ability '+(index+1)),bar,workspaceField('Ability name',name),options,workspaceField('Description',area('description')),workspaceField('Limitations / costs',area('limitations')));list.append(card)
+  })
+ }
+ async function persist(){
+  if(busy||!alive(view,user))return;if(!dirty){back();return}
+  const missing=entries.findIndex(e=>!e.name.trim());if(missing>=0){report('Please enter a name for ability '+(missing+1)+'.');list.children[missing]?.querySelector('input')?.focus();return}
+  busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving abilities…');
+  try{
+   const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
+   if(fresh.$updatedAt!==row.$updatedAt){report('This profile changed elsewhere. Your draft is retained; reopen before saving to avoid overwriting changes.');return}
+   if(!Object.hasOwn(fresh,'characterVersions')){report('The characterVersions column is missing.');return}
+   target.abilityEntries=readAbilities(entries.map(e=>({...e,name:e.name.trim(),description:e.description.trim(),limitations:e.limitations.trim()})));
+   if(!base)target.abilities=notes.trim()||null;
+   const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
+   const data={characterVersions:json};if(base&&notes!==String(row.abilities??''))data.abilities=notes.trim()||null;
+   await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user)){dirty=false;back()}
+  }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}
+  finally{busy=false;enabled.forEach(n=>n.disabled=false)}
+ }
+ draw()
+}
+
+function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId),backstoryBlocks:readBackstoryBlocks(row?.backstoryBlocks),abilityEntries:readAbilities(row?.abilityEntries)}}
 function readCharacterVersions(row){
  const fallback={arcs:{'1':{enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'}},defaultArc:'1'};
  if(!row?.characterVersions)return fallback;
@@ -423,7 +495,7 @@ function readCharacterVersions(row){
    const a=p.arcs[id];if(!a)continue;
    if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
    const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data)}});
-   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks)}:{})}
+   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks),abilityEntries:readAbilities(a.abilityEntries)}:{})}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
   return {arcs,defaultArc:arcs[p.defaultArc]?.enabled?p.defaultArc:first[0]}
@@ -431,7 +503,7 @@ function readCharacterVersions(row){
 }
 function resolveCharacterVariant(row,v,arc,form='normal'){
  const a=v.arcs[arc];if(!a?.enabled)return row;
- const data=a.forms.find(f=>f.id===form)?.data||a.normal||{};return {...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),backstoryBlocks:readBackstoryBlocks(arc==='1'&&form==='normal'?a.backstoryBlocks:data.backstoryBlocks),lifeStatus:validLifeStatus(a.lifeStatus)}
+ const data=a.forms.find(f=>f.id===form)?.data||a.normal||{};return {...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),backstoryBlocks:readBackstoryBlocks(arc==='1'&&form==='normal'?a.backstoryBlocks:data.backstoryBlocks),abilityEntries:readAbilities(arc==='1'&&form==='normal'?a.abilityEntries:data.abilityEntries),lifeStatus:validLifeStatus(a.lifeStatus)}
 }
 function characterArcButtons(selected,available,choose,filter=false){
  const group=el('div',undefined,'character-arc-buttons');group.setAttribute('role','group');group.setAttribute('aria-label',filter?'Filter by story arc':'Character story arc');
@@ -522,7 +594,7 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
   if(pending.has(emotionKey)){const draft=pending.get(emotionKey),img=el('img');const url=URL.createObjectURL(draft.file);urls.add(url);img.src=url;img.alt='Unsaved emotion sheet';emotion.wrap.querySelector('.profile-emotion-preview').replaceChildren(img);emotion.wrap.querySelector('.profile-emotion-editor > .action')?.removeAttribute('disabled')}
   for(const [key,title,limit] of fields.filter(([k])=>k!=='name')){
    const long=longFields.some(([k])=>k===key),input=el(long?'textarea':'input');input.maxLength=limit;input.value=data[key]||'';if(long)input.rows=4;
-   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap);if(key==='personality')section.append(personalityEditor.wrap,emotion.wrap);if(key==='backstory'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit illustrated Backstory',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes?'))return;release();editIllustratedBackstory(row,active,formId)}))
+   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap);if(key==='personality')section.append(personalityEditor.wrap,emotion.wrap);if(key==='abilities'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit abilities',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening the ability editor?'))return;release();editAbilities(row,active,formId)}));if(key==='backstory'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit illustrated Backstory',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes?'))return;release();editIllustratedBackstory(row,active,formId)}))
   }
   const g=el('select');for(const [key,title] of [['','Not specified'],...genderOptions]){const opt=el('option',title);opt.value=key;g.append(opt)}g.value=data.gender||'';g.addEventListener('change',()=>{data.gender=g.value||null;mark()});section.append(workspaceField('Gender',g));
   const images=el('div',undefined,'version-image-grid');section.append(el('h3','Form artwork'),images);
@@ -874,7 +946,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   const lifeBadge=lifeStatusBadge(row.lifeStatus);lifeBadge.style.gridArea='life';facts.append(lifeBadge);details.append(facts);
   const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);
   for(const key of ['personality','backstory','abilities','notes']){
-   const field=longFields.find(([id])=>id===key),content=key==='personality'?personalityContent(row):key==='backstory'?backstoryVisualContent(row):String(row[key]??'').trim()?el('p',row[key]):null;if(!field||!content)continue;
+   const field=longFields.find(([id])=>id===key),content=key==='personality'?personalityContent(row):key==='backstory'?backstoryVisualContent(row):key==='abilities'?abilityContent(row):String(row[key]??'').trim()?el('p',row[key]):null;if(!field||!content)continue;
    details.append(expandableProfileSection(key,field[1],content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));
   }
   if(details.childElementCount)layout.append(details);else if(hasArtwork)layout.classList.add('art-only');
@@ -972,7 +1044,7 @@ function editor(row){
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
-    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);if(key==='age')f.append(lifePicker);if(key==='personality')f.append(personalityEditor.wrap,emotion.wrap);if(key==='backstory'&&row)f.append(action('Edit illustrated Backstory',()=>{if(!saving&&confirm('Open illustrated Backstory editor? Unsaved profile changes will be discarded.'))editIllustratedBackstory(row,'1','normal')}));
+    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);if(key==='age')f.append(lifePicker);if(key==='personality')f.append(personalityEditor.wrap,emotion.wrap);if(key==='abilities'){l.firstChild.textContent='General ability notes (optional)';if(row)f.append(action('Edit abilities',()=>{if(!saving&&confirm('Open the ability editor? Unsaved profile changes will be discarded.'))editAbilities(row,'1','normal')}));else f.append(el('p','Save the character before adding individual abilities.'))}if(key==='backstory'&&row)f.append(action('Edit illustrated Backstory',()=>{if(!saving&&confirm('Open illustrated Backstory editor? Unsaved profile changes will be discarded.'))editIllustratedBackstory(row,'1','normal')}));
   }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
@@ -1892,6 +1964,7 @@ neonTheme.textContent += "\n/* Additional artwork: natural aspect ratios and a r
 neonTheme.textContent += "\n/* Organic profile: information first, art beside available content or below. */\n.profile-adaptive-flow{display:grid;gap:15px;min-width:0}\n.profile-adaptive-left{display:grid;align-content:start;min-width:0;gap:0}\n.profile-adaptive-wide{min-width:0;display:grid;gap:15px}\n.profile-adaptive-flow [hidden]{display:none!important}\n.profile-adaptive-flow .profile-artwork-side{margin-top:24px}\n.profile-artwork-side-grid{display:grid;gap:18px;min-width:0}\n.profile-adaptive-flow .profile-artwork-tile{margin:0;min-width:0;align-self:start}\n.profile-adaptive-flow .profile-artwork-grid{columns:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:4px;grid-auto-flow:row dense;column-gap:18px;row-gap:0;align-items:start;min-width:0}\n.profile-adaptive-flow .profile-artwork-gallery{min-width:0}\n.profile-adaptive-flow .profile-artwork-gallery>h2{overflow-wrap:anywhere}\n@media(max-width:700px){.profile-adaptive-flow .profile-artwork-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.profile-adaptive-left .profile-turnaround{justify-self:center}}\n@media(max-width:400px){.profile-adaptive-flow .profile-artwork-grid{grid-template-columns:1fr}}\n";
 neonTheme.textContent += "\n.profile-personality-points{margin:0;padding:14px 14px 0;font:15px/1.6 var(--body)}\n.profile-personality-points>div{display:flex;flex-wrap:wrap;gap:3px 8px;margin-bottom:7px;overflow-wrap:anywhere}\n.profile-personality-points dt{color:var(--light);font-weight:600}\n.profile-personality-points dd{margin:0;white-space:pre-wrap;min-width:0}\n.profile-emotions-heading{display:flex;align-items:center;gap:14px;color:#d6d7ff;font:22px var(--heading);margin:18px 14px 12px}\n.profile-emotions-heading::before,.profile-emotions-heading::after{content:'';flex:1;height:1px;background:currentColor;opacity:.5}\n.profile-personality-content>.profile-emotion-sheet{width:calc(100% - 28px);margin:0 14px 14px}\n.profile-emotion-sheet .profile-gallery-image img{object-fit:contain;max-width:100%;height:auto}\n.profile-emotion-preview{max-width:100%;min-width:0}\n.profile-emotion-preview img{max-width:100%;max-height:360px;object-fit:contain;margin:auto}\n.profile-point-input textarea{width:100%;min-width:0;box-sizing:border-box;resize:vertical}\n";
 neonTheme.textContent += "\n.profile-backstory-content{min-width:0}\n.backstory-chapter{position:relative;isolation:isolate;overflow:hidden;padding:18px 15px 20px;min-width:0}\n.backstory-chapter+.backstory-chapter{margin-top:5px}\n.backstory-chapter-content{position:relative;z-index:1;min-width:0}\n.backstory-chapter-title{display:flex;align-items:center;gap:12px;color:#d6d7ff;font:24px/1.35 var(--heading);margin:0 0 18px;overflow-wrap:anywhere}\n.backstory-chapter-title span{min-width:0;text-align:center}\n.backstory-chapter-title::before,.backstory-chapter-title::after{content:'';flex:1;min-width:10px;height:1px;background:currentColor;opacity:.5}\n.backstory-chapter-title[data-align=left]::before,.backstory-chapter-title[data-align=right]::after{display:none}\n.backstory-chapter-layout{display:grid;align-items:start;gap:16px;min-width:0}\n.backstory-chapter-layout.story-layout-left{grid-template-columns:minmax(0,var(--story-image-width)) minmax(0,1fr)}\n.backstory-chapter-layout.story-layout-right{grid-template-columns:minmax(0,1fr) minmax(0,var(--story-image-width))}\n.story-layout-left>.backstory-inline-art,.story-layout-above>.backstory-inline-art{grid-row:1;grid-column:1}\n.story-layout-left>.backstory-chapter-text{grid-column:2;grid-row:1}\n.story-layout-above>.backstory-chapter-text{grid-row:2}\n.story-layout-above,.story-layout-below,.backstory-chapter-layout.story-no-text,.backstory-chapter-layout.story-no-image{grid-template-columns:minmax(0,1fr)}\n.story-no-image>.backstory-chapter-text{grid-column:1;grid-row:1}\n.section .profile-info-card .backstory-chapter-text{padding:0;line-height:1.75;font-family:var(--body);min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}\n.backstory-inline-art{margin:0!important;min-width:0}\n.backstory-inline-art img{height:auto;max-width:100%;object-fit:contain}\n.backstory-chapter .backstory-background-art{position:absolute;inset:0;width:100%;height:100%;margin:0!important;opacity:var(--story-bg-opacity);z-index:0;pointer-events:none;overflow:hidden}\n.backstory-background-art .profile-gallery-image{height:100%;width:100%;position:relative}\n.backstory-background-art .profile-gallery-image img{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:var(--story-bg-fit)!important;object-position:var(--story-bg-x) var(--story-bg-y)!important}\n.backstory-background-art .profile-gallery-loading{display:none}\n.backstory-view-background{margin-top:12px;border:0;background:#202630b0;color:var(--cyan);font:12px var(--body);padding:4px 8px;cursor:pointer}\n.backstory-editor-list{display:grid;gap:18px;margin:18px 0}\n.backstory-editor-card{display:grid;gap:12px;padding:16px;background:#26313b;border:1px solid #566a7d;min-width:0}\n.backstory-editor-card h3{margin:0;color:var(--cyan)}\n.backstory-editor-card :is(input,textarea,select){min-width:0;max-width:100%;box-sizing:border-box}\n.backstory-editor-card textarea{width:100%;resize:vertical;font:16px/1.6 var(--body)}\n.backstory-editor-images{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}\n.backstory-image-editor{display:grid;align-content:start;gap:10px;min-width:0}\n.backstory-editor-thumb img{max-height:230px;object-fit:contain}\n.backstory-slider{display:grid;gap:6px;min-width:0}\n.backstory-slider input{width:100%}\n.backstory-editor-preview{margin:18px 0;max-width:100%}\n.backstory-editor-preview[hidden]{display:none!important}\nhtml[data-paradox-theme=custom] .backstory-editor-card{background:var(--panel)}\n@media(max-width:700px){.backstory-editor-images{grid-template-columns:1fr}}\n@media(max-width:480px){.backstory-chapter-layout.story-layout-left,.backstory-chapter-layout.story-layout-right{grid-template-columns:1fr}.story-layout-left>.backstory-chapter-text{grid-column:1;grid-row:2}}\n";
+neonTheme.textContent += "\n/* Phase 7.1: simple ability editor and readable temporary profile entries. */\n.ability-editor-list{display:grid;gap:14px;margin:14px 0}\n.ability-editor-card{display:grid;gap:12px;padding:16px;background:#26313b;border:1px solid #566a7d;min-width:0}\n.ability-editor-card h3{margin:0;color:var(--cyan)}\n.ability-editor-card :is(input,textarea,select){max-width:100%;min-width:0;box-sizing:border-box}\n.ability-editor-card textarea{width:100%;resize:vertical;font:16px/1.6 var(--body)}\n.ability-editor-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}\n.profile-abilities-content{min-width:0}\n.profile-ability-basic{margin:12px;padding:12px;border:1px solid #566a7d;min-width:0;overflow-wrap:anywhere}\n.profile-ability-basic h3{margin:0 0 6px;color:var(--cyan);font-family:var(--heading)}\n.section .profile-info-card .profile-ability-basic p{padding:0;margin:8px 0;white-space:pre-wrap;line-height:1.55}\n.profile-ability-basic strong,.ability-basic-meta{color:var(--light)}\n@media(max-width:480px){.ability-editor-options{grid-template-columns:1fr}}\n";
 void initialize();
 
 
