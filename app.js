@@ -319,7 +319,100 @@ function readProfileArtwork(value){
  if(new Set(value.map(x=>x.id)).size!==value.length)throw Error('Duplicate artwork IDs');
  return value.map(x=>({id:x.id,fileId:x.fileId,title:typeof x.title==='string'?x.title:''}))
 }
-function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId)}}
+
+function readBackstoryBlocks(value){
+ if(value==null)return [];
+ if(!Array.isArray(value)||value.some(b=>!b||typeof b.id!=='string'||!b.id||b.id.length>36)||new Set(value.map(b=>b.id)).size!==value.length)throw Error('Invalid backstory chapters');
+ const str=v=>typeof v==='string'?v:'',pick=(v,allowed,def)=>allowed.includes(v)?v:def,num=(v,def,min,max)=>typeof v==='number'&&Number.isFinite(v)?Math.min(max,Math.max(min,v)):def;
+ return value.map(b=>({id:b.id,title:str(b.title),text:str(b.text),align:pick(b.align,['left','center','right'],'left'),titleAlign:pick(b.titleAlign,['left','center','right'],'center'),imageId:validEmotionSheetId(b.imageId),imageLayout:pick(b.imageLayout,['left','right','above','below'],'right'),imageWidth:num(b.imageWidth,38,20,60),backgroundId:validEmotionSheetId(b.backgroundId),opacity:num(b.opacity,25,0,100),backgroundX:num(b.backgroundX,50,0,100),backgroundY:num(b.backgroundY,50,0,100),backgroundFit:pick(b.backgroundFit,['cover','contain'],'cover')}));
+}
+function backstoryVisualContent(row,makeImage){
+ const blocks=readBackstoryBlocks(row.backstoryBlocks),intro=String(row.backstory??'');
+ const content=el('div',undefined,'profile-backstory-content');
+ if(intro.trim())content.append(el('p',intro,'profile-backstory-intro'));
+ for(const b of blocks){
+  const chapter=el('article',undefined,'backstory-chapter');chapter.style.setProperty('--story-image-width',b.imageWidth+'%');
+  function art(key,label){
+   if(makeImage)return makeImage(b,key,label);
+   if(!b[key])return null;
+   const node=el('button',undefined,'profile-artwork-tile');node.type='button';node.setAttribute('aria-label','View '+label);node.append(profileArtworkImage(b[key],label));node.addEventListener('click',()=>openProfileArtworkLightbox(b[key],label,node));return node
+  }
+  const bg=art('backgroundId','Background — '+(b.title||'Backstory')),image=art('imageId','Illustration — '+(b.title||'Backstory'));
+  if(!b.title.trim()&&!b.text.trim()&&!bg&&!image)continue;
+  if(bg){bg.classList.add('backstory-background-art');bg.tabIndex=-1;bg.setAttribute('aria-hidden','true');bg.style.setProperty('--story-bg-opacity',String(b.opacity/100));bg.style.setProperty('--story-bg-x',b.backgroundX+'%');bg.style.setProperty('--story-bg-y',b.backgroundY+'%');bg.style.setProperty('--story-bg-fit',b.backgroundFit);chapter.append(bg)}
+  const foreground=el('div',undefined,'backstory-chapter-content');
+  if(b.title.trim()){const title=el('div',undefined,'backstory-chapter-title');title.dataset.align=b.titleAlign;title.append(el('span',b.title));foreground.append(title)}
+  const line=el('div',undefined,'backstory-chapter-layout story-layout-'+b.imageLayout);
+  if(b.text.trim()){const copy=el('p',b.text,'backstory-chapter-text');copy.style.textAlign=b.align;line.append(copy)}else line.classList.add('story-no-text');
+  if(image){image.classList.add('backstory-inline-art');line.append(image)}else line.classList.add('story-no-image');
+  if(line.childElementCount)foreground.append(line);
+  if(bg){const view=action('View background',()=>{bg.click();const modal=main.querySelector('.profile-art-lightbox');if(modal)modal.addEventListener('close',()=>{if(view.isConnected)view.focus()},{once:true})});view.className='backstory-view-background';foreground.append(view)}
+  chapter.append(foreground);content.append(chapter)
+ }
+ return content.childElementCount?content:null
+}
+function editIllustratedBackstory(row,arc='1',form='normal'){
+ if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit illustrated Backstory'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
+ const back=()=>void openCharacter(row.$id,arc,form);
+ if(model.invalid||!target||!a?.enabled){body.append(el('p','Stored version data cannot be edited safely.'),action('Back to profile',back));return}
+ let blocks=readBackstoryBlocks(target.backstoryBlocks),intro=String((base?row.backstory:target.backstory)??''),dirty=false,busy=false;
+ const pending=new Map(),status=el('p','','notice'),list=el('div',undefined,'backstory-editor-list'),preview=el('section',undefined,'backstory-editor-preview profile-info-card'),top=flexBar(),bottom=flexBar();
+ status.hidden=true;status.setAttribute('role','status');preview.hidden=true;
+ const report=t=>{status.hidden=false;status.textContent=t};
+ const mark=()=>{dirty=true;preview.hidden=true;preview.replaceChildren();status.hidden=true};
+ const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved backstory changes?')))back()};
+ body.append(el('h3',(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')));
+ const introInput=el('textarea');introInput.rows=5;introInput.maxLength=longFields.find(([key])=>key==='backstory')?.[2]||10000;introInput.value=intro;introInput.addEventListener('input',()=>{intro=introInput.value;mark()});
+ for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
+ const add=action('+ Add chapter',()=>{blocks.push(readBackstoryBlocks([{id:crypto.randomUUID()}])[0]);mark();draw();list.lastElementChild?.querySelector('input')?.focus()});
+ const showPreview=action('Preview Backstory',()=>{preview.replaceChildren(el('h2','Backstory preview'));preview.append(backstoryVisualContent({backstory:intro,backstoryBlocks:blocks},previewArt)||el('p','Nothing to preview yet.'));preview.hidden=false;preview.scrollIntoView({block:'nearest'})});
+ body.append(top,status,workspaceField('Introduction / existing backstory (optional)',introInput),el('p','Add individual illustrated chapters. Titles, text, illustrations and backgrounds are optional.'),add,list,showPreview,preview,bottom);
+ function draftImage(file,title){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=title;const url=URL.createObjectURL(file),release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
+ function previewArt(b,key,title){
+  const draft=pending.get(b.id+'/'+key);if(!draft&&!b[key])return null;
+  const node=el('button',undefined,'profile-artwork-tile');node.type='button';node.setAttribute('aria-label','View '+title);node.append(draft?draftImage(draft.file,title):profileArtworkImage(b[key],title));
+  if(draft)node.addEventListener('click',()=>{const dialog=el('dialog',undefined,'profile-art-lightbox'),close=action('×',()=>dialog.close());close.className='profile-art-close';close.setAttribute('aria-label','Close artwork');dialog.setAttribute('aria-label',title);dialog.append(close,draftImage(draft.file,title));dialog.addEventListener('close',()=>{dialog.remove();if(node.isConnected)node.focus()},{once:true});main.append(dialog);dialog.showModal()});
+  else node.addEventListener('click',()=>openProfileArtworkLightbox(b[key],title,node));return node
+ }
+ function selectField(label,b,key,choices){const input=el('select');for(const [v,n] of choices){const opt=el('option',n);opt.value=v;input.append(opt)}input.value=b[key];input.addEventListener('change',()=>{b[key]=input.value;mark()});return workspaceField(label,input)}
+ function slider(label,b,key,min,max){const wrap=el('label',undefined,'backstory-slider'),name=el('span',label+' · '+b[key]+'%'),input=el('input');input.type='range';input.min=String(min);input.max=String(max);input.value=String(b[key]);input.addEventListener('input',()=>{b[key]=Number(input.value);name.textContent=label+' · '+b[key]+'%';mark()});wrap.append(name,input);return wrap}
+ function imageEditor(b,key,label){
+  const wrap=el('fieldset',undefined,'profile-points-fieldset backstory-image-editor');wrap.append(el('legend',label));const image=previewArt(b,key,label);if(image){image.classList.add('backstory-editor-thumb');wrap.append(image)}
+  const input=el('input');input.type='file';input.accept='.png,.jpg,.jpeg,.webp,.gif';input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a supported image up to 5 MB.');input.value='';return}pending.set(b.id+'/'+key,{file,id:crypto.randomUUID()});mark();draw()});
+  wrap.append(workspaceField(image?'Replace image':'Choose image',input));
+  if(image){const remove=action('Remove image',()=>{if(!confirm('Remove this image? Original file is kept.'))return;pending.delete(b.id+'/'+key);b[key]=null;mark();draw()});remove.classList.add('profile-delete');wrap.append(remove)}
+  if(key==='imageId')wrap.append(selectField('Illustration placement',b,'imageLayout',[['left','Left of text'],['right','Right of text'],['above','Above text'],['below','Below text']]),slider('Side illustration width',b,'imageWidth',20,60));
+  else wrap.append(slider('Background opacity',b,'opacity',0,100),slider('Horizontal position',b,'backgroundX',0,100),slider('Vertical position',b,'backgroundY',0,100),selectField('Background fit',b,'backgroundFit',[['cover','Fill chapter'],['contain','Fit entire image']]));
+  return wrap
+ }
+ function draw(){list.replaceChildren();if(!blocks.length)list.append(el('p','No illustrated chapters yet.'));
+  blocks.forEach((b,index)=>{
+   const card=el('section',undefined,'backstory-editor-card'),bar=flexBar(),name=el('input'),copy=el('textarea');
+   name.maxLength=150;name.value=b.title;name.placeholder='Optional chapter title';name.addEventListener('input',()=>{b.title=name.value;mark()});copy.rows=7;copy.maxLength=30000;copy.value=b.text;copy.addEventListener('input',()=>{b.text=copy.value;mark()});
+   function move(delta){const next=index+delta;if(next<0||next>=blocks.length)return;[blocks[index],blocks[next]]=[blocks[next],blocks[index]];mark();draw()}
+   const up=action('↑',()=>move(-1)),down=action('↓',()=>move(1)),remove=action('Delete chapter',()=>{if(!confirm('Delete this chapter and its text? Original images are kept.'))return;pending.delete(b.id+'/imageId');pending.delete(b.id+'/backgroundId');blocks.splice(index,1);mark();draw()});
+   up.disabled=index===0;down.disabled=index===blocks.length-1;up.setAttribute('aria-label','Move chapter up');down.setAttribute('aria-label','Move chapter down');remove.classList.add('profile-delete');bar.append(up,down,remove);
+   const align=[['left','Left'],['center','Centered'],['right','Right']],images=el('div',undefined,'backstory-editor-images');images.append(imageEditor(b,'imageId','Illustration'),imageEditor(b,'backgroundId','Background image'));
+   card.append(el('h3','Chapter '+(index+1)),bar,workspaceField('Title',name),selectField('Title alignment',b,'titleAlign',align),workspaceField('Story text',copy),selectField('Text alignment',b,'align',align),images);list.append(card)
+  })
+ }
+ async function persist(){
+  if(busy||!alive(view,user))return;if(!dirty){back();return}
+  busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving illustrated Backstory…');
+  try{const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;if(fresh.$updatedAt!==row.$updatedAt){report('Profile changed elsewhere. Your draft is retained; reopen before saving.');return}if(!Object.hasOwn(fresh,'characterVersions')){report('The characterVersions column is missing.');return}
+   const draft=readBackstoryBlocks(blocks);for(const b of draft)for(const key of ['imageId','backgroundId']){const item=pending.get(b.id+'/'+key);if(item)b[key]=item.id}
+   target.backstoryBlocks=draft;if(!base)target.backstory=intro.trim()||null;
+   const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
+   for(const item of pending.values()){await uploadPlotImage(item.file,item.id);if(!alive(view,user))return}
+   const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is retained.');return}
+   const data={characterVersions:json};if(base&&intro!==String(row.backstory??''))data.backstory=intro.trim()||null;
+   await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user)){dirty=false;back()}
+  }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}finally{busy=false;enabled.forEach(n=>n.disabled=false)}
+ }
+ draw()
+}
+
+function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId),backstoryBlocks:readBackstoryBlocks(row?.backstoryBlocks)}}
 function readCharacterVersions(row){
  const fallback={arcs:{'1':{enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'}},defaultArc:'1'};
  if(!row?.characterVersions)return fallback;
@@ -330,7 +423,7 @@ function readCharacterVersions(row){
    const a=p.arcs[id];if(!a)continue;
    if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
    const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data)}});
-   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId)}:{})}
+   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks)}:{})}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
   return {arcs,defaultArc:arcs[p.defaultArc]?.enabled?p.defaultArc:first[0]}
@@ -338,7 +431,7 @@ function readCharacterVersions(row){
 }
 function resolveCharacterVariant(row,v,arc,form='normal'){
  const a=v.arcs[arc];if(!a?.enabled)return row;
- const data=a.forms.find(f=>f.id===form)?.data||a.normal||{};return {...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),lifeStatus:validLifeStatus(a.lifeStatus)}
+ const data=a.forms.find(f=>f.id===form)?.data||a.normal||{};return {...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),backstoryBlocks:readBackstoryBlocks(arc==='1'&&form==='normal'?a.backstoryBlocks:data.backstoryBlocks),lifeStatus:validLifeStatus(a.lifeStatus)}
 }
 function characterArcButtons(selected,available,choose,filter=false){
  const group=el('div',undefined,'character-arc-buttons');group.setAttribute('role','group');group.setAttribute('aria-label',filter?'Filter by story arc':'Character story arc');
@@ -429,7 +522,7 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
   if(pending.has(emotionKey)){const draft=pending.get(emotionKey),img=el('img');const url=URL.createObjectURL(draft.file);urls.add(url);img.src=url;img.alt='Unsaved emotion sheet';emotion.wrap.querySelector('.profile-emotion-preview').replaceChildren(img);emotion.wrap.querySelector('.profile-emotion-editor > .action')?.removeAttribute('disabled')}
   for(const [key,title,limit] of fields.filter(([k])=>k!=='name')){
    const long=longFields.some(([k])=>k===key),input=el(long?'textarea':'input');input.maxLength=limit;input.value=data[key]||'';if(long)input.rows=4;
-   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap);if(key==='personality')section.append(personalityEditor.wrap,emotion.wrap)
+   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap);if(key==='personality')section.append(personalityEditor.wrap,emotion.wrap);if(key==='backstory'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit illustrated Backstory',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes?'))return;release();editIllustratedBackstory(row,active,formId)}))
   }
   const g=el('select');for(const [key,title] of [['','Not specified'],...genderOptions]){const opt=el('option',title);opt.value=key;g.append(opt)}g.value=data.gender||'';g.addEventListener('change',()=>{data.gender=g.value||null;mark()});section.append(workspaceField('Gender',g));
   const images=el('div',undefined,'version-image-grid');section.append(el('h3','Form artwork'),images);
@@ -781,7 +874,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   const lifeBadge=lifeStatusBadge(row.lifeStatus);lifeBadge.style.gridArea='life';facts.append(lifeBadge);details.append(facts);
   const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);
   for(const key of ['personality','backstory','abilities','notes']){
-   const field=longFields.find(([id])=>id===key),content=key==='personality'?personalityContent(row):String(row[key]??'').trim()?el('p',row[key]):null;if(!field||!content)continue;
+   const field=longFields.find(([id])=>id===key),content=key==='personality'?personalityContent(row):key==='backstory'?backstoryVisualContent(row):String(row[key]??'').trim()?el('p',row[key]):null;if(!field||!content)continue;
    details.append(expandableProfileSection(key,field[1],content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));
   }
   if(details.childElementCount)layout.append(details);else if(hasArtwork)layout.classList.add('art-only');
@@ -879,7 +972,7 @@ function editor(row){
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
-    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);if(key==='age')f.append(lifePicker);if(key==='personality')f.append(personalityEditor.wrap,emotion.wrap);
+    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);if(key==='age')f.append(lifePicker);if(key==='personality')f.append(personalityEditor.wrap,emotion.wrap);if(key==='backstory'&&row)f.append(action('Edit illustrated Backstory',()=>{if(!saving&&confirm('Open illustrated Backstory editor? Unsaved profile changes will be discarded.'))editIllustratedBackstory(row,'1','normal')}));
   }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
@@ -1798,6 +1891,7 @@ neonTheme.textContent += "\n/* Native, keyboard-accessible accordion sections. A
 neonTheme.textContent += "\n/* Additional artwork: natural aspect ratios and a reusable private image viewer. */\n.section .profile-artwork-gallery{margin-top:24px;min-width:0}\n.section .profile-artwork-gallery>h2{font:26px var(--heading);color:#d6d7ff;text-align:left;background:none;border:0;border-bottom:1px solid #6b617e;padding:0 0 10px;margin:0 0 18px}\n.profile-artwork-grid{columns:3;column-gap:18px}\n.profile-artwork-tile{display:block;width:100%;min-width:0;break-inside:avoid;padding:0;border:0;background:transparent;color:inherit;cursor:zoom-in;text-align:center;margin:0 0 18px}\n.profile-artwork-tile:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}\n.profile-gallery-image{min-width:0;width:100%;position:relative}\n.profile-gallery-image img{max-width:100%;height:auto}\n.profile-gallery-loading{display:block;padding:18px 4px;color:var(--ink);font:14px var(--body)}\n.profile-art-caption{display:block;font:14px/1.5 var(--body);padding:6px;overflow-wrap:anywhere;white-space:pre-wrap;text-align:center}\ndialog.profile-art-lightbox{width:max-content;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);box-sizing:border-box;padding:40px 14px 14px;background:#232729;color:#fff;border:1px solid var(--cyan);overflow:auto}\ndialog.profile-art-lightbox::backdrop{background:#08080be0}\n.profile-art-lightbox .profile-gallery-image img{width:auto!important;height:auto!important;max-width:calc(100vw - 64px);max-height:calc(100dvh - 130px);object-fit:contain;margin:auto}\n.profile-art-close{position:absolute;top:3px;right:9px;border:0;background:transparent;color:var(--cyan);font:30px/1 var(--body);cursor:pointer;padding:3px 8px}\n.profile-art-upload-label{display:grid;gap:8px;margin:16px 0;color:var(--cyan)}\n.profile-art-edit-list{display:grid;gap:16px;margin:20px 0}\n.profile-art-edit-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start;gap:18px;border:1px solid #566a7d;background:#26313b;padding:14px}\n.profile-art-edit-preview img{max-width:100%;max-height:260px;object-fit:contain}\n.profile-art-edit-controls{display:grid;gap:10px;min-width:0}\n.profile-art-edit-controls input{min-width:0;width:100%}\nhtml[data-paradox-theme=custom] .profile-art-edit-card{background:var(--panel)}\n@media(max-width:700px){.profile-artwork-grid{columns:2}.profile-art-edit-card{grid-template-columns:1fr}}\n@media(max-width:400px){.profile-artwork-grid{columns:1}}\n";
 neonTheme.textContent += "\n/* Organic profile: information first, art beside available content or below. */\n.profile-adaptive-flow{display:grid;gap:15px;min-width:0}\n.profile-adaptive-left{display:grid;align-content:start;min-width:0;gap:0}\n.profile-adaptive-wide{min-width:0;display:grid;gap:15px}\n.profile-adaptive-flow [hidden]{display:none!important}\n.profile-adaptive-flow .profile-artwork-side{margin-top:24px}\n.profile-artwork-side-grid{display:grid;gap:18px;min-width:0}\n.profile-adaptive-flow .profile-artwork-tile{margin:0;min-width:0;align-self:start}\n.profile-adaptive-flow .profile-artwork-grid{columns:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:4px;grid-auto-flow:row dense;column-gap:18px;row-gap:0;align-items:start;min-width:0}\n.profile-adaptive-flow .profile-artwork-gallery{min-width:0}\n.profile-adaptive-flow .profile-artwork-gallery>h2{overflow-wrap:anywhere}\n@media(max-width:700px){.profile-adaptive-flow .profile-artwork-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.profile-adaptive-left .profile-turnaround{justify-self:center}}\n@media(max-width:400px){.profile-adaptive-flow .profile-artwork-grid{grid-template-columns:1fr}}\n";
 neonTheme.textContent += "\n.profile-personality-points{margin:0;padding:14px 14px 0;font:15px/1.6 var(--body)}\n.profile-personality-points>div{display:flex;flex-wrap:wrap;gap:3px 8px;margin-bottom:7px;overflow-wrap:anywhere}\n.profile-personality-points dt{color:var(--light);font-weight:600}\n.profile-personality-points dd{margin:0;white-space:pre-wrap;min-width:0}\n.profile-emotions-heading{display:flex;align-items:center;gap:14px;color:#d6d7ff;font:22px var(--heading);margin:18px 14px 12px}\n.profile-emotions-heading::before,.profile-emotions-heading::after{content:'';flex:1;height:1px;background:currentColor;opacity:.5}\n.profile-personality-content>.profile-emotion-sheet{width:calc(100% - 28px);margin:0 14px 14px}\n.profile-emotion-sheet .profile-gallery-image img{object-fit:contain;max-width:100%;height:auto}\n.profile-emotion-preview{max-width:100%;min-width:0}\n.profile-emotion-preview img{max-width:100%;max-height:360px;object-fit:contain;margin:auto}\n.profile-point-input textarea{width:100%;min-width:0;box-sizing:border-box;resize:vertical}\n";
+neonTheme.textContent += "\n.profile-backstory-content{min-width:0}\n.backstory-chapter{position:relative;isolation:isolate;overflow:hidden;padding:18px 15px 20px;min-width:0}\n.backstory-chapter+.backstory-chapter{margin-top:5px}\n.backstory-chapter-content{position:relative;z-index:1;min-width:0}\n.backstory-chapter-title{display:flex;align-items:center;gap:12px;color:#d6d7ff;font:24px/1.35 var(--heading);margin:0 0 18px;overflow-wrap:anywhere}\n.backstory-chapter-title span{min-width:0;text-align:center}\n.backstory-chapter-title::before,.backstory-chapter-title::after{content:'';flex:1;min-width:10px;height:1px;background:currentColor;opacity:.5}\n.backstory-chapter-title[data-align=left]::before,.backstory-chapter-title[data-align=right]::after{display:none}\n.backstory-chapter-layout{display:grid;align-items:start;gap:16px;min-width:0}\n.backstory-chapter-layout.story-layout-left{grid-template-columns:minmax(0,var(--story-image-width)) minmax(0,1fr)}\n.backstory-chapter-layout.story-layout-right{grid-template-columns:minmax(0,1fr) minmax(0,var(--story-image-width))}\n.story-layout-left>.backstory-inline-art,.story-layout-above>.backstory-inline-art{grid-row:1;grid-column:1}\n.story-layout-left>.backstory-chapter-text{grid-column:2;grid-row:1}\n.story-layout-above>.backstory-chapter-text{grid-row:2}\n.story-layout-above,.story-layout-below,.backstory-chapter-layout.story-no-text,.backstory-chapter-layout.story-no-image{grid-template-columns:minmax(0,1fr)}\n.story-no-image>.backstory-chapter-text{grid-column:1;grid-row:1}\n.section .profile-info-card .backstory-chapter-text{padding:0;line-height:1.75;font-family:var(--body);min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}\n.backstory-inline-art{margin:0!important;min-width:0}\n.backstory-inline-art img{height:auto;max-width:100%;object-fit:contain}\n.backstory-chapter .backstory-background-art{position:absolute;inset:0;width:100%;height:100%;margin:0!important;opacity:var(--story-bg-opacity);z-index:0;pointer-events:none;overflow:hidden}\n.backstory-background-art .profile-gallery-image{height:100%;width:100%;position:relative}\n.backstory-background-art .profile-gallery-image img{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:var(--story-bg-fit)!important;object-position:var(--story-bg-x) var(--story-bg-y)!important}\n.backstory-background-art .profile-gallery-loading{display:none}\n.backstory-view-background{margin-top:12px;border:0;background:#202630b0;color:var(--cyan);font:12px var(--body);padding:4px 8px;cursor:pointer}\n.backstory-editor-list{display:grid;gap:18px;margin:18px 0}\n.backstory-editor-card{display:grid;gap:12px;padding:16px;background:#26313b;border:1px solid #566a7d;min-width:0}\n.backstory-editor-card h3{margin:0;color:var(--cyan)}\n.backstory-editor-card :is(input,textarea,select){min-width:0;max-width:100%;box-sizing:border-box}\n.backstory-editor-card textarea{width:100%;resize:vertical;font:16px/1.6 var(--body)}\n.backstory-editor-images{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}\n.backstory-image-editor{display:grid;align-content:start;gap:10px;min-width:0}\n.backstory-editor-thumb img{max-height:230px;object-fit:contain}\n.backstory-slider{display:grid;gap:6px;min-width:0}\n.backstory-slider input{width:100%}\n.backstory-editor-preview{margin:18px 0;max-width:100%}\n.backstory-editor-preview[hidden]{display:none!important}\nhtml[data-paradox-theme=custom] .backstory-editor-card{background:var(--panel)}\n@media(max-width:700px){.backstory-editor-images{grid-template-columns:1fr}}\n@media(max-width:480px){.backstory-chapter-layout.story-layout-left,.backstory-chapter-layout.story-layout-right{grid-template-columns:1fr}.story-layout-left>.backstory-chapter-text{grid-column:1;grid-row:2}}\n";
 void initialize();
 
 
