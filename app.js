@@ -625,6 +625,80 @@ function editProfileArtwork(row,arc='1',form='normal'){
  redraw()
 }
 
+
+/* Keep an ordered prefix of artwork alongside information, only if it fits. */
+function adaptiveArtworkPrefix(available,heights,gap=18){
+ let count=0,used=0;
+ for(const height of heights){
+  const next=used+(count?gap:0)+height;
+  if(!Number.isFinite(height)||height<=0||next>available+0.5)break;
+  used=next;count++;
+ }
+ return count
+}
+function adaptiveSectionSplit(tops,leftBottom){
+ const first=tops.findIndex(top=>top>=leftBottom+0.5);
+ return first<0?tops.length:first
+}
+function mountAdaptiveProfile(body,layout,details,viewer,gallery){
+ const host=el('div',undefined,'profile-adaptive-flow'),wide=el('div',undefined,'profile-adaptive-wide profile-details');
+ const sections=[...details.children].filter(n=>n.classList.contains('profile-expandable'));
+ const tiles=gallery?[...gallery.querySelector('.profile-artwork-grid').children]:[];
+ const bottomGrid=gallery?.querySelector('.profile-artwork-grid'),bottomHeading=gallery?.querySelector('h2');
+ const left=viewer?el('div',undefined,'profile-adaptive-left'):null;
+ const side=viewer&&gallery?el('section',undefined,'profile-artwork-gallery profile-artwork-side'):null;
+ const sideGrid=side?el('div',undefined,'profile-artwork-side-grid'):null;
+ if(left){viewer.replaceWith(left);left.append(viewer);if(side){side.append(el('h2','Artwork'),sideGrid);left.append(side)}}
+ host.append(layout,wide);if(gallery)host.append(gallery);body.append(host);
+ let raf=0,disposed=false,lastWidth=-1;
+ const measure=n=>n.getBoundingClientRect();
+ function placeIn(parent,nodes){for(const node of nodes)parent.append(node)}
+ function packBottom(){
+  if(!bottomGrid||gallery.hidden)return;
+  // Small grid rows provide masonry packing without altering image proportions.
+  for(const tile of bottomGrid.children){
+   const span=Math.max(1,Math.ceil((measure(tile).height+18)/4));
+   if(tile.style.gridRowEnd!=='span '+span)tile.style.gridRowEnd='span '+span;
+  }
+ }
+ function reflow(){
+  raf=0;if(disposed||!host.isConnected)return;
+  const focused=host.contains(document.activeElement)?document.activeElement:null;
+  // Measure narrow content, then commit final positions in the same frame.
+  placeIn(details,sections);wide.hidden=true;
+  const desktop=!!left&&getComputedStyle(layout).gridTemplateColumns.trim().split(/\s+/).length>1;
+  let count=0;
+  if(side){
+   side.hidden=false;gallery.hidden=false;bottomHeading.hidden=false;
+   for(const tile of tiles)tile.style.gridRowEnd='';
+   if(desktop&&sections.length&&measure(details).bottom>measure(viewer).bottom){
+    placeIn(sideGrid,tiles);
+    const available=measure(details).bottom-measure(sideGrid).top;
+    const heights=tiles.map(tile=>{const img=tile.querySelector('img');return img?.naturalWidth&&img?.naturalHeight?measure(tile).height:NaN});
+    count=adaptiveArtworkPrefix(available,heights);
+   }
+   placeIn(sideGrid,tiles.slice(0,count));placeIn(bottomGrid,tiles.slice(count));
+   side.hidden=count===0;gallery.hidden=count===tiles.length;
+   bottomHeading.hidden=count>0;
+  }else if(gallery){gallery.hidden=false}
+  if(desktop&&sections.length){
+   // Once a section starts below the left column, subsequent sections go wide.
+   const split=adaptiveSectionSplit(sections.map(n=>measure(n).top),measure(left).bottom);
+   if(split<sections.length){placeIn(wide,sections.slice(split));wide.hidden=false}
+  }
+  packBottom();
+  if(focused?.isConnected&&document.activeElement!==focused)focused.focus({preventScroll:true})
+ }
+ function schedule(){if(!disposed&&!raf)raf=requestAnimationFrame(reflow)}
+ const resize=new ResizeObserver(()=>{const width=measure(host).width;if(Math.abs(width-lastWidth)>.5){lastWidth=width;schedule()}});
+ resize.observe(host);
+ const onAsset=()=>schedule();
+ host.addEventListener('load',onAsset,true);host.addEventListener('error',onAsset,true);host.addEventListener('toggle',onAsset,true);
+ const removal=new MutationObserver(()=>{if(!host.isConnected)dispose()});removal.observe(main,{childList:true,subtree:true});
+ function dispose(){if(disposed)return;disposed=true;if(raf)cancelAnimationFrame(raf);resize.disconnect();removal.disconnect();host.removeEventListener('load',onAsset,true);host.removeEventListener('error',onAsset,true);host.removeEventListener('toggle',onAsset,true)}
+ reflow();return dispose
+}
+
 function expandableProfileSection(key,label,content,expanded,onToggle){
  const section=el('details',undefined,'profile-info-card profile-expandable');
  section.dataset.section=key;section.open=expanded;
@@ -643,8 +717,8 @@ async function openCharacter(id,requestedArc,requestedForm){
  const back=action('← Back to characters',()=>{if(location.hash==='#characters')show('characters');else location.hash='characters'}),status=el('p','Loading profile…','notice');body.append(back,status);
  try{
   const original=await request(profilePath(id));if(!alive(view,user))return;const versions=readCharacterVersions(original);let arc=versions.arcs[requestedArc]?.enabled?requestedArc:versions.defaultArc,form=versions.arcs[arc].forms.some(f=>f.id===requestedForm)?requestedForm:(requestedArc?'normal':versions.arcs[arc].showcase);status.remove();
-  let tags=[],tagFailed=false;const openSections=new Set();
-  function draw(){if(!alive(view,user))return;const row=resolveCharacterVariant(original,versions,arc,form),a=versions.arcs[arc];body.replaceChildren();
+  let tags=[],tagFailed=false;const openSections=new Set();let disposeAdaptive=()=>{};
+  function draw(){if(!alive(view,user))return;disposeAdaptive();const row=resolveCharacterVariant(original,versions,arc,form),a=versions.arcs[arc];body.replaceChildren();
   const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
   toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>arc==='1'&&form==='normal'?editor(original):editCharacterVersions(original,arc,form)));toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));
   const header=el('div',undefined,'profile-identity');
@@ -654,7 +728,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   identity.append(profileTags(row,tags,tagFailed));
   header.append(identity);body.append(header);
   const layout=el('div',undefined,'profile-reading-layout');
-  const hasArtwork=turnaroundViews.some(([key])=>!!row[key])||a.forms.length>0;if(hasArtwork){const viewer=turnaroundViewer(row),buttons=characterFormButtons(a,form,id=>{form=id;draw()});if(buttons)viewer.querySelector('.profile-illustration').append(buttons);layout.append(viewer);layout.classList.add('with-art')}
+  let viewer=null;const hasArtwork=turnaroundViews.some(([key])=>!!row[key])||a.forms.length>0;if(hasArtwork){viewer=turnaroundViewer(row);const buttons=characterFormButtons(a,form,id=>{form=id;draw()});if(buttons)viewer.querySelector('.profile-illustration').append(buttons);layout.append(viewer);layout.classList.add('with-art')}
   const details=el('div',undefined,'profile-details');
   const facts=el('div',undefined,'profile-facts');
   const gender=genderBadge(row.gender);if(gender){gender.style.gridArea='gender';facts.append(gender)}else facts.classList.add('no-gender');
@@ -666,9 +740,8 @@ async function openCharacter(id,requestedArc,requestedForm){
    details.append(expandableProfileSection(key,field[1],el('p',row[key]),openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));
   }
   if(details.childElementCount)layout.append(details);else if(hasArtwork)layout.classList.add('art-only');
-  if(layout.childElementCount)body.append(layout);
-  if(!hasArtwork)body.append(characterCreatorCredit(row));
-  const gallery=profileArtworkGallery(row);if(gallery)body.append(gallery);
+  const gallery=profileArtworkGallery(row);if(!hasArtwork)body.append(characterCreatorCredit(row));
+  disposeAdaptive=mountAdaptiveProfile(body,layout,details,viewer,gallery);
   }
   draw();void listTags().then(result=>{if(alive(view,user)){tags=result;body.querySelector('.profile-tags')?.replaceWith(profileTags(original,tags))}}).catch(()=>{if(alive(view,user)){tagFailed=true;body.querySelector('.profile-tags')?.replaceWith(profileTags(original,[],true))}});
  }catch(e){if(alive(view,user)){status.textContent=charsError(e);if(!status.isConnected)body.append(status)}}
@@ -1677,6 +1750,7 @@ neonTheme.textContent += "\n.profile-facts>.life-status-badge{flex:0 0 50px;min-
 neonTheme.textContent += "\n/* Symmetric identity facts: match the two-column information panels below. */\n.profile-details{container-type:inline-size}\n.profile-facts{--fact-square:64px;--fact-gap:12px;display:grid;grid-template-columns:var(--fact-square) minmax(0,1fr) minmax(0,1fr) var(--fact-square);grid-template-areas:\"gender pronouns age life\";gap:var(--fact-gap);align-items:center;width:100%;min-width:0}\n.profile-facts>.profile-gender,.profile-facts>.life-status-badge{box-sizing:border-box;width:var(--fact-square);height:var(--fact-square);min-width:0;min-height:0;max-width:none;aspect-ratio:1/1;align-self:center;justify-self:center;display:grid;place-items:center}\n.profile-facts>.profile-gender .gender-symbol,.profile-facts>.life-status-badge svg{width:36px;height:36px;display:block}\n.profile-facts>.profile-fact{box-sizing:border-box;min-width:0;min-height:var(--fact-square);height:100%;padding:8px 14px;align-content:center;gap:4px}\n.profile-details>.profile-point-grid{gap:12px}\n.profile-facts.no-gender{grid-template-columns:var(--fact-square) minmax(0,1fr) minmax(0,1fr) var(--fact-square)}\n@container (max-width:380px){.profile-facts{--fact-square:48px;--fact-gap:8px}.profile-facts>.profile-fact{padding:6px 8px}.profile-facts>.profile-gender .gender-symbol,.profile-facts>.life-status-badge svg{width:29px;height:29px}.profile-details>.profile-point-grid{gap:8px}}\n@container (max-width:270px){.profile-facts{grid-template-columns:var(--fact-square) minmax(0,1fr) var(--fact-square);grid-template-areas:\"gender pronouns life\" \". age .\";align-items:stretch}.profile-facts.no-gender{grid-template-columns:var(--fact-square) minmax(0,1fr) var(--fact-square)}}\n";
 neonTheme.textContent += "\n/* Native, keyboard-accessible accordion sections. Artwork and adaptive layout can build on these. */\n.section .profile-expandable{min-width:0;overflow-wrap:anywhere}\n.section .profile-expandable:not([open]){background:transparent}\n.section .profile-section-summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;min-width:0;padding:9px 14px;font:26px var(--heading);background:#403562;color:#d6d7ff;text-shadow:none}\n.section .profile-section-summary::-webkit-details-marker{display:none}\n.section .profile-section-summary::marker{content:''}\n.section .profile-section-summary:focus-visible{outline:2px solid var(--cyan);outline-offset:-3px}\n.section .profile-section-summary:hover{filter:brightness(1.13)}\n.profile-section-toggle{display:block;position:relative;width:18px;height:18px;flex:0 0 18px}\n.profile-section-toggle::before,.profile-section-toggle::after{content:'';position:absolute;left:2px;right:2px;top:8px;height:2px;background:currentColor;border-radius:1px}\n.profile-section-toggle::after{transform:rotate(90deg)}\n.profile-expandable[open]>.profile-section-summary>.profile-section-toggle::after{transform:rotate(0)}\n.profile-section-content{min-width:0}\nhtml[data-paradox-theme=custom] .section .profile-section-summary{background:var(--head);color:var(--cyan)}\n";
 neonTheme.textContent += "\n/* Additional artwork: natural aspect ratios and a reusable private image viewer. */\n.section .profile-artwork-gallery{margin-top:24px;min-width:0}\n.section .profile-artwork-gallery>h2{font:26px var(--heading);color:#d6d7ff;text-align:left;background:none;border:0;border-bottom:1px solid #6b617e;padding:0 0 10px;margin:0 0 18px}\n.profile-artwork-grid{columns:3;column-gap:18px}\n.profile-artwork-tile{display:block;width:100%;min-width:0;break-inside:avoid;padding:0;border:0;background:transparent;color:inherit;cursor:zoom-in;text-align:center;margin:0 0 18px}\n.profile-artwork-tile:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}\n.profile-gallery-image{min-width:0;width:100%;position:relative}\n.profile-gallery-image img{max-width:100%;height:auto}\n.profile-gallery-loading{display:block;padding:18px 4px;color:var(--ink);font:14px var(--body)}\n.profile-art-caption{display:block;font:14px/1.5 var(--body);padding:6px;overflow-wrap:anywhere;white-space:pre-wrap;text-align:center}\ndialog.profile-art-lightbox{width:max-content;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);box-sizing:border-box;padding:40px 14px 14px;background:#232729;color:#fff;border:1px solid var(--cyan);overflow:auto}\ndialog.profile-art-lightbox::backdrop{background:#08080be0}\n.profile-art-lightbox .profile-gallery-image img{width:auto!important;height:auto!important;max-width:calc(100vw - 64px);max-height:calc(100dvh - 130px);object-fit:contain;margin:auto}\n.profile-art-close{position:absolute;top:3px;right:9px;border:0;background:transparent;color:var(--cyan);font:30px/1 var(--body);cursor:pointer;padding:3px 8px}\n.profile-art-upload-label{display:grid;gap:8px;margin:16px 0;color:var(--cyan)}\n.profile-art-edit-list{display:grid;gap:16px;margin:20px 0}\n.profile-art-edit-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start;gap:18px;border:1px solid #566a7d;background:#26313b;padding:14px}\n.profile-art-edit-preview img{max-width:100%;max-height:260px;object-fit:contain}\n.profile-art-edit-controls{display:grid;gap:10px;min-width:0}\n.profile-art-edit-controls input{min-width:0;width:100%}\nhtml[data-paradox-theme=custom] .profile-art-edit-card{background:var(--panel)}\n@media(max-width:700px){.profile-artwork-grid{columns:2}.profile-art-edit-card{grid-template-columns:1fr}}\n@media(max-width:400px){.profile-artwork-grid{columns:1}}\n";
+neonTheme.textContent += "\n/* Organic profile: information first, art beside available content or below. */\n.profile-adaptive-flow{display:grid;gap:15px;min-width:0}\n.profile-adaptive-left{display:grid;align-content:start;min-width:0;gap:0}\n.profile-adaptive-wide{min-width:0;display:grid;gap:15px}\n.profile-adaptive-flow [hidden]{display:none!important}\n.profile-adaptive-flow .profile-artwork-side{margin-top:24px}\n.profile-artwork-side-grid{display:grid;gap:18px;min-width:0}\n.profile-adaptive-flow .profile-artwork-tile{margin:0;min-width:0;align-self:start}\n.profile-adaptive-flow .profile-artwork-grid{columns:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:4px;grid-auto-flow:row dense;column-gap:18px;row-gap:0;align-items:start;min-width:0}\n.profile-adaptive-flow .profile-artwork-gallery{min-width:0}\n.profile-adaptive-flow .profile-artwork-gallery>h2{overflow-wrap:anywhere}\n@media(max-width:700px){.profile-adaptive-flow .profile-artwork-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.profile-adaptive-left .profile-turnaround{justify-self:center}}\n@media(max-width:400px){.profile-adaptive-flow .profile-artwork-grid{grid-template-columns:1fr}}\n";
 void initialize();
 
 
