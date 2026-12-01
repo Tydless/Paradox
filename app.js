@@ -677,7 +677,10 @@ function adaptiveArtworkPrefix(available,heights,gap=18){
  }
  return count
 }
-function adaptiveSectionSplit(tops,leftBottom){
+function adaptiveSectionSplit(tops,leftBottom,remainingArtwork=0){
+ // The art column is still conceptually occupied while artwork remains in the lower gallery.
+ // Do not widen information bars prematurely just because the next image did not fit beside them.
+ if(remainingArtwork>0)return tops.length;
  const first=tops.findIndex(top=>top>=leftBottom+0.5);
  return first<0?tops.length:first
 }
@@ -723,8 +726,9 @@ function mountAdaptiveProfile(body,layout,details,viewer,gallery){
    bottomHeading.hidden=count>0;
   }else if(gallery){gallery.hidden=false}
   if(desktop&&sections.length){
-   // Once a section starts below the left column, subsequent sections go wide.
-   const split=adaptiveSectionSplit(sections.map(n=>measure(n).top),measure(left).bottom);
+   // Widen only after the entire artwork collection has fit in the side column (or there is no artwork).
+   // Remaining artwork flows below the narrow sections, rather than forcing those sections to widen.
+   const split=adaptiveSectionSplit(sections.map(n=>measure(n).top),measure(left).bottom,tiles.length-count);
    if(split<sections.length){placeIn(wide,sections.slice(split));wide.hidden=false}
   }
   packBottom();
