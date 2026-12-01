@@ -258,9 +258,27 @@ function profilePointCards(row){
  return grid
 }
 
+
+const lifeStatuses=[['alive','Alive','#24e67d'],['dead','Dead','#888888'],['missing','Missing','#b9c9d8'],['revived','Revived','#e5c52e']];
+function validLifeStatus(v){return lifeStatuses.some(([k])=>k===v)?v:'alive'}
+function lifeStatusBadge(value){
+ const key=validLifeStatus(value),[,label,color]=lifeStatuses.find(([k])=>k===key);
+ const badge=el('span',undefined,'life-status-badge life-'+key);badge.style.setProperty('--life-color',color);badge.title=label;badge.setAttribute('role','img');badge.setAttribute('aria-label','Status: '+label);badge.tabIndex=0;
+ const heart='<path fill="currentColor" d="M24 42C19 37 4 25 4 15C4 4 17 2 24 11C31 2 44 4 44 15C44 25 29 37 24 42Z"/>';
+ const detail={alive:'<path d="M7 23h10l4-8 5 15 4-7h11" fill="none" stroke="#174c35" stroke-width="2.4" stroke-linejoin="round"/>',dead:'<path d="m13 14 7 7m0-7-7 7m15-7 7 7m0-7-7 7M14 28h20m-16-3v6m6-6v6m6-6v6" stroke="#414141" stroke-width="2" fill="none"/>',missing:'<path d="M19 17c0-7 13-7 13 0 0 5-8 5-8 11" fill="none" stroke="#455461" stroke-width="2.8" stroke-linecap="round"/><circle cx="24" cy="33" r="1.8" fill="#455461"/>',revived:'<ellipse cx="24" cy="4" rx="11" ry="3" stroke="currentColor" stroke-width="2" fill="none"/><path d="m5 34 2 4 4 2-4 2-2 4-2-4-3-2 3-2Zm34 0 2 4 4 2-4 2-2 4-2-4-3-2 3-2Z" fill="currentColor"/>'};
+ badge.innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true">'+heart+detail[key]+'</svg>';return badge
+}
+function lifeStatusPicker(value,onChange){
+ const wrap=el('fieldset',undefined,'life-status-picker');wrap.append(el('legend','Status'));const group=el('div',undefined,'life-status-options');group.setAttribute('role','group');group.setAttribute('aria-label','Character status');
+ let selected=validLifeStatus(value);const buttons=[];
+ function paint(){for(const [key,b] of buttons){b.classList.toggle('selected',key===selected);b.setAttribute('aria-pressed',String(key===selected))}}
+ for(const [key,label] of lifeStatuses){const b=action('',()=>{selected=key;paint();onChange(key)});b.className='life-status-choice';b.append(lifeStatusBadge(key),el('span',label));b.querySelector('.life-status-badge').removeAttribute('tabindex');buttons.push([key,b]);group.append(b)}
+ wrap.append(group);paint();return wrap
+}
+
 function variantData(row){return Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null]))}
 function readCharacterVersions(row){
- const fallback={arcs:{'1':{enabled:true,normal:null,forms:[],showcase:'normal'}},defaultArc:'1'};
+ const fallback={arcs:{'1':{enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'}},defaultArc:'1'};
  if(!row?.characterVersions)return fallback;
  try{
   const p=JSON.parse(row.characterVersions),arcs={};
@@ -269,7 +287,7 @@ function readCharacterVersions(row){
    const a=p.arcs[id];if(!a)continue;
    if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
    const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data)}});
-   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal'}
+   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus)}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
   return {arcs,defaultArc:arcs[p.defaultArc]?.enabled?p.defaultArc:first[0]}
@@ -277,7 +295,7 @@ function readCharacterVersions(row){
 }
 function resolveCharacterVariant(row,v,arc,form='normal'){
  const a=v.arcs[arc];if(!a?.enabled)return row;
- return {...row,...(a.forms.find(f=>f.id===form)?.data||a.normal||{})}
+ return {...row,...(a.forms.find(f=>f.id===form)?.data||a.normal||{}),lifeStatus:validLifeStatus(a.lifeStatus)}
 }
 function characterArcButtons(selected,available,choose,filter=false){
  const group=el('div',undefined,'character-arc-buttons');group.setAttribute('role','group');group.setAttribute('aria-label',filter?'Filter by story arc':'Character story arc');
@@ -329,11 +347,12 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
   let a=model.arcs[active];const section=el('section',undefined,'version-editor-section');content.append(section);section.append(el('h3',characterArcs.find(([id])=>id===active)[1]));
   const prev=previousArc();
   if(!a){section.append(el('p','This character does not appear in this arc.'),action(prev?'Add arc — copy '+prev[1]:'Add arc — copy original profile',()=>{
-   model.arcs[active]={enabled:true,normal:active==='1'?null:variantData(prev?resolveCharacterVariant(row,model,prev[0]):row),forms:[],showcase:'normal'};if(prev&&active!=='1')copyPending(prev[0],'normal',active,'normal');formId='normal';mark();draw()
+   model.arcs[active]={enabled:true,normal:active==='1'?null:variantData(prev?resolveCharacterVariant(row,model,prev[0]):row),forms:[],showcase:'normal',lifeStatus:prev?validLifeStatus(model.arcs[prev[0]].lifeStatus):'alive'};if(prev&&active!=='1')copyPending(prev[0],'normal',active,'normal');formId='normal';mark();draw()
   }));return}
   const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=a.enabled;const label=el('label',' Appears in this arc');label.prepend(checkbox);
   checkbox.addEventListener('change',()=>{if(!checkbox.checked&&Object.values(model.arcs).filter(x=>x.enabled).length===1){checkbox.checked=true;report('Keep at least one arc enabled.');return}a.enabled=checkbox.checked;if(!a.enabled&&model.defaultArc===active)model.defaultArc=characterArcs.find(([id])=>model.arcs[id]?.enabled)[0];mark();draw()});section.append(label);
   if(!a.enabled){section.append(el('p','Hidden from this arc. Saved artwork and details are retained.'));return}
+  section.append(lifeStatusPicker(a.lifeStatus,value=>{a.lifeStatus=value;mark()}));
   const def=action(model.defaultArc===active?'Default arc ✓':'Set as default arc',()=>{model.defaultArc=active;mark();draw()});def.disabled=model.defaultArc===active;section.append(def);
   const select=el('select');select.setAttribute('aria-label','Form to edit');for(const f of [{id:'normal',name:'Normal form',symbol:'⊙'},...a.forms]){const opt=el('option',(f.symbol||'✦')+' '+f.name);opt.value=f.id;select.append(opt)}
   if(formId!=='normal'&&!a.forms.some(f=>f.id===formId))formId='normal';select.value=formId;select.addEventListener('change',()=>{formId=select.value;draw()});
@@ -546,7 +565,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   const facts=el('div',undefined,'profile-facts');
   const gender=genderBadge(row.gender);if(gender)facts.append(gender);
   for(const [key,label] of [['pronouns','Pronouns'],['age','Age']])if(row[key]){const fact=el('div',undefined,'profile-fact');fact.append(el('span',label),el('strong',row[key]));facts.append(fact)}
-  if(facts.childElementCount)details.append(facts);
+  facts.append(lifeStatusBadge(row.lifeStatus));details.append(facts);
   const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);
   for(const [key,label] of longFields){if(key==='description'||key==='appearance'||!row[key])continue;const section=el('section',undefined,'profile-info-card');section.append(el('h2',label),el('p',row[key]));details.append(section)}
   if(details.childElementCount)layout.append(details);else if(hasArtwork)layout.classList.add('art-only');
@@ -640,11 +659,11 @@ function editor(row){
   const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null;
   const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
   if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton)});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton)}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
-  const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row);
+  const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row);const lifeModel=readCharacterVersions(row);let lifeChanged=false;const lifePicker=lifeStatusPicker(lifeModel.arcs['1']?.lifeStatus,value=>{if(lifeModel.invalid)return;lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal'};lifeModel.arcs['1'].lifeStatus=value;lifeChanged=true});if(lifeModel.invalid)lifePicker.disabled=true;
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
-    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);
+    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);if(key==='age')f.append(lifePicker);
   }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
@@ -654,7 +673,7 @@ function editor(row){
   f.addEventListener('submit',async e=>{
     e.preventDefault();if(saving||!alive(view,user))return;const data={};for(const [key] of fields){const value=controls[key].value.trim();if(key==='name'&&!value){status.hidden=false;status.textContent='Please enter a name.';controls[key].focus();return}if(!row||value!==String(row[key]??''))data[key]=value||null}
     if(!row){data.createdBy=String(authorized.name||'Creator').trim().slice(0,150)||'Creator';data.createdById=user;}
-    if(gender.changed)data.gender=gender.value;if(pointsEditor.changed)data.profilePoints=pointsEditor.value();
+    if(lifeChanged)data.characterVersions=JSON.stringify(lifeModel);if(gender.changed)data.gender=gender.value;if(pointsEditor.changed)data.profilePoints=pointsEditor.value();
     if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
     saving=true;save.disabled=topSave.disabled=true;cancel.disabled=topCancel.disabled=true;if(imageButton)imageButton.disabled=true;status.hidden=false;status.textContent='Saving…';
     try{
@@ -1556,6 +1575,7 @@ neonTheme.textContent += "\n/* Narrow cards show the saved portrait; wider cards
 neonTheme.textContent += "\n.showcase-arc-filters{margin-right:auto;min-width:0}\n.character-arc-buttons{display:flex;align-items:center;gap:12px;flex-wrap:wrap}\n.character-arc-buttons .character-arc-button{font:16px var(--heading);padding:5px 8px;line-height:1.2;border:1px solid color-mix(in srgb,var(--arc-color) 65%,transparent);border-radius:4px;background:color-mix(in srgb,var(--arc-color) 10%,#202126);color:color-mix(in srgb,var(--arc-color) 60%,#777);box-shadow:none;cursor:pointer}\n.character-arc-buttons .character-arc-button.arc-selected{background:color-mix(in srgb,var(--arc-color) 28%,#171a22);border-color:var(--arc-color);color:#fff;box-shadow:0 0 7px color-mix(in srgb,var(--arc-color) 38%,transparent)}\n.character-arc-buttons .character-arc-button:disabled{background:#292929;color:#6b6b6b;border-color:#545454;box-shadow:none;opacity:.65;cursor:default}\n.profile-arc-toolbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}\n.profile-arc-toolbar>button{justify-self:start}\n.profile-arc-toolbar .profile-actions{justify-self:end}\n.profile-illustration{position:relative}\n.character-form-buttons{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:start;pointer-events:none;z-index:3}\n.character-form-choice{position:relative;pointer-events:auto}\n.character-form-buttons .character-form-button{pointer-events:auto;color:#a78bfa;border:1px solid #6b50b0;background:#31283e;padding:3px 8px;min-width:40px;height:44px;font:26px/1 var(--body);box-shadow:none}\n.character-form-buttons .character-form-button.form-selected{color:#c8b0ff;border-color:#a17aff;background:#493474;box-shadow:0 0 9px #8f5cff66}\n.character-form-button small{font-size:11px}\n.character-form-menu{position:absolute;right:0;top:calc(100% + 6px);width:max-content;max-width:230px;padding:5px;background:#282333;border:1px solid #8764cb;box-shadow:0 5px 15px #0008;z-index:5}\n.character-form-menu[hidden]{display:none}\n.character-form-menu button{display:block;width:100%;text-align:left;color:#cbbaff;background:transparent;border:0;padding:8px;font:14px var(--body);white-space:normal}\n.version-editor-content{display:grid;gap:16px;margin:16px 0}\n.version-form-bar{display:flex;gap:12px;flex-wrap:wrap}\n.version-editor-section{display:grid;gap:14px;border:1px solid var(--head);padding:16px;min-width:0}\n.version-editor-section>.action{justify-self:start}\n.version-editor-section .workspace-field{min-width:0}\n.version-editor-section textarea{resize:vertical}\n.version-image-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}\n.version-image-slot{display:grid;gap:8px;min-width:0;border:1px solid var(--head);padding:10px;justify-items:start}\n.version-image-slot>img,.version-image-slot>.showcase-figure{height:180px;width:100%;object-fit:contain;max-width:180px}\n.version-image-slot input[type=file]{width:100%;min-width:0;box-sizing:border-box}\n@media(max-width:720px){.profile-arc-toolbar{display:flex;flex-wrap:wrap}.profile-arc-toolbar .character-arc-buttons{order:3;flex-basis:100%;justify-content:center}.showcase-arc-filters{flex-basis:100%}.version-image-grid{grid-template-columns:1fr}}\n";
 neonTheme.textContent += "\n.version-copy-form{display:flex;align-items:end;gap:12px;flex-wrap:wrap}\n.version-copy-form>label,.version-copy-form>.workspace-field{flex:1;min-width:0;margin:0}\n.version-copy-form select{width:100%;min-width:0}\n@media(max-width:560px){.version-copy-form{align-items:stretch;flex-direction:column}}\n";
 neonTheme.textContent += "\n.profile-name-line{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}\n.profile-name-block .profile-header-description{font:16px/1.5 var(--body);margin:10px 0 14px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:none}\n.profile-name-line .profile-nickname{margin:0;font:20px var(--body)}\n.profile-point-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}\n.profile-point-grid>section:only-child{grid-column:1/-1}\n.profile-point-card dl{padding:12px 14px;margin:0;font:15px/1.5 var(--body)}\n.profile-point-card dl>div{display:flex;flex-wrap:wrap;gap:4px 8px;margin:0 0 6px;overflow-wrap:anywhere}\n.profile-point-card dt{font-weight:600;color:var(--light)}\n.profile-point-card dd{margin:0;white-space:pre-wrap;min-width:0}\n.profile-points-editor{display:grid;gap:14px;min-width:0}\n.profile-points-fieldset{display:grid;gap:10px;min-width:0;border:1px solid var(--head);padding:14px}\n.profile-points-fieldset legend{color:var(--cyan);font:20px var(--heading)}\n.profile-point-choices{display:flex;flex-wrap:wrap;gap:8px}\n.profile-point-choices .action{font-size:14px;padding:6px 10px}\n.profile-points-fieldset>.action{justify-self:start}\n.profile-point-input{display:flex;align-items:end;gap:8px}\n.profile-point-input>label,.profile-point-input>.workspace-field{flex:1;min-width:0;margin:0}\n.profile-point-input input{width:100%;min-width:0;box-sizing:border-box}\n@media(max-width:700px){.profile-point-grid{grid-template-columns:1fr}}\n";
+neonTheme.textContent += "\n.profile-facts>.life-status-badge{flex:0 0 50px;min-height:52px;align-self:stretch}\n.life-status-badge{display:grid;place-items:center;box-sizing:border-box;color:var(--life-color);border:1px solid currentColor;background:color-mix(in srgb,var(--life-color) 12%,#242729);box-shadow:0 0 6px color-mix(in srgb,var(--life-color) 16%,transparent);width:50px;min-height:52px}\n.life-status-badge svg{width:37px;height:37px;display:block}\n.life-status-picker{border:1px solid var(--head);padding:12px;min-width:0}\n.life-status-picker legend{color:var(--cyan);font:20px var(--heading)}\n.life-status-options{display:flex;flex-wrap:wrap;gap:14px}\n.life-status-options .life-status-choice{display:grid;justify-items:center;gap:6px;padding:6px 9px;background:transparent;border:1px solid transparent;color:#bbc4d0;box-shadow:none;font:14px var(--body)}\n.life-status-choice.selected{border-color:var(--cyan);background:#26343d;color:white}\n.life-status-choice.selected .life-status-badge{box-shadow:0 0 10px color-mix(in srgb,var(--life-color) 35%,transparent)}\n@media(max-width:600px){.profile-facts>.life-status-badge{flex-basis:42px;width:42px}.profile-facts>.life-status-badge svg{width:30px;height:30px}}\n";
 void initialize();
 
 
