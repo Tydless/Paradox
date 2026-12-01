@@ -218,24 +218,24 @@ function tagManagerEditor(tag,tags){
 const characterArcs=[['1','Arc I','#39B9FF'],['2','Arc II','#DDB77E'],['3','Arc III','#72D9AC'],['4','Arc IV','#BBA0F1']];
 let showcaseArc='1';
 
-const profilePointGroups={appearance:['Hair color','Hairstyle','Eye color','Skin','Body type','Outfit','Misc.'],basic:['Height','Weight','Sexuality','Birthday','Birthplace','Profession']};
+const profilePointGroups={appearance:['Hair color','Hairstyle','Eye color','Skin','Body type','Outfit','Misc.'],basic:['Height','Weight','Sexuality','Birthday','Birthplace','Profession'],personality:['Positive traits','Negative traits','Quirks','Mannerisms','Hobbies','Talents','Catchphrases']};
 function readProfilePoints(value){
- try{const p=JSON.parse(value||'{}');return Object.fromEntries(Object.keys(profilePointGroups).map(k=>[k,Array.isArray(p?.[k])?p[k].filter(x=>x&&typeof x.label==='string'&&typeof x.value==='string').map(x=>({label:x.label,value:x.value})):[]]))}catch{return {appearance:[],basic:[]}}
+ try{const p=JSON.parse(value||'{}');return Object.fromEntries(Object.keys(profilePointGroups).map(k=>[k,Array.isArray(p?.[k])?p[k].filter(x=>x&&typeof x.label==='string'&&typeof x.value==='string').map(x=>({label:x.label,value:x.value})):[]]))}catch{return {appearance:[],basic:[],personality:[]}}
 }
-function profilePointsEditor(row){
+function profilePointsEditor(row,groups=['appearance','basic']){
  const points=readProfilePoints(row?.profilePoints),wrap=el('div',undefined,'profile-points-editor');
  let dirty=false;
  function draw(){
   wrap.replaceChildren();
-  for(const [key,title] of [['appearance','Appearance'],['basic','Basic Information']]){
-   const section=el('fieldset',undefined,'profile-points-fieldset');section.append(el('legend',title));
+  for(const [key,title] of [['appearance','Appearance'],['basic','Basic Information'],['personality','Personality']].filter(([key])=>groups.includes(key))){
+   const section=el('fieldset',undefined,'profile-points-fieldset');section.dataset.pointGroup=key;section.append(el('legend',title));
    const choices=el('div',undefined,'profile-point-choices');
-   function add(label){if(!label||points[key].some(p=>p.label.toLowerCase()===label.toLowerCase()))return;points[key].push({label,value:''});dirty=true;draw();wrap.querySelectorAll('.profile-point-value')[key==='appearance'?points[key].length-1:points.appearance.length+points[key].length-1]?.focus()}
+   function add(label){if(!label||points[key].some(p=>p.label.toLowerCase()===label.toLowerCase()))return;points[key].push({label,value:''});dirty=true;draw();wrap.querySelector('[data-point-group="'+key+'"]').querySelectorAll('.profile-point-value').item(points[key].length-1)?.focus()}
    for(const label of profilePointGroups[key]){const b=action(label,()=>add(label));b.disabled=points[key].some(p=>p.label.toLowerCase()===label.toLowerCase());choices.append(b)}
    const custom=action('+ Add custom point',()=>{const label=prompt('Name of the new information point:')?.trim().slice(0,100);if(label)add(label)});
    section.append(el('span','+ Add points','profile-points-label'),choices,custom);
    for(const p of points[key]){
-    const line=el('div',undefined,'profile-point-input'),input=el('input');input.className='profile-point-value';input.value=p.value;input.maxLength=2000;input.setAttribute('aria-label',p.label);
+    const line=el('div',undefined,'profile-point-input'),input=el(key==='personality'?'textarea':'input');if(key==='personality')input.rows=2;input.className='profile-point-value';input.value=p.value;input.maxLength=2000;input.setAttribute('aria-label',p.label);
     input.addEventListener('input',()=>{p.value=input.value;dirty=true});
     const remove=action('×',()=>{points[key]=points[key].filter(x=>x!==p);dirty=true;draw()});remove.title='Remove '+p.label;remove.setAttribute('aria-label',remove.title);
     line.append(workspaceField(p.label,input),remove);section.append(line)
@@ -276,13 +276,50 @@ function lifeStatusPicker(value,onChange){
  wrap.append(group);paint();return wrap
 }
 
+
+function validEmotionSheetId(value){return typeof value==='string'&&value.length<=36&&value.length>0?value:null}
+function personalityContent(row){
+ const points=readProfilePoints(row.profilePoints).personality.filter(x=>x.value.trim());
+ const image=validEmotionSheetId(row.emotionSheetId);
+ if(!points.length&&!String(row.personality??'').trim()&&!image)return null;
+ const content=el('div',undefined,'profile-personality-content');
+ if(points.length){
+  const list=el('dl',undefined,'profile-personality-points');
+  for(const item of points){const line=el('div');line.append(el('dt',item.label+':'),el('dd',item.value));list.append(line)}
+  content.append(list)
+ }
+ if(String(row.personality??'').trim())content.append(el('p',row.personality));
+ if(image){
+  const title=el('div',undefined,'profile-emotions-heading');title.append(el('span','Emotions'));
+  const button=el('button',undefined,'profile-emotion-sheet profile-artwork-tile');button.type='button';button.setAttribute('aria-label','View emotion sheet');button.append(profileArtworkImage(image,'Emotion sheet'));button.addEventListener('click',()=>openProfileArtworkLightbox(image,'Emotion sheet',button));
+  content.append(title,button)
+ }
+ return content
+}
+function emotionSheetEditor(value,onChange){
+ const wrap=el('fieldset',undefined,'profile-points-fieldset profile-emotion-editor');wrap.append(el('legend','Emotions'));
+ const preview=el('div',undefined,'profile-emotion-preview'),file=el('input'),status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
+ file.type='file';file.accept='.png,.jpg,.jpeg,.webp,.gif';file.setAttribute('aria-label','Upload emotion sheet');
+ let id=validEmotionSheetId(value),pending=null,changed=false;
+ const remove=action('Remove emotion sheet',()=>{if(!confirm('Remove this emotion sheet from this version? The original image will be kept.'))return;id=null;pending=null;changed=true;file.value='';render();onChange()});
+ function render(){
+  preview.replaceChildren();remove.disabled=!id&&!pending;
+  if(pending){const img=el('img');img.alt='Emotion sheet preview';const url=URL.createObjectURL(pending.file);const clean=()=>URL.revokeObjectURL(url);img.addEventListener('load',clean,{once:true});img.addEventListener('error',clean,{once:true});img.src=url;preview.append(img)}
+  else if(id){const button=el('button',undefined,'profile-artwork-tile');button.type='button';button.append(profileArtworkImage(id,'Emotion sheet'));button.addEventListener('click',()=>openProfileArtworkLightbox(id,'Emotion sheet',button));preview.append(button)}
+  else preview.append(el('p','No emotion sheet yet.'));
+ }
+ file.addEventListener('change',()=>{const image=file.files?.[0];if(!image)return;if(!validPlotImage(image)){status.hidden=false;status.textContent='Choose a supported image up to 5 MB.';file.value='';return}pending={file:image,id:crypto.randomUUID()};changed=true;status.hidden=true;render();onChange()});
+ wrap.append(el('p','Upload one complete expression sheet with your own drawings and labels. PNG transparency is preserved. Up to 5 MB.'),preview,workspaceField('Choose or replace emotion sheet',file),remove,status);render();
+ return {wrap,get changed(){return changed},get id(){return id},get pending(){return pending}}
+}
+
 function readProfileArtwork(value){
  if(value==null)return [];
  if(!Array.isArray(value)||value.some(x=>!x||typeof x.id!=='string'||!x.id||x.id.length>36||typeof x.fileId!=='string'||!x.fileId||x.fileId.length>36))throw Error('Invalid profile artwork data');
  if(new Set(value.map(x=>x.id)).size!==value.length)throw Error('Duplicate artwork IDs');
  return value.map(x=>({id:x.id,fileId:x.fileId,title:typeof x.title==='string'?x.title:''}))
 }
-function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork)}}
+function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId)}}
 function readCharacterVersions(row){
  const fallback={arcs:{'1':{enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'}},defaultArc:'1'};
  if(!row?.characterVersions)return fallback;
@@ -293,7 +330,7 @@ function readCharacterVersions(row){
    const a=p.arcs[id];if(!a)continue;
    if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
    const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data)}});
-   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork)}:{})}
+   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId)}:{})}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
   return {arcs,defaultArc:arcs[p.defaultArc]?.enabled?p.defaultArc:first[0]}
@@ -301,7 +338,7 @@ function readCharacterVersions(row){
 }
 function resolveCharacterVariant(row,v,arc,form='normal'){
  const a=v.arcs[arc];if(!a?.enabled)return row;
- const data=a.forms.find(f=>f.id===form)?.data||a.normal||{};return {...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),lifeStatus:validLifeStatus(a.lifeStatus)}
+ const data=a.forms.find(f=>f.id===form)?.data||a.normal||{};return {...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),lifeStatus:validLifeStatus(a.lifeStatus)}
 }
 function characterArcButtons(selected,available,choose,filter=false){
  const group=el('div',undefined,'character-arc-buttons');group.setAttribute('role','group');group.setAttribute('aria-label',filter?'Filter by story arc':'Character story arc');
@@ -385,10 +422,14 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
   if(!data){section.append(el('p','Arc I normal form uses your original character profile.'),action('Edit original profile',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row)}));return}
   const savedModel=readCharacterVersions(row);const savedArc=savedModel.arcs[active];if(savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit artwork',()=>{if(busy||dirty&&!confirm('Discard unsaved version changes before opening artwork management?'))return;release();editProfileArtwork(row,active,formId)}));else section.append(el('p','Save this arc or form before adding additional artwork.'));
   if(formId==='normal'&&prev)section.append(action('Copy '+prev[1]+' normal form',()=>{if(!confirm('Replace these normal-form details and artwork references with the previous arc?'))return;removePending(active,formId);a.normal=variantData(resolveCharacterVariant(row,model,prev[0]));copyPending(prev[0],'normal',active,'normal');mark();draw()}));
-  const pointsEditor=profilePointsEditor(data);pointsEditor.wrap.addEventListener('input',()=>{data.profilePoints=pointsEditor.value();mark()});pointsEditor.wrap.addEventListener('click',()=>{if(pointsEditor.changed){data.profilePoints=pointsEditor.value();mark()}});
+  const pointsEditor=profilePointsEditor(data),personalityEditor=profilePointsEditor(data,['personality']);
+  function syncPoints(){const p=readProfilePoints(pointsEditor.value());p.personality=readProfilePoints(personalityEditor.value()).personality;data.profilePoints=JSON.stringify(p);mark()}
+  for(const ed of [pointsEditor,personalityEditor]){ed.wrap.addEventListener('input',syncPoints);ed.wrap.addEventListener('click',()=>{if(ed.changed)syncPoints()})}
+  const emotionKey=active+'/'+formId+'/emotionSheetId',emotion=emotionSheetEditor(data.emotionSheetId,()=>{if(emotion.pending)pending.set(emotionKey,emotion.pending);else{pending.delete(emotionKey);data.emotionSheetId=emotion.id}mark()});
+  if(pending.has(emotionKey)){const draft=pending.get(emotionKey),img=el('img');const url=URL.createObjectURL(draft.file);urls.add(url);img.src=url;img.alt='Unsaved emotion sheet';emotion.wrap.querySelector('.profile-emotion-preview').replaceChildren(img);emotion.wrap.querySelector('.profile-emotion-editor > .action')?.removeAttribute('disabled')}
   for(const [key,title,limit] of fields.filter(([k])=>k!=='name')){
    const long=longFields.some(([k])=>k===key),input=el(long?'textarea':'input');input.maxLength=limit;input.value=data[key]||'';if(long)input.rows=4;
-   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap)
+   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap);if(key==='personality')section.append(personalityEditor.wrap,emotion.wrap)
   }
   const g=el('select');for(const [key,title] of [['','Not specified'],...genderOptions]){const opt=el('option',title);opt.value=key;g.append(opt)}g.value=data.gender||'';g.addEventListener('change',()=>{data.gender=g.value||null;mark()});section.append(workspaceField('Gender',g));
   const images=el('div',undefined,'version-image-grid');section.append(el('h3','Form artwork'),images);
@@ -736,8 +777,8 @@ async function openCharacter(id,requestedArc,requestedForm){
   const lifeBadge=lifeStatusBadge(row.lifeStatus);lifeBadge.style.gridArea='life';facts.append(lifeBadge);details.append(facts);
   const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);
   for(const key of ['personality','backstory','abilities','notes']){
-   const field=longFields.find(([id])=>id===key);if(!field||!String(row[key]??'').trim())continue;
-   details.append(expandableProfileSection(key,field[1],el('p',row[key]),openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));
+   const field=longFields.find(([id])=>id===key),content=key==='personality'?personalityContent(row):String(row[key]??'').trim()?el('p',row[key]):null;if(!field||!content)continue;
+   details.append(expandableProfileSection(key,field[1],content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));
   }
   if(details.childElementCount)layout.append(details);else if(hasArtwork)layout.classList.add('art-only');
   const gallery=profileArtworkGallery(row);if(!hasArtwork)body.append(characterCreatorCredit(row));
@@ -830,11 +871,11 @@ function editor(row){
   const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null;
   const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
   if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton)});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton,action('Edit artwork',()=>{if(!saving&&confirm('Open artwork management? Unsaved profile text changes will be discarded.'))editProfileArtwork(row,'1','normal')}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
-  const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row);const lifeModel=readCharacterVersions(row);let lifeChanged=false;const lifePicker=lifeStatusPicker(lifeModel.arcs['1']?.lifeStatus,value=>{if(lifeModel.invalid)return;lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal'};lifeModel.arcs['1'].lifeStatus=value;lifeChanged=true});if(lifeModel.invalid)lifePicker.disabled=true;
+  const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row),personalityEditor=profilePointsEditor(row,['personality']);const lifeModel=readCharacterVersions(row);const emotion=emotionSheetEditor(lifeModel.arcs['1']?.emotionSheetId,()=>{});let lifeChanged=false;const lifePicker=lifeStatusPicker(lifeModel.arcs['1']?.lifeStatus,value=>{if(lifeModel.invalid)return;lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal'};lifeModel.arcs['1'].lifeStatus=value;lifeChanged=true});if(lifeModel.invalid)lifePicker.disabled=true;
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
     input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
-    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);if(key==='age')f.append(lifePicker);
+    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);if(key==='age')f.append(lifePicker);if(key==='personality')f.append(personalityEditor.wrap,emotion.wrap);
   }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
@@ -844,15 +885,16 @@ function editor(row){
   f.addEventListener('submit',async e=>{
     e.preventDefault();if(saving||!alive(view,user))return;const data={};for(const [key] of fields){const value=controls[key].value.trim();if(key==='name'&&!value){status.hidden=false;status.textContent='Please enter a name.';controls[key].focus();return}if(!row||value!==String(row[key]??''))data[key]=value||null}
     if(!row){data.createdBy=String(authorized.name||'Creator').trim().slice(0,150)||'Creator';data.createdById=user;}
-    if(lifeChanged)data.characterVersions=JSON.stringify(lifeModel);if(gender.changed)data.gender=gender.value;if(pointsEditor.changed)data.profilePoints=pointsEditor.value();
+    if(lifeChanged)data.characterVersions=JSON.stringify(lifeModel);if(gender.changed)data.gender=gender.value;if(pointsEditor.changed||personalityEditor.changed){const p=readProfilePoints(pointsEditor.value());p.personality=readProfilePoints(personalityEditor.value()).personality;data.profilePoints=JSON.stringify(p)}
     if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
-    saving=true;save.disabled=topSave.disabled=true;cancel.disabled=topCancel.disabled=true;if(imageButton)imageButton.disabled=true;status.hidden=false;status.textContent='Saving…';
+    if(emotion.changed&&lifeModel.invalid){status.hidden=false;status.textContent='Stored arc data is invalid. No changes were saved.';return}
+    saving=true;const locked=[...f.querySelectorAll('input,textarea,select,button')].filter(n=>!n.disabled);locked.forEach(n=>n.disabled=true);save.disabled=topSave.disabled=true;cancel.disabled=topCancel.disabled=true;if(imageButton)imageButton.disabled=true;status.hidden=false;status.textContent='Saving…';
     try{
       if(picker.loaded&&picker.changed){const currentTags=await listTags();if(!alive(view,user))return;const oldIds=new Set(characterTagIds(row));if([...picker.selected].some(id=>!oldIds.has(id)&&!currentTags.some(t=>t.$id===id&&!t.isArchived))){status.textContent='A selected tag was archived or removed. Reopen the editor before assigning it.';return}}
-      if(row){const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){status.textContent='Your friend may have edited this profile. Copy your unsaved changes before reopening it to avoid overwriting their work.';return}if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id)}
-      else{const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
+      if(row){const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){status.textContent='Your friend may have edited this profile. Copy your unsaved changes before reopening it to avoid overwriting their work.';return}if(emotion.changed){if(!Object.hasOwn(latest,'characterVersions'))throw Error('Missing characterVersions');lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'};lifeModel.arcs['1'].emotionSheetId=emotion.pending?await uploadPlotImage(emotion.pending.file,emotion.pending.id):emotion.id;if(!alive(view,user))return;const check=await request(profilePath(row.$id));if(!alive(view,user))return;if(check.$updatedAt!==row.$updatedAt){status.textContent='Profile changed during upload. Reopen before saving.';return}data.characterVersions=JSON.stringify(lifeModel)}if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id)}
+      else{if(emotion.changed){lifeModel.arcs['1'].emotionSheetId=emotion.pending?await uploadPlotImage(emotion.pending.file,emotion.pending.id):emotion.id;if(!alive(view,user))return;data.characterVersions=JSON.stringify(lifeModel)}const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
     }catch(e){if(alive(view,user)){if(!row&&e.status===409){try{const existing=await request(profilePath(createId));if(alive(view,user)&&existing?.$id){void openCharacter(createId);return}}catch{}}status.textContent=e.status===400&&Object.hasOwn(data,'createdBy')?'Appwrite rejected the character data. Make sure the createdBy Varchar (150) and createdById Varchar (36) columns are available and the other fields are valid.':charsError(e)}}
-    finally{saving=false;save.disabled=topSave.disabled=false;cancel.disabled=topCancel.disabled=false;if(imageButton)imageButton.disabled=false}
+    finally{saving=false;locked.forEach(n=>n.disabled=false);save.disabled=topSave.disabled=false;cancel.disabled=topCancel.disabled=false;if(imageButton)imageButton.disabled=false}
   });
 }
 async function renderRecent(view){
@@ -1751,6 +1793,7 @@ neonTheme.textContent += "\n/* Symmetric identity facts: match the two-column in
 neonTheme.textContent += "\n/* Native, keyboard-accessible accordion sections. Artwork and adaptive layout can build on these. */\n.section .profile-expandable{min-width:0;overflow-wrap:anywhere}\n.section .profile-expandable:not([open]){background:transparent}\n.section .profile-section-summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;min-width:0;padding:9px 14px;font:26px var(--heading);background:#403562;color:#d6d7ff;text-shadow:none}\n.section .profile-section-summary::-webkit-details-marker{display:none}\n.section .profile-section-summary::marker{content:''}\n.section .profile-section-summary:focus-visible{outline:2px solid var(--cyan);outline-offset:-3px}\n.section .profile-section-summary:hover{filter:brightness(1.13)}\n.profile-section-toggle{display:block;position:relative;width:18px;height:18px;flex:0 0 18px}\n.profile-section-toggle::before,.profile-section-toggle::after{content:'';position:absolute;left:2px;right:2px;top:8px;height:2px;background:currentColor;border-radius:1px}\n.profile-section-toggle::after{transform:rotate(90deg)}\n.profile-expandable[open]>.profile-section-summary>.profile-section-toggle::after{transform:rotate(0)}\n.profile-section-content{min-width:0}\nhtml[data-paradox-theme=custom] .section .profile-section-summary{background:var(--head);color:var(--cyan)}\n";
 neonTheme.textContent += "\n/* Additional artwork: natural aspect ratios and a reusable private image viewer. */\n.section .profile-artwork-gallery{margin-top:24px;min-width:0}\n.section .profile-artwork-gallery>h2{font:26px var(--heading);color:#d6d7ff;text-align:left;background:none;border:0;border-bottom:1px solid #6b617e;padding:0 0 10px;margin:0 0 18px}\n.profile-artwork-grid{columns:3;column-gap:18px}\n.profile-artwork-tile{display:block;width:100%;min-width:0;break-inside:avoid;padding:0;border:0;background:transparent;color:inherit;cursor:zoom-in;text-align:center;margin:0 0 18px}\n.profile-artwork-tile:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}\n.profile-gallery-image{min-width:0;width:100%;position:relative}\n.profile-gallery-image img{max-width:100%;height:auto}\n.profile-gallery-loading{display:block;padding:18px 4px;color:var(--ink);font:14px var(--body)}\n.profile-art-caption{display:block;font:14px/1.5 var(--body);padding:6px;overflow-wrap:anywhere;white-space:pre-wrap;text-align:center}\ndialog.profile-art-lightbox{width:max-content;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);box-sizing:border-box;padding:40px 14px 14px;background:#232729;color:#fff;border:1px solid var(--cyan);overflow:auto}\ndialog.profile-art-lightbox::backdrop{background:#08080be0}\n.profile-art-lightbox .profile-gallery-image img{width:auto!important;height:auto!important;max-width:calc(100vw - 64px);max-height:calc(100dvh - 130px);object-fit:contain;margin:auto}\n.profile-art-close{position:absolute;top:3px;right:9px;border:0;background:transparent;color:var(--cyan);font:30px/1 var(--body);cursor:pointer;padding:3px 8px}\n.profile-art-upload-label{display:grid;gap:8px;margin:16px 0;color:var(--cyan)}\n.profile-art-edit-list{display:grid;gap:16px;margin:20px 0}\n.profile-art-edit-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start;gap:18px;border:1px solid #566a7d;background:#26313b;padding:14px}\n.profile-art-edit-preview img{max-width:100%;max-height:260px;object-fit:contain}\n.profile-art-edit-controls{display:grid;gap:10px;min-width:0}\n.profile-art-edit-controls input{min-width:0;width:100%}\nhtml[data-paradox-theme=custom] .profile-art-edit-card{background:var(--panel)}\n@media(max-width:700px){.profile-artwork-grid{columns:2}.profile-art-edit-card{grid-template-columns:1fr}}\n@media(max-width:400px){.profile-artwork-grid{columns:1}}\n";
 neonTheme.textContent += "\n/* Organic profile: information first, art beside available content or below. */\n.profile-adaptive-flow{display:grid;gap:15px;min-width:0}\n.profile-adaptive-left{display:grid;align-content:start;min-width:0;gap:0}\n.profile-adaptive-wide{min-width:0;display:grid;gap:15px}\n.profile-adaptive-flow [hidden]{display:none!important}\n.profile-adaptive-flow .profile-artwork-side{margin-top:24px}\n.profile-artwork-side-grid{display:grid;gap:18px;min-width:0}\n.profile-adaptive-flow .profile-artwork-tile{margin:0;min-width:0;align-self:start}\n.profile-adaptive-flow .profile-artwork-grid{columns:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:4px;grid-auto-flow:row dense;column-gap:18px;row-gap:0;align-items:start;min-width:0}\n.profile-adaptive-flow .profile-artwork-gallery{min-width:0}\n.profile-adaptive-flow .profile-artwork-gallery>h2{overflow-wrap:anywhere}\n@media(max-width:700px){.profile-adaptive-flow .profile-artwork-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.profile-adaptive-left .profile-turnaround{justify-self:center}}\n@media(max-width:400px){.profile-adaptive-flow .profile-artwork-grid{grid-template-columns:1fr}}\n";
+neonTheme.textContent += "\n.profile-personality-points{margin:0;padding:14px 14px 0;font:15px/1.6 var(--body)}\n.profile-personality-points>div{display:flex;flex-wrap:wrap;gap:3px 8px;margin-bottom:7px;overflow-wrap:anywhere}\n.profile-personality-points dt{color:var(--light);font-weight:600}\n.profile-personality-points dd{margin:0;white-space:pre-wrap;min-width:0}\n.profile-emotions-heading{display:flex;align-items:center;gap:14px;color:#d6d7ff;font:22px var(--heading);margin:18px 14px 12px}\n.profile-emotions-heading::before,.profile-emotions-heading::after{content:'';flex:1;height:1px;background:currentColor;opacity:.5}\n.profile-personality-content>.profile-emotion-sheet{width:calc(100% - 28px);margin:0 14px 14px}\n.profile-emotion-sheet .profile-gallery-image img{object-fit:contain;max-width:100%;height:auto}\n.profile-emotion-preview{max-width:100%;min-width:0}\n.profile-emotion-preview img{max-width:100%;max-height:360px;object-fit:contain;margin:auto}\n.profile-point-input textarea{width:100%;min-width:0;box-sizing:border-box;resize:vertical}\n";
 void initialize();
 
 
