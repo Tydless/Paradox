@@ -276,7 +276,13 @@ function lifeStatusPicker(value,onChange){
  wrap.append(group);paint();return wrap
 }
 
-function variantData(row){return Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null]))}
+function readProfileArtwork(value){
+ if(value==null)return [];
+ if(!Array.isArray(value)||value.some(x=>!x||typeof x.id!=='string'||!x.id||x.id.length>36||typeof x.fileId!=='string'||!x.fileId||x.fileId.length>36))throw Error('Invalid profile artwork data');
+ if(new Set(value.map(x=>x.id)).size!==value.length)throw Error('Duplicate artwork IDs');
+ return value.map(x=>({id:x.id,fileId:x.fileId,title:typeof x.title==='string'?x.title:''}))
+}
+function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork)}}
 function readCharacterVersions(row){
  const fallback={arcs:{'1':{enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'}},defaultArc:'1'};
  if(!row?.characterVersions)return fallback;
@@ -287,7 +293,7 @@ function readCharacterVersions(row){
    const a=p.arcs[id];if(!a)continue;
    if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
    const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data)}});
-   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus)}
+   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork)}:{})}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
   return {arcs,defaultArc:arcs[p.defaultArc]?.enabled?p.defaultArc:first[0]}
@@ -295,7 +301,7 @@ function readCharacterVersions(row){
 }
 function resolveCharacterVariant(row,v,arc,form='normal'){
  const a=v.arcs[arc];if(!a?.enabled)return row;
- return {...row,...(a.forms.find(f=>f.id===form)?.data||a.normal||{}),lifeStatus:validLifeStatus(a.lifeStatus)}
+ const data=a.forms.find(f=>f.id===form)?.data||a.normal||{};return {...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),lifeStatus:validLifeStatus(a.lifeStatus)}
 }
 function characterArcButtons(selected,available,choose,filter=false){
  const group=el('div',undefined,'character-arc-buttons');group.setAttribute('role','group');group.setAttribute('aria-label',filter?'Filter by story arc':'Character story arc');
@@ -377,6 +383,7 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
    const del=action('Delete form',()=>{if(!confirm('Remove this form? Original artwork files will be kept.'))return;a.forms=a.forms.filter(f=>f.id!==formId);removePending(active,formId);if(a.showcase===formId)a.showcase='normal';formId='normal';mark();draw()});del.classList.add('profile-delete');section.append(del)
   }
   if(!data){section.append(el('p','Arc I normal form uses your original character profile.'),action('Edit original profile',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row)}));return}
+  const savedModel=readCharacterVersions(row);const savedArc=savedModel.arcs[active];if(savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit artwork',()=>{if(busy||dirty&&!confirm('Discard unsaved version changes before opening artwork management?'))return;release();editProfileArtwork(row,active,formId)}));else section.append(el('p','Save this arc or form before adding additional artwork.'));
   if(formId==='normal'&&prev)section.append(action('Copy '+prev[1]+' normal form',()=>{if(!confirm('Replace these normal-form details and artwork references with the previous arc?'))return;removePending(active,formId);a.normal=variantData(resolveCharacterVariant(row,model,prev[0]));copyPending(prev[0],'normal',active,'normal');mark();draw()}));
   const pointsEditor=profilePointsEditor(data);pointsEditor.wrap.addEventListener('input',()=>{data.profilePoints=pointsEditor.value();mark()});pointsEditor.wrap.addEventListener('click',()=>{if(pointsEditor.changed){data.profilePoints=pointsEditor.value();mark()}});
   for(const [key,title,limit] of fields.filter(([k])=>k!=='name')){
@@ -544,6 +551,80 @@ function genderPicker(row){
  draw();return {wrap,get value(){return selected},get changed(){return changed}}
 }
 
+
+/* Private, original-size artwork, shared by profile gallery and future illustrated sections. */
+function profileArtworkImage(fileId,title='Artwork'){
+ const frame=el('div',undefined,'profile-gallery-image');frame.append(el('span','Loading artwork…','profile-gallery-loading'));
+ if(fileId&&authorized){portraitNodes.set(frame,{id:fileId,user:authorized.$id,url:'',artTitle:title});portraitObserver.observe(frame)}
+ return frame
+}
+function openProfileArtworkLightbox(fileId,title,trigger){
+ if(!authorized||!fileId||main.querySelector('.profile-art-lightbox'))return;
+ const modal=el('dialog',undefined,'profile-art-lightbox');modal.setAttribute('aria-label',title||'Artwork preview');
+ const close=action('×',()=>modal.close());close.className='profile-art-close';close.setAttribute('aria-label','Close artwork');
+ const frame=profileArtworkImage(fileId,title);modal.append(close,frame);
+ if(title)modal.append(el('p',title,'profile-art-caption'));
+ modal.addEventListener('click',e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}});
+ modal.addEventListener('close',()=>{modal.remove();if(trigger?.isConnected)trigger.focus()},{once:true});
+ main.append(modal);modal.showModal();close.focus()
+}
+function profileArtworkGallery(row){
+ const items=readProfileArtwork(row.profileArtwork);if(!items.length)return null;
+ const gallery=el('section',undefined,'profile-artwork-gallery'),heading=el('h2','Artwork'),grid=el('div',undefined,'profile-artwork-grid');
+ for(const item of items){const button=el('button',undefined,'profile-artwork-tile');button.type='button';button.setAttribute('aria-label','View '+(item.title||'artwork'));button.append(profileArtworkImage(item.fileId,item.title||'Character artwork'));if(item.title)button.append(el('span',item.title,'profile-art-caption'));button.addEventListener('click',()=>openProfileArtworkLightbox(item.fileId,item.title,button));grid.append(button)}
+ gallery.append(heading,grid);return gallery
+}
+function editProfileArtwork(row,arc='1',form='normal'){
+ if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit artwork'),model=readCharacterVersions(row);
+ const a=model.arcs[arc],target=arc==='1'&&form==='normal'?a:form==='normal'?a?.normal:a?.forms.find(x=>x.id===form)?.data;
+ const back=()=>void openCharacter(row.$id,arc,form);
+ if(model.invalid||!target||!a?.enabled){body.append(el('p','Artwork cannot be edited for this version. Existing data has not been changed.'),action('Back to profile',back));return}
+ let items=readProfileArtwork(target.profileArtwork),busy=false,dirty=false;
+ const pending=new Map(),list=el('div',undefined,'profile-art-edit-list'),status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
+ const report=t=>{status.hidden=false;status.textContent=t};
+ const label=characterArcs.find(([id])=>id===arc)?.[1]||'Arc';
+ const formName=form==='normal'?'Normal form':a.forms.find(x=>x.id===form)?.name||'Form';
+ body.append(el('h3',(row.name||'Character')+' · '+label+' · '+formName));
+ const top=flexBar(),bottom=flexBar(),file=el('input');file.type='file';file.multiple=true;file.accept='.jpg,.jpeg,.png,.webp,.gif';file.setAttribute('aria-label','Add artwork images');
+ const choose=el('label','Add artwork','profile-art-upload-label');choose.append(file);
+ function leave(){if(!busy&&(!dirty||confirm('Discard unsaved artwork changes?')))back()}
+ for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
+ body.append(top,choose,el('p','JPG, PNG, WebP or GIF · Up to 5 MB per file. Original images are preserved.'),status,list,bottom);
+ function redraw(){
+  list.replaceChildren();if(!items.length)list.append(el('p','No additional artwork yet.'));
+  items.forEach((item,index)=>{
+   const card=el('div',undefined,'profile-art-edit-card'),preview=el('div',undefined,'profile-art-edit-preview'),controls=el('div',undefined,'profile-art-edit-controls');
+   const draft=pending.get(item.id);
+   if(draft){const img=el('img');img.alt='Selected artwork';img.src=URL.createObjectURL(draft.file);const url=img.src;const clean=()=>URL.revokeObjectURL(url);img.addEventListener('load',clean,{once:true});img.addEventListener('error',clean,{once:true});preview.append(img)}
+   else {const button=el('button',undefined,'profile-artwork-tile');button.type='button';button.setAttribute('aria-label','Preview artwork');button.append(profileArtworkImage(item.fileId,item.title));button.addEventListener('click',()=>openProfileArtworkLightbox(item.fileId,item.title,button));preview.append(button)}
+   const title=el('input');title.maxLength=150;title.value=item.title;title.placeholder='Optional caption';title.setAttribute('aria-label','Artwork caption');title.addEventListener('input',()=>{item.title=title.value;dirty=true});
+   const buttons=flexBar(),up=action('↑',()=>move(index,-1)),down=action('↓',()=>move(index,1)),remove=action('Remove',()=>{if(!confirm('Remove this artwork from this version? The original file will not be deleted.'))return;items.splice(index,1);pending.delete(item.id);dirty=true;redraw()});
+   up.disabled=index===0;down.disabled=index===items.length-1;up.setAttribute('aria-label','Move artwork up');down.setAttribute('aria-label','Move artwork down');remove.classList.add('profile-delete');
+   const replace=el('input');replace.type='file';replace.accept=file.accept;replace.setAttribute('aria-label','Replace artwork');replace.addEventListener('change',()=>{const selected=replace.files?.[0];if(!selected)return;if(!validPlotImage(selected)){report('Choose a supported image up to 5 MB.');replace.value='';return}pending.set(item.id,{file:selected,id:crypto.randomUUID()});dirty=true;redraw()});
+   buttons.append(up,down,remove);controls.append(title,workspaceField('Replace image',replace),buttons);card.append(preview,controls);list.append(card)
+  })
+ }
+ function move(index,delta){const next=index+delta;if(next<0||next>=items.length)return;[items[index],items[next]]=[items[next],items[index]];dirty=true;redraw()}
+ file.addEventListener('change',()=>{let rejected=0;for(const image of file.files||[]){if(!validPlotImage(image)){rejected++;continue}const id=crypto.randomUUID(),fileId=crypto.randomUUID();items.push({id,fileId,title:''});pending.set(id,{file:image,id:fileId});dirty=true}file.value='';redraw();if(rejected)report('Some files were skipped. Use supported images up to 5 MB.');else status.hidden=true});
+ async function persist(){
+  if(busy||!alive(view,user))return;if(!dirty){back();return}
+  busy=true;const enabled=[...body.querySelectorAll('button,input')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving artwork…');
+  try{
+   const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
+   if(fresh.$updatedAt!==row.$updatedAt){report('This profile changed elsewhere. Reopen it before saving to avoid overwriting changes.');return}
+   if(!Object.hasOwn(fresh,'characterVersions')){report('The characterVersions column is missing.');return}
+   for(const item of items){const upload=pending.get(item.id);if(upload){item.fileId=await uploadPlotImage(upload.file,upload.id);if(!alive(view,user))return}}
+   target.profileArtwork=readProfileArtwork(items);const json=JSON.stringify(model);
+   if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
+   const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
+   if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is retained here; uploaded originals remain in private storage.');return}
+   await request(profilePath(row.$id),'PATCH',{data:{characterVersions:json}});if(alive(view,user)){dirty=false;back()}
+  }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}
+  finally{busy=false;enabled.forEach(n=>n.disabled=false)}
+ }
+ redraw()
+}
+
 function expandableProfileSection(key,label,content,expanded,onToggle){
  const section=el('details',undefined,'profile-info-card profile-expandable');
  section.dataset.section=key;section.open=expanded;
@@ -587,6 +668,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   if(details.childElementCount)layout.append(details);else if(hasArtwork)layout.classList.add('art-only');
   if(layout.childElementCount)body.append(layout);
   if(!hasArtwork)body.append(characterCreatorCredit(row));
+  const gallery=profileArtworkGallery(row);if(gallery)body.append(gallery);
   }
   draw();void listTags().then(result=>{if(alive(view,user)){tags=result;body.querySelector('.profile-tags')?.replaceWith(profileTags(original,tags))}}).catch(()=>{if(alive(view,user)){tagFailed=true;body.querySelector('.profile-tags')?.replaceWith(profileTags(original,[],true))}});
  }catch(e){if(alive(view,user)){status.textContent=charsError(e);if(!status.isConnected)body.append(status)}}
@@ -674,7 +756,7 @@ function editor(row){
   const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';
   const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null;
   const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
-  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton)});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton)}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
+  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton)});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton,action('Edit artwork',()=>{if(!saving&&confirm('Open artwork management? Unsaved profile text changes will be discarded.'))editProfileArtwork(row,'1','normal')}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
   const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row);const lifeModel=readCharacterVersions(row);let lifeChanged=false;const lifePicker=lifeStatusPicker(lifeModel.arcs['1']?.lifeStatus,value=>{if(lifeModel.invalid)return;lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal'};lifeModel.arcs['1'].lifeStatus=value;lifeChanged=true});if(lifeModel.invalid)lifePicker.disabled=true;
   for(const [key,label,limit] of fields){
     const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
@@ -742,8 +824,8 @@ async function loadPortrait(node){
     if(!imageTypes.has(blob.type.split(';')[0]))throw Error('Unexpected image type');
     if(!node.isConnected||portraitNodes.get(node)!==state||authorized?.$id!==state.user)return;
     const url=URL.createObjectURL(blob);state.url=url;const img=el('img');img.alt=node.classList.contains('creator-header-avatar')||node.classList.contains('creator-avatar-preview')?'':node.classList.contains('showcase-figure')?'Full-body character artwork':node.classList.contains('plot-decoration')||node.classList.contains('plot-wallpaper')||node.classList.contains('plot-preview-image')?'':'Character portrait';img.style.cssText='width:100%;height:100%;object-fit:'+(node.classList.contains('showcase-figure')?'contain':'cover')+';position:absolute;inset:0';
-    img.addEventListener('error',()=>{img.remove();URL.revokeObjectURL(url);state.url='';node.title='Portrait could not be decoded.'},{once:true});img.addEventListener('load',()=>{if(node.classList.contains('showcase-figure'))node.classList.add('has-art')},{once:true});img.src=url;node.append(img)
-  }catch{if(node.isConnected)node.title='Portrait unavailable. Check artwork permissions and try refreshing.'}
+    img.addEventListener('error',()=>{img.remove();URL.revokeObjectURL(url);state.url='';node.title='Portrait could not be decoded.'},{once:true});img.addEventListener('load',()=>{if(node.classList.contains('showcase-figure'))node.classList.add('has-art')},{once:true});if(node.classList.contains('profile-gallery-image')){img.alt=state.artTitle||'Artwork';img.style.cssText='display:block;width:100%;height:auto;object-fit:contain';img.addEventListener('load',()=>node.querySelector('.profile-gallery-loading')?.remove(),{once:true});img.addEventListener('error',()=>{const label=node.querySelector('.profile-gallery-loading');if(label)label.textContent='Artwork unavailable'},{once:true})}img.src=url;node.append(img)
+  }catch{if(node.isConnected){node.title='Portrait unavailable. Check artwork permissions and try refreshing.';const label=node.querySelector('.profile-gallery-loading');if(label)label.textContent='Artwork unavailable'}}
 }
 const plotDefaults=[
  {id:'mainstory',name:'Story',description:'The central storyline',icon:'book',motif:'city'},
@@ -1594,6 +1676,7 @@ neonTheme.textContent += "\n.profile-name-line{display:flex;align-items:baseline
 neonTheme.textContent += "\n.profile-facts>.life-status-badge{flex:0 0 50px;min-height:52px;align-self:stretch}\n.life-status-badge{display:grid;place-items:center;box-sizing:border-box;color:var(--life-color);border:1px solid currentColor;background:color-mix(in srgb,var(--life-color) 12%,#242729);box-shadow:0 0 6px color-mix(in srgb,var(--life-color) 16%,transparent);width:50px;min-height:52px}\n.life-status-badge svg{width:37px;height:37px;display:block}\n.life-status-picker{border:1px solid var(--head);padding:12px;min-width:0}\n.life-status-picker legend{color:var(--cyan);font:20px var(--heading)}\n.life-status-options{display:flex;flex-wrap:wrap;gap:14px}\n.life-status-options .life-status-choice{display:grid;justify-items:center;gap:6px;padding:6px 9px;background:transparent;border:1px solid transparent;color:#bbc4d0;box-shadow:none;font:14px var(--body)}\n.life-status-choice.selected{border-color:var(--cyan);background:#26343d;color:white}\n.life-status-choice.selected .life-status-badge{box-shadow:0 0 10px color-mix(in srgb,var(--life-color) 35%,transparent)}\n@media(max-width:600px){.profile-facts>.life-status-badge{flex-basis:42px;width:42px}.profile-facts>.life-status-badge svg{width:30px;height:30px}}\n";
 neonTheme.textContent += "\n/* Symmetric identity facts: match the two-column information panels below. */\n.profile-details{container-type:inline-size}\n.profile-facts{--fact-square:64px;--fact-gap:12px;display:grid;grid-template-columns:var(--fact-square) minmax(0,1fr) minmax(0,1fr) var(--fact-square);grid-template-areas:\"gender pronouns age life\";gap:var(--fact-gap);align-items:center;width:100%;min-width:0}\n.profile-facts>.profile-gender,.profile-facts>.life-status-badge{box-sizing:border-box;width:var(--fact-square);height:var(--fact-square);min-width:0;min-height:0;max-width:none;aspect-ratio:1/1;align-self:center;justify-self:center;display:grid;place-items:center}\n.profile-facts>.profile-gender .gender-symbol,.profile-facts>.life-status-badge svg{width:36px;height:36px;display:block}\n.profile-facts>.profile-fact{box-sizing:border-box;min-width:0;min-height:var(--fact-square);height:100%;padding:8px 14px;align-content:center;gap:4px}\n.profile-details>.profile-point-grid{gap:12px}\n.profile-facts.no-gender{grid-template-columns:var(--fact-square) minmax(0,1fr) minmax(0,1fr) var(--fact-square)}\n@container (max-width:380px){.profile-facts{--fact-square:48px;--fact-gap:8px}.profile-facts>.profile-fact{padding:6px 8px}.profile-facts>.profile-gender .gender-symbol,.profile-facts>.life-status-badge svg{width:29px;height:29px}.profile-details>.profile-point-grid{gap:8px}}\n@container (max-width:270px){.profile-facts{grid-template-columns:var(--fact-square) minmax(0,1fr) var(--fact-square);grid-template-areas:\"gender pronouns life\" \". age .\";align-items:stretch}.profile-facts.no-gender{grid-template-columns:var(--fact-square) minmax(0,1fr) var(--fact-square)}}\n";
 neonTheme.textContent += "\n/* Native, keyboard-accessible accordion sections. Artwork and adaptive layout can build on these. */\n.section .profile-expandable{min-width:0;overflow-wrap:anywhere}\n.section .profile-expandable:not([open]){background:transparent}\n.section .profile-section-summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;min-width:0;padding:9px 14px;font:26px var(--heading);background:#403562;color:#d6d7ff;text-shadow:none}\n.section .profile-section-summary::-webkit-details-marker{display:none}\n.section .profile-section-summary::marker{content:''}\n.section .profile-section-summary:focus-visible{outline:2px solid var(--cyan);outline-offset:-3px}\n.section .profile-section-summary:hover{filter:brightness(1.13)}\n.profile-section-toggle{display:block;position:relative;width:18px;height:18px;flex:0 0 18px}\n.profile-section-toggle::before,.profile-section-toggle::after{content:'';position:absolute;left:2px;right:2px;top:8px;height:2px;background:currentColor;border-radius:1px}\n.profile-section-toggle::after{transform:rotate(90deg)}\n.profile-expandable[open]>.profile-section-summary>.profile-section-toggle::after{transform:rotate(0)}\n.profile-section-content{min-width:0}\nhtml[data-paradox-theme=custom] .section .profile-section-summary{background:var(--head);color:var(--cyan)}\n";
+neonTheme.textContent += "\n/* Additional artwork: natural aspect ratios and a reusable private image viewer. */\n.section .profile-artwork-gallery{margin-top:24px;min-width:0}\n.section .profile-artwork-gallery>h2{font:26px var(--heading);color:#d6d7ff;text-align:left;background:none;border:0;border-bottom:1px solid #6b617e;padding:0 0 10px;margin:0 0 18px}\n.profile-artwork-grid{columns:3;column-gap:18px}\n.profile-artwork-tile{display:block;width:100%;min-width:0;break-inside:avoid;padding:0;border:0;background:transparent;color:inherit;cursor:zoom-in;text-align:center;margin:0 0 18px}\n.profile-artwork-tile:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}\n.profile-gallery-image{min-width:0;width:100%;position:relative}\n.profile-gallery-image img{max-width:100%;height:auto}\n.profile-gallery-loading{display:block;padding:18px 4px;color:var(--ink);font:14px var(--body)}\n.profile-art-caption{display:block;font:14px/1.5 var(--body);padding:6px;overflow-wrap:anywhere;white-space:pre-wrap;text-align:center}\ndialog.profile-art-lightbox{width:max-content;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);box-sizing:border-box;padding:40px 14px 14px;background:#232729;color:#fff;border:1px solid var(--cyan);overflow:auto}\ndialog.profile-art-lightbox::backdrop{background:#08080be0}\n.profile-art-lightbox .profile-gallery-image img{width:auto!important;height:auto!important;max-width:calc(100vw - 64px);max-height:calc(100dvh - 130px);object-fit:contain;margin:auto}\n.profile-art-close{position:absolute;top:3px;right:9px;border:0;background:transparent;color:var(--cyan);font:30px/1 var(--body);cursor:pointer;padding:3px 8px}\n.profile-art-upload-label{display:grid;gap:8px;margin:16px 0;color:var(--cyan)}\n.profile-art-edit-list{display:grid;gap:16px;margin:20px 0}\n.profile-art-edit-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start;gap:18px;border:1px solid #566a7d;background:#26313b;padding:14px}\n.profile-art-edit-preview img{max-width:100%;max-height:260px;object-fit:contain}\n.profile-art-edit-controls{display:grid;gap:10px;min-width:0}\n.profile-art-edit-controls input{min-width:0;width:100%}\nhtml[data-paradox-theme=custom] .profile-art-edit-card{background:var(--panel)}\n@media(max-width:700px){.profile-artwork-grid{columns:2}.profile-art-edit-card{grid-template-columns:1fr}}\n@media(max-width:400px){.profile-artwork-grid{columns:1}}\n";
 void initialize();
 
 
