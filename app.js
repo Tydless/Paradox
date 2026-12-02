@@ -1182,28 +1182,96 @@ function relationshipSelectMood(entry,id){
  const mood=relationshipMoods.find(m=>m[0]===id);if(!mood)return false;
  entry.mood=mood[0];entry.moodColor=mood[3];entry.symbolLibraryId=null;entry.motion=true;return true
 }
+
+/* 9.5.1: existing root relationship records are Arc I. Later arcs are
+   explicit snapshots. The root overview owns the reusable artwork library. */
+function readRelationshipArcOverviews(value){
+ if(value==null)return {};
+ if(typeof value!=='object'||Array.isArray(value))throw Error('Invalid relationship arc overviews');
+ const out={};
+ for(const id of ['2','3','4'])if(value[id]!=null){const v=readRelationshipOverview(value[id]);delete v.library;out[id]=v}
+ return out
+}
+function readRelationshipArcPairs(value){
+ if(value==null)return {};
+ if(typeof value!=='object'||Array.isArray(value))throw Error('Invalid relationship arc pairs');
+ const out={};
+ for(const id of ['2','3','4'])if(value[id]!=null)out[id]=readRelationshipPairs(value[id],id);
+ return out
+}
+function relationshipArcOverview(model,arc='1'){
+ const raw=arc==='1'?model.relationshipOverview:model.relationshipArcOverviews?.[arc];
+ const cfg=readRelationshipOverview(raw)||newRelationshipOverview();
+ cfg.library=readRelationshipLibrary(model.relationshipOverview?.library);
+ return cfg
+}
+function relationshipArcConfigured(model,arc){
+ return arc==='1'?!!model.relationshipOverview:!!model.relationshipArcOverviews?.[arc]
+}
+function relationshipArcPairList(model,arc='1'){
+ return readRelationshipPairs(arc==='1'?model.relationshipPairs:model.relationshipArcPairs?.[arc],arc)
+}
+function relationshipSaveArcOverview(model,arc,value){
+ const cfg=readRelationshipOverview(value);
+ const root=arc==='1'?cfg:relationshipArcOverview(model,'1');
+ root.library=readRelationshipLibrary(cfg.library);
+ model.relationshipOverview=root;
+ model.relationshipArcOverviews=readRelationshipArcOverviews(model.relationshipArcOverviews);
+ if(arc!=='1'){delete cfg.library;model.relationshipArcOverviews[arc]=cfg}
+}
+function relationshipSaveArcPair(model,arc,value){
+ const list=relationshipArcPairList(model,arc).filter(p=>p.targetId!==value.targetId);
+ list.push(readRelationshipPairs([value],arc)[0]);
+ if(arc==='1')model.relationshipPairs=list;
+ else{model.relationshipArcPairs=readRelationshipArcPairs(model.relationshipArcPairs);model.relationshipArcPairs[arc]=list}
+}
+function relationshipCopyArcOverview(model,source,arc){
+ if(source===arc||!relationshipArcConfigured(model,source))return null;
+ return relationshipArcOverview(model,source)
+}
+function relationshipCopyArcPair(model,source,arc,targetId){
+ if(source===arc)return null;
+ const pair=relationshipArcPairList(model,source).find(p=>p.targetId===targetId);
+ return pair?{...pair,spoiler:arc!=='1',timeline:[]}:null
+}
+function relationshipPresent(row,arc){
+ if(!row)return false;const model=readCharacterVersions(row);return !model.invalid&&!!model.arcs[arc]?.enabled
+}
+function relationshipAllLibraryUsage(model,draft,arc,id){
+ return relationshipLibraryUsage(draft,id)+characterArcs.reduce((n,[key])=>n+(key!==arc?relationshipLibraryUsage(relationshipArcOverview(model,key),id):0),0)
+}
+function relationshipClearLibraryAcrossArcs(model,draft,arc,id){
+ relationshipRemoveLibraryAsset(draft,id);
+ for(const [key] of characterArcs){
+  if(key===arc)continue;
+  const cfg=key==='1'?model.relationshipOverview:model.relationshipArcOverviews?.[key];
+  if(cfg){if(cfg.defaultReactionLibraryId===id)cfg.defaultReactionLibraryId=null;for(const e of cfg.entries)for(const k of ['reactionLibraryId','portraitLibraryId','symbolLibraryId'])if(e[k]===id)e[k]=null}
+ }
+}
+function relationshipArcLabel(arc){return characterArcs.find(([id])=>id===arc)?.[1]||'Arc '+arc}
+
 function relationshipPairOwner(a,b){return a<b?a:b}
-function readRelationshipPairs(value){
+function readRelationshipPairs(value,arc='1'){
  if(value==null)return [];
  if(!Array.isArray(value))throw Error('Invalid shared relationship data');
  const seen=new Set();return value.map(p=>{
   if(!p||typeof p.targetId!=='string'||!/^[a-zA-Z0-9._-]{1,36}$/.test(p.targetId)||seen.has(p.targetId))throw Error('Invalid shared pair');
-  seen.add(p.targetId);return {targetId:p.targetId,dynamic:relationshipText(p.dynamic,10000),artwork:readProfileArtwork(p.artwork)}
+  seen.add(p.targetId);return {targetId:p.targetId,dynamic:relationshipText(p.dynamic,10000),artwork:readProfileArtwork(p.artwork),spoiler:typeof p.spoiler==='boolean'?p.spoiler:arc!=='1',timeline:readBackstoryBlocks(p.timeline)}
  })
 }
-function relationshipShared(a,b){
+function relationshipShared(a,b,arc='1'){
  if(!a||!b)return null;const owner=relationshipPairOwner(a.$id,b.$id)===a.$id?a:b,other=owner===a?b:a;
  const model=readCharacterVersions(owner);if(model.invalid)return null;
- return model.relationshipPairs?.find(p=>p.targetId===other.$id)||null
+ return relationshipArcPairList(model,arc).find(p=>p.targetId===other.$id)||null
 }
-function relationshipReverse(target,ownerId){
- return target?readCharacterVersions(target).relationshipOverview?.entries.find(e=>e.targetId===ownerId)||null:null
+function relationshipReverse(target,ownerId,arc='1'){
+ return relationshipPresent(target,arc)?relationshipArcOverview(readCharacterVersions(target),arc).entries.find(e=>e.targetId===ownerId)||null:null
 }
-function relationshipListEntries(owner,cfg,rows){
- const result=[...cfg.entries],seen=new Set(result.map(e=>e.targetId));
+function relationshipListEntries(owner,cfg,rows,arc='1',editing=false){
+ const result=cfg.entries.filter(e=>editing||relationshipPresent(rows.get(e.targetId),arc)),seen=new Set(result.map(e=>e.targetId));
  for(const target of rows.values()){
   if(target.$id===owner.$id||seen.has(target.$id))continue;
-  const reverse=relationshipReverse(target,owner.$id);
+  const reverse=relationshipReverse(target,owner.$id,arc);
   if(reverse){result.push({targetId:target.$id,status:'',quote:'',color:'#ff83ef',reactionId:null,...relationshipPerspective(),incoming:true});seen.add(target.$id)}
  }
  return result
@@ -1219,7 +1287,7 @@ function relationshipDetailPortrait(row,name,color,entry,arc,modal,preview=false
  if(!preview){button.type='button';button.disabled=!row;button.setAttribute('aria-label','Go to '+name+' profile')}else button.classList.add('relationship-portrait-preview');
  if(!p.motion)animated.classList.add('still');
 
- const cfg=libraryConfig||(row?readCharacterVersions(row).relationshipOverview:null),portrait=relationshipLibraryAsset(cfg,p.portraitLibraryId,'art'),customSymbol=relationshipLibraryAsset(cfg,p.symbolLibraryId,'symbol');
+ const cfg=libraryConfig||(row?relationshipArcOverview(readCharacterVersions(row),arc):null),portrait=relationshipLibraryAsset(cfg,p.portraitLibraryId,'art'),customSymbol=relationshipLibraryAsset(cfg,p.symbolLibraryId,'symbol');
  const face=portrait&&(portrait.fileId||pending?.has('library/'+portrait.id))?relationshipLibraryFrame(portrait,pending):portraitImage(row?relationshipPortraitRow(row,arc):{name:'?'},'profile');
  face.classList.add('relationship-detail-face');if(portrait&&(portrait.fileId||pending?.has('library/'+portrait.id)))face.classList.add('relationship-library-face');animated.append(face);
  const hasCustom=customSymbol&&(customSymbol.fileId||pending?.has('library/'+customSymbol.id));
@@ -1242,8 +1310,8 @@ function relationshipDetailMeters(name,color,entry){
  return col
 }
 function renderRelationshipDetail(row,target,entry,arc,modal,onBack){
- const reverse=relationshipReverse(target,row.$id),shared=relationshipShared(row,target),leftColor=reverse?.color||'#ed52e4',rightColor=entry.color||'#f4ac52';
- const leftName=row.name||'Unnamed character',rightName=target?.name||'Unavailable character';
+ const reverse=relationshipReverse(target,row.$id,arc),shared=relationshipShared(row,target,arc),leftColor=reverse?.color||'#ed52e4',rightColor=entry.color||'#f4ac52';
+ const leftName=relationshipPortraitRow(row,arc).name||'Unnamed character',rightName=target?relationshipPortraitRow(target,arc).name||'Unnamed character':'Unavailable character';
  const shell=el('div',undefined,'relationship-detail-shell'),title=el('h2','Details'),body=el('div',undefined,'relationship-detail-scroll'),header=el('div',undefined,'relationship-detail-header'),arrows=el('div',undefined,'relationship-detail-arrows');
  const forward=el('div',undefined,'relationship-direction forward'),backward=el('div',undefined,'relationship-direction backward');
  forward.style.color=leftColor;backward.style.color=rightColor;
@@ -1268,7 +1336,7 @@ async function editRelationshipShared(row,target,arc,form){
  let owner,model;
  try{owner=await request(profilePath(ownerId));if(!alive(view,user))return;model=readCharacterVersions(owner);if(model.invalid||!Object.hasOwn(owner,'characterVersions'))throw Error('Invalid owner data')}
  catch(e){if(alive(view,user)){status.textContent='Shared relationship data could not be loaded safely.';body.append(action('Back',back))}return}
- const draft=readRelationshipPairs(model.relationshipPairs).find(p=>p.targetId===otherId)||{targetId:otherId,dynamic:'',artwork:[]},pending=new Map();
+ let draft=relationshipArcPairList(model,arc).find(p=>p.targetId===otherId)||{targetId:otherId,dynamic:'',artwork:[],spoiler:arc!=='1',timeline:[]};const pending=new Map();
  let busy=false,dirty=false;
  const top=flexBar(),bottom=flexBar(),list=el('div',undefined,'ability-editor-list'),text=el('textarea');text.rows=5;text.maxLength=10000;text.value=draft.dynamic;
  const report=t=>{status.hidden=false;status.textContent=t},mark=()=>{dirty=true;status.hidden=true};
@@ -1278,7 +1346,19 @@ async function editRelationshipShared(row,target,arc,form){
  const upload=el('input');upload.type='file';upload.multiple=true;upload.accept='.jpg,.jpeg,.png,.webp,.gif';upload.setAttribute('aria-label','Add relationship artwork');
  upload.addEventListener('change',()=>{if(busy)return;const files=[...upload.files];if(files.some(f=>!validPlotImage(f))){report('Choose images up to 5 MB each.');upload.value='';return}
   for(const file of files){const id=crypto.randomUUID(),fileId=crypto.randomUUID();draft.artwork.push({id,fileId,title:''});pending.set(id,{file,id:fileId})}upload.value='';mark();draw()});
- body.append(el('h3',(row.name||'Character')+' & '+(target.name||'Character')),top,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles.'),workspaceField('Add illustrations',upload),list,bottom);status.hidden=true;
+ 
+ const arcCopy=el('div',undefined,'relationship-arc-copy'),spoiler=el('input');spoiler.type='checkbox';spoiler.checked=draft.spoiler;
+ const spoilerLabel=el('label',' Mark this arc page as a spoiler');spoilerLabel.prepend(spoiler);spoiler.addEventListener('change',()=>{draft.spoiler=spoiler.checked;mark()});
+ const sources=characterArcs.filter(([id])=>Number(id)<Number(arc)&&relationshipArcPairList(model,id).some(p=>p.targetId===otherId));
+ if(sources.length){
+  const select=el('select');for(const [id,label] of sources){const o=el('option',label);o.value=id;select.append(o)}select.value=sources.at(-1)[0];
+  arcCopy.append(workspaceField('Copy shared description & artwork from',select),action('Copy shared state',()=>{
+   if(busy||!confirm('Replace this arc’s shared description and artwork with a copy? Timeline events in this arc will be kept. Save to apply.'))return;
+   const copied=relationshipCopyArcPair(model,select.value,arc,otherId);if(!copied)return;
+   pending.clear();draft={...copied,timeline:draft.timeline,spoiler:draft.spoiler};text.value=draft.dynamic;spoiler.checked=draft.spoiler;mark();draw()
+  }))
+ }
+ body.append(el('h3',(relationshipPortraitRow(row,arc).name||'Character')+' & '+(relationshipPortraitRow(target,arc).name||'Character')+' · '+relationshipArcLabel(arc)),top,arcCopy,spoilerLabel,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles in this arc only.'),workspaceField('Add illustrations',upload),list,bottom);status.hidden=true;
  function draw(){
   list.replaceChildren();
   draft.artwork.forEach((item,index)=>{
@@ -1297,8 +1377,7 @@ async function editRelationshipShared(row,target,arc,form){
   try{
    const fresh=await request(profilePath(ownerId));if(!alive(view,user))return;
    if(fresh.$updatedAt!==owner.$updatedAt){report('The shared record’s profile changed elsewhere. Reopen before saving. Your draft is retained.');return}
-   const value=readRelationshipPairs([draft])[0];model.relationshipPairs=readRelationshipPairs(model.relationshipPairs).filter(p=>p.targetId!==otherId);
-   if(value.dynamic.trim()||value.artwork.length)model.relationshipPairs.push(value);
+   relationshipSaveArcPair(model,arc,draft);
    const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
    for(const file of pending.values()){await uploadPlotImage(file.file,file.id);if(!alive(view,user))return}
    const latest=await request(profilePath(ownerId));if(!alive(view,user))return;
@@ -1328,14 +1407,14 @@ function relationshipMove(entries,index,delta){
  [entries[index],entries[next]]=[entries[next],entries[index]];return true
 }
 function relationshipPortraitRow(row,arc){
- const model=readCharacterVersions(row),chosen=model.arcs[arc]?.enabled?arc:model.defaultArc;
- return resolveCharacterVariant(row,model,chosen,'normal')
+ const model=readCharacterVersions(row);
+ return row&&model.arcs[arc]?.enabled&&!model.invalid?resolveCharacterVariant(row,model,arc,'normal'):{name:'Unavailable character'}
 }
 function relationshipMatches(entry,row,term){
  return [row?.name,row?.nickname,entry.status].some(v=>String(v||'').toLowerCase().includes(term.trim().toLowerCase()))
 }
 function relationshipOverviewSection(original,arc,form,model,host,view,user){
- const cfg=model.relationshipOverview,section=el('details',undefined,'profile-info-card profile-expandable relationship-launch-section');
+ const cfg=relationshipArcOverview(model,arc),section=el('details',undefined,'profile-info-card profile-expandable relationship-launch-section');
  section.dataset.section='relationships';const heading=el('summary',undefined,'profile-section-summary');
  heading.append(el('span','Relationships'),el('span','↗','relationship-launch-icon'));
  heading.setAttribute('aria-haspopup','dialog');heading.addEventListener('click',e=>{e.preventDefault();openRelationshipOverview(original,arc,form,cfg,host,view,user,heading)});
@@ -1392,11 +1471,11 @@ function openRelationshipOverview(row,arc,form,value,host,view,user,trigger){
  function draw(){
   if(mode!=='list'||closed)return;
   list.replaceChildren();buttons.clear();
-  const connections=relationshipListEntries(row,cfg,rows),matches=connections.filter(e=>relationshipMatches(e,rows.get(e.targetId),search.value));
+  const connections=relationshipListEntries(row,cfg,rows,arc),matches=connections.filter(e=>relationshipMatches(e,relationshipPortraitRow(rows.get(e.targetId),arc),search.value));
   for(const entry of matches){
    const target=rows.get(entry.targetId),resolved=target?relationshipPortraitRow(target,arc):null;
    const b=el('button',undefined,'relationship-list-row');b.type='button';b.style.setProperty('--relationship-color',entry.color);
-   const info=el('div',undefined,'relationship-list-copy');info.append(el('strong',target?.name||'Unavailable character'),el('span',entry.status||(entry.incoming?'Perspective not specified':'Relationship not specified')));
+   const info=el('div',undefined,'relationship-list-copy');info.append(el('strong',resolved?.name||'Unavailable character'),el('span',entry.status||(entry.incoming?'Perspective not specified':'Relationship not specified')));
    const face=portraitImage(resolved||{name:'?'},'profile');face.classList.add('relationship-list-portrait');
    b.append(info,face);b.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')react(entry)});b.addEventListener('focus',()=>react(entry));b.addEventListener('click',()=>detail(entry));list.append(b);buttons.set(entry.targetId,b)
   }
@@ -1408,13 +1487,13 @@ function openRelationshipOverview(row,arc,form,value,host,view,user,trigger){
  void listCharacters().then(data=>{if(closed||!alive(view,user))return;rows=new Map(data.map(r=>[r.$id,r]));draw()}).catch(e=>{if(!closed&&alive(view,user)){status.textContent=charsError(e);list.replaceChildren(status)}})
 }
 function relationshipEditorLink(row,arc,form,canLeave){
- const group=el('section',undefined,'inventory-editor-links'),cfg=readCharacterVersions(row).relationshipOverview;
+ const group=el('section',undefined,'inventory-editor-links'),cfg=relationshipArcOverview(readCharacterVersions(row),arc);
  group.append(el('h3','Relationships'),el('p',cfg?.entries.length?cfg.entries.length+' connection'+(cfg.entries.length===1?'':'s'):'No connections configured yet.'),action('Edit relationships',()=>{if(canLeave())void editRelationshipOverview(row,arc,form)}));return group
 }
 async function editRelationshipOverview(row,arc='1',form='normal'){
  if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit relationships'),model=readCharacterVersions(row),back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid){body.append(el('p','Stored character version data could not be read safely.'),action('Back',back));return}
- const draft=readRelationshipOverview(model.relationshipOverview)||newRelationshipOverview(),pending=new Map();
+ let draft=relationshipArcOverview(model,arc);const pending=new Map();
  let dirty=false,busy=false,characters=[];
  const status=el('p','','notice'),top=flexBar(),bottom=flexBar(),settings=el('section',undefined,'ability-editor-card relationship-settings'),entries=el('div',undefined,'ability-editor-list'),library=el('section',undefined,'ability-editor-card relationship-library-editor'),addBar=el('div',undefined,'relationship-add-bar'),choose=el('select');
  status.hidden=true;status.setAttribute('role','status');choose.setAttribute('aria-label','Character to connect');
@@ -1422,7 +1501,29 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
  const mark=()=>{dirty=true;status.hidden=true};
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved relationship changes?')))back()};
  for(const bar of [top,bottom])bar.append(action('Save relationships',()=>void persist()),action('Cancel',leave));
- body.append(el('h3',row.name||'Character'),top,status,el('p','Customize the relationship overview. These connections belong to the character, not an individual transformation.'),settings,library,el('h3','Connections'),addBar,entries,bottom);
+ 
+ const arcPanel=el('section',undefined,'ability-editor-card relationship-arc-editor'),copyPanel=el('div',undefined,'relationship-arc-copy');
+ const arcTabs=characterArcButtons(arc,id=>!!model.arcs[id]?.enabled,id=>{
+  if(busy||id===arc||dirty&&!confirm('Discard unsaved relationship changes before changing arcs?'))return;
+  void editRelationshipOverview(row,id,'normal')
+ });
+ arcPanel.append(el('h3','Relationship story arc'),arcTabs,el('p',relationshipArcLabel(arc)+' · '+(relationshipArcConfigured(model,arc)?'Saved state':'No saved state yet')),copyPanel);
+ const sources=characterArcs.filter(([id])=>Number(id)<Number(arc)&&relationshipArcConfigured(model,id));
+ if(sources.length){
+  const select=el('select');for(const [id,label] of sources){const o=el('option',label);o.value=id;select.append(o)}select.value=sources.at(-1)[0];
+  copyPanel.append(workspaceField('Copy overview and own perspectives from',select),action('Copy arc state',()=>{
+   if(busy||!confirm('Replace this arc’s overview and your character’s perspectives with independent copies? Existing shared descriptions, artwork and the other character’s perspectives will not change. Save to apply.'))return;
+   const copied=relationshipCopyArcOverview(model,select.value,arc);if(!copied)return;
+   copied.library=draft.library;
+   for(const key of [...pending.keys()])if(!key.startsWith('library/'))pending.delete(key);
+   draft=copied;mark();drawSettings();drawEntries();drawLibrary()
+  }))
+ }
+ if(arc!=='1')copyPanel.append(action('Start from scratch',()=>{
+  if(busy||!confirm('Clear this arc’s overview and your character’s perspectives? The shared expression library, other arcs and shared relationship records are retained. Save to apply.'))return;
+  const kept=draft.library;draft=newRelationshipOverview();draft.library=kept;for(const key of [...pending.keys()])if(!key.startsWith('library/'))pending.delete(key);mark();drawSettings();drawEntries();drawLibrary()
+ }));
+ body.append(el('h3',relationshipPortraitRow(row,arc).name||'Character'),top,status,arcPanel,el('p','Relationships belong to the selected story arc, not an individual transformation. The reusable expression library is shared across all arcs.'),settings,library,el('h3','Connections'),addBar,entries,bottom);
  function field(obj,key,label,limit,multiline=false){
   const input=el(multiline?'textarea':'input');input.maxLength=limit;input.value=obj[key];if(multiline)input.rows=3;
   input.addEventListener('input',()=>{obj[key]=input.value;mark()});return workspaceField(label,input)
@@ -1483,11 +1584,11 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
     const card=el('div',undefined,'relationship-library-card'),name=field(a,'name','Name',100),nameInput=name.querySelector('input');
     nameInput.addEventListener('input',()=>{for(const option of body.querySelectorAll('option[data-library-asset]'))if(option.dataset.libraryAsset===a.id)option.textContent=a.name.trim()||'Unnamed artwork'});
     const remove=action('Remove from library',()=>{
-     if(busy)return;const count=relationshipLibraryUsage(draft,a.id);
-     if(!confirm(count?'Remove this artwork from the library and clear its '+count+' assignment(s)? Existing individual artwork and original uploaded files are retained.':'Remove this library artwork? The original uploaded file is retained.'))return;
-     pending.delete('library/'+a.id);relationshipRemoveLibraryAsset(draft,a.id);mark();drawLibrary();refreshLibraryConsumers()
+     if(busy)return;const count=relationshipAllLibraryUsage(model,draft,arc,a.id);
+     if(!confirm(count?'Remove this artwork from the library and clear its '+count+' assignment(s) across all arcs? Existing individual artwork and original uploaded files are retained.':'Remove this library artwork? The original uploaded file is retained.'))return;
+     pending.delete('library/'+a.id);relationshipClearLibraryAcrossArcs(model,draft,arc,a.id);mark();drawLibrary();refreshLibraryConsumers()
     });remove.classList.add('profile-delete');
-    card.append(name,imageField(a,'fileId','library/'+a.id,kind==='symbol'?'Decoration image (transparent PNG recommended)':'Illustration image',()=>{drawLibrary();refreshLibraryConsumers()}),el('small',relationshipLibraryUsage(draft,a.id)+' assignment(s)'),remove);grid.append(card)
+    card.append(name,imageField(a,'fileId','library/'+a.id,kind==='symbol'?'Decoration image (transparent PNG recommended)':'Illustration image',()=>{drawLibrary();refreshLibraryConsumers()}),el('small',relationshipAllLibraryUsage(model,draft,arc,a.id)+' assignment(s) across arcs'),remove);grid.append(card)
    }
    if(!grid.childElementCount)grid.append(el('p','No artwork added yet.'))
   }
@@ -1507,20 +1608,20 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
  addBar.append(workspaceField('Connect an existing character',choose),add);
  function populate(){
   choose.replaceChildren();const blank=el('option','Choose character…');blank.value='';choose.append(blank);
-  for(const c of characters.filter(c=>c.$id!==row.$id&&!draft.entries.some(e=>e.targetId===c.$id)).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')))){const opt=el('option',c.name||'Unnamed character');opt.value=c.$id;choose.append(opt)}
+  for(const c of characters.filter(c=>c.$id!==row.$id&&relationshipPresent(c,arc)&&!draft.entries.some(e=>e.targetId===c.$id)).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')))){const opt=el('option',c.name||'Unnamed character');opt.value=c.$id;choose.append(opt)}
   add.disabled=true
  }
  choose.addEventListener('change',()=>{add.disabled=busy||!choose.value});
  function drawEntries(){
 
   entries.replaceChildren();populate();
-  for(const incoming of relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c]))).filter(e=>e.incoming)){
+  for(const incoming of relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true).filter(e=>e.incoming)){
    const target=characters.find(c=>c.$id===incoming.targetId),card=el('section',undefined,'ability-editor-card');
    card.append(el('h3',target?.name||'Character'),el('p','This character already has a connection to yours. Your perspective is not yet configured.'),action('Set your perspective',()=>{if(busy)return;const {incoming:unused,...entry}=incoming;draft.entries.push(entry);mark();drawEntries()}),action('Edit shared description & artwork',()=>{if(!busy&&target){if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)}}));entries.append(card)
   }
   for(const [index,entry] of draft.entries.entries()){
    const target=characters.find(c=>c.$id===entry.targetId),card=el('section',undefined,'ability-editor-card relationship-entry-editor'),head=el('div',undefined,'relationship-entry-head'),bar=flexBar();
-   const face=portraitImage(target?relationshipPortraitRow(target,arc):{name:'?'},'profile');face.classList.add('relationship-list-portrait');head.append(face,el('h3',target?.name||'Unavailable character'));
+   const face=portraitImage(target?relationshipPortraitRow(target,arc):{name:'?'},'profile');face.classList.add('relationship-list-portrait');head.append(face,el('h3',target?relationshipPortraitRow(target,arc).name||'Unnamed character':'Unavailable character'));if(target&&!relationshipPresent(target,arc))card.append(el('p','This character has no enabled version in this arc; this connection is hidden from the viewer.'));
    const up=action('Move up',()=>{if(!busy&&relationshipMove(draft.entries,index,-1)){mark();drawEntries()}}),down=action('Move down',()=>{if(!busy&&relationshipMove(draft.entries,index,1)){mark();drawEntries()}});
    up.disabled=index===0;down.disabled=index===draft.entries.length-1;
    const remove=action('Remove connection',()=>{if(busy||!confirm('Remove your character’s perspective? If the other character still has a connection, it will remain visible with your perspective unspecified. Shared artwork and description are retained. Save to apply.'))return;pending.delete('entry/'+entry.targetId);draft.entries.splice(index,1);mark();drawEntries();drawLibrary()});remove.classList.add('profile-delete');
@@ -1588,7 +1689,17 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
    }
    drawMeters();
    perspective.append(el('h3','Your character’s perspective'),workspaceField('Emotional decorations',mood),moodColor,customDecoration,portraitPicker,motionLabel,preview,el('h4','Barometers'),el('small','Standard barometers always use the same colors on both sides. Custom barometers retain your chosen colors.'),meterList,meterAddBar,field(entry,'hidden','Hidden thoughts & feelings',10000,true));
-   const shared=action('Edit shared description & artwork',()=>{if(busy||!target)return;if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)});shared.disabled=!target;
+
+   const earlier=characterArcs.filter(([id])=>Number(id)<Number(arc)&&relationshipArcOverview(model,id).entries.some(e=>e.targetId===entry.targetId));
+   if(earlier.length){
+    const select=el('select'),line=el('div',undefined,'relationship-arc-copy');for(const [id,label] of earlier){const o=el('option',label);o.value=id;select.append(o)}select.value=earlier.at(-1)[0];
+    line.append(workspaceField('Copy this perspective from',select),action('Copy perspective',()=>{
+     if(busy||!confirm('Replace only this perspective in '+relationshipArcLabel(arc)+'? Save to apply.'))return;
+     const copied=relationshipArcOverview(model,select.value).entries.find(e=>e.targetId===entry.targetId);if(!copied)return;
+     pending.delete('entry/'+entry.targetId);draft.entries[index]=copied;mark();drawEntries();drawLibrary()
+    }));card.append(line)
+   }
+   const shared=action('Edit shared description & artwork',()=>{if(busy||!target)return;if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)});shared.disabled=!target||!relationshipPresent(target,arc);
    card.append(head,field(entry,'status','Relationship status',120),field(entry,'quote','Speech bubble dialogue',500,true),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),perspective,shared,bar);
    entries.append(card)
   }
@@ -1606,7 +1717,7 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
    for(const a of value.library){a.name=a.name.trim();const file=pending.get('library/'+a.id);if(file)a.fileId=file.id}
    if(pending.has('neutral'))value.artId=pending.get('neutral').id;if(pending.has('background'))value.backgroundId=pending.get('background').id;
    for(const e of value.entries){const file=pending.get('entry/'+e.targetId);if(file)e.reactionId=file.id}
-   model.relationshipOverview=value;const json=JSON.stringify(model);
+   relationshipSaveArcOverview(model,arc,value);const json=JSON.stringify(model);
    if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
    for(const item of pending.values()){await uploadPlotImage(item.file,item.id);if(!alive(view,user))return}
    const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
@@ -1634,7 +1745,7 @@ function readCharacterVersions(row){
    arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks),abilityEntries:readAbilities(a.abilityEntries),inventory:readInventory(a.inventory),rightSideViewId:validEmotionSheetId(a.rightSideViewId)}:{})}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
-  return {arcs,defaultArc:arcs[p.defaultArc]?.enabled?p.defaultArc:first[0],relationshipOverview:readRelationshipOverview(p.relationshipOverview),relationshipPairs:readRelationshipPairs(p.relationshipPairs)}
+  return {arcs,defaultArc:arcs[p.defaultArc]?.enabled?p.defaultArc:first[0],relationshipOverview:readRelationshipOverview(p.relationshipOverview),relationshipPairs:readRelationshipPairs(p.relationshipPairs,'1'),relationshipArcOverviews:readRelationshipArcOverviews(p.relationshipArcOverviews),relationshipArcPairs:readRelationshipArcPairs(p.relationshipArcPairs)}
  }catch{return {...fallback,invalid:true}}
 }
 function resolveCharacterVariant(row,v,arc,form='normal'){
@@ -3191,6 +3302,7 @@ neonTheme.textContent += "\n/* 9.3: compact relationship detail window, animated
 neonTheme.textContent += "\n/* Keep each portrait's idle motion independent of its emotional decoration. */\n.relationship-portrait-sway:not(.still){animation:relationship-sway 3s ease-in-out infinite;animation-play-state:running;transform-origin:50% 50%}\n.relationship-detail-person:last-child .relationship-portrait-sway:not(.still){animation-delay:-1.5s}\n.relationship-portrait-sway:not(.still) .relationship-mood-symbol{animation-play-state:running}\n.relationship-portrait-sway.still,.relationship-portrait-sway.still .relationship-mood-symbol{animation:none}\n.relationship-animation-preview{display:grid;justify-items:center;gap:14px;padding:14px 12px 22px;background:#242628;border:1px solid #465762;min-height:145px}\n.relationship-animation-preview .relationship-detail-person{width:100%;max-width:180px}\n.relationship-animation-preview .relationship-portrait-preview{cursor:default}\n.relationship-animation-preview .relationship-portrait-preview:hover{transform:none}\n.relationship-animation-preview small{color:#b6c1cc;text-align:center}\n@media(prefers-reduced-motion:reduce){.relationship-portrait-sway:not(.still),.relationship-portrait-sway:not(.still) .relationship-mood-symbol{animation:none}}\n";
 neonTheme.textContent += "\n/* Relationship meter presets: fixed palette, flexible custom metrics. */\n.relationship-meter-add-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;min-width:0}\n.relationship-meter-add-bar .workspace-field{flex:1 1 155px;min-width:0}\n.relationship-meter-add-bar select{width:100%;max-width:100%}\n.relationship-meter-add-bar .action{margin:0}\n.relationship-meter-fixed{display:flex;align-items:center;gap:8px;flex:1 1 180px;min-width:0;flex-wrap:wrap;padding:6px 0}\n.relationship-meter-fixed strong{color:#e3e5e9;font-size:14px}\n.relationship-meter-fixed small{color:#9aa8b4;font-size:11px}\n.relationship-meter-swatch{width:15px;height:15px;border-radius:3px;flex-shrink:0;border:1px solid #ffffff44}\n";
 neonTheme.textContent += "\n/* Phase 9.4: reusable expressions and transparent custom decoration artwork. */\n.relationship-library-editor{display:grid;gap:12px;min-width:0}\n.relationship-library-editor h3,.relationship-library-editor h4,.relationship-library-editor p{margin:0}\n.relationship-library-editor h4{color:var(--cyan)}\n.relationship-library-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:end}\n.relationship-library-actions .workspace-field{flex:1 1 200px;min-width:0}\n.relationship-library-actions .action{margin:0}\n.relationship-library-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}\n.relationship-library-card{display:grid;align-content:start;gap:8px;padding:10px;border:1px solid #465762;min-width:0;background:#242e37}\n.relationship-library-card .relationship-image-field img{max-height:160px;width:100%;object-fit:contain}\n.relationship-library-picker{display:grid;gap:6px;min-width:0}\n.relationship-library-picker select,.relationship-library-actions select{width:100%;max-width:100%}\n.relationship-library-sample{max-width:150px;min-width:0}\n.relationship-library-sample img{max-height:100px;object-fit:contain}\n.relationship-library-sample[hidden]{display:none}\n.relationship-detail-face.relationship-library-face{position:relative;display:grid;place-items:center;aspect-ratio:1;overflow:hidden;background:#27232f;width:100%;height:100%}\n.relationship-library-face img{position:absolute!important;inset:0;width:100%!important;height:100%!important;object-fit:contain!important}\n.relationship-library-face .profile-gallery-loading,.relationship-custom-symbol .profile-gallery-loading{font-size:0}\n.relationship-custom-symbol{display:block;width:26px;height:26px;text-shadow:none}\n.relationship-custom-symbol.mood-2,.relationship-custom-symbol.mood-3{width:18px;height:18px}\n.relationship-custom-symbol>.profile-gallery-image{position:absolute;inset:0;width:100%;height:100%;background:transparent!important;overflow:visible}\n.relationship-custom-symbol img{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain!important;filter:none}\n";
+neonTheme.textContent += "\n/* 9.5.1: arc-specific relationship editing, shared artwork library. */\n.relationship-arc-editor{display:grid;gap:10px;min-width:0}\n.relationship-arc-editor h3,.relationship-arc-editor p{margin:0}\n.relationship-arc-copy{display:flex;flex-wrap:wrap;gap:8px;align-items:end;min-width:0}\n.relationship-arc-copy:empty{display:none}\n.relationship-arc-copy .workspace-field{flex:1 1 190px;min-width:0}\n.relationship-arc-copy select{width:100%;max-width:100%}\n.relationship-arc-copy .action{margin:0}\n";
 void initialize();
 
 
