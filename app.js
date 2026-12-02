@@ -542,7 +542,7 @@ function readInventory(value){
  const layout=(p,i=0)=>({...position(p),scale:Math.max(.01,num(p?.scale,1)),rotation:num(p?.rotation,0),layer:Number.isSafeInteger(p?.layer)?p.layer:i});
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:null;
  const b=value.bag;
- return {capacity:value.capacity,layoutVersion:value.layoutVersion===1?1:0,canvasHeight:Math.min(400,Math.max(45,num(value.canvasHeight,65))),customDrop:value.customDrop===true,bag:{name:str(b.name),description:str(b.description),closedImageId:validEmotionSheetId(b.closedImageId),openImageId:validEmotionSheetId(b.openImageId),layout:layout(b.layout),glow:color(b.glow),dropArea:{...position(b.dropArea),width:Math.max(.01,num(b.dropArea?.width,.4)),height:Math.max(.01,num(b.dropArea?.height,.4))},infoPosition:position(b.infoPosition)},items:value.items.map((i,index)=>({id:i.id,name:str(i.name),description:str(i.description),imageId:validEmotionSheetId(i.imageId),stored:i.stored!==false,layout:layout(i.layout,index),infoPosition:position(i.infoPosition),customInfo:i.customInfo===true}))};
+ return {capacity:value.capacity,layoutVersion:value.layoutVersion===1?1:0,canvasHeight:Math.min(400,Math.max(45,num(value.canvasHeight,65))),customDrop:value.customDrop===true,bag:{name:str(b.name),description:str(b.description),closedImageId:validEmotionSheetId(b.closedImageId),openImageId:validEmotionSheetId(b.openImageId),layout:layout(b.layout),glow:color(b.glow),dropArea:{...position(b.dropArea),width:Math.max(.01,num(b.dropArea?.width,.4)),height:Math.max(.01,num(b.dropArea?.height,.4))},infoPosition:position(b.infoPosition)},items:value.items.map((i,index)=>({id:i.id,name:str(i.name),description:str(i.description),imageId:validEmotionSheetId(i.imageId),stored:i.stored!==false,layout:layout(i.layout,index),infoPosition:position(i.infoPosition),customInfo:i.customInfo===true,glow:color(i.glow)}))};
 }
 function newInventory(){return readInventory({capacity:3,bag:{name:'Bag'},items:[]})}
 function inventoryCounter(inventory){
@@ -575,7 +575,11 @@ function inventoryStageLayout(stage,draft){
 function inventoryOrderedObjects(draft){
  return [{id:'bag',object:draft.bag},...draft.items.map(item=>({id:item.id,object:item}))].sort((a,b)=>a.object.layout.layer-b.object.layout.layer)
 }
+function inventoryApplyGlow(node,object){
+ if(object.glow)node.style.setProperty('--inventory-glow',object.glow);else node.style.removeProperty('--inventory-glow');
+}
 function inventoryPlaceObject(node,object,isBag,z){
+ inventoryApplyGlow(node,object);
  const p=object.layout,scale=inventoryClamp(p.scale,.25,2);
  node.style.left=inventoryClamp(p.x,0,1)*100+'%';node.style.top=inventoryClamp(p.y,0,1)*100+'%';
  node.style.width=((isBag?36.6:20.5)*scale)+'%';node.style.height='auto';node.style.maxWidth='none';
@@ -648,7 +652,7 @@ function inventoryContent(row){
   // The same uploaded artwork can cover both states; do not download it twice.
   closedLayer.classList.add('inventory-bag-shared');
  }else openLayer.append(art(openId,'bag','Open bag'));
- bag.append(closedLayer,openLayer);
+ bag.append(closedLayer,openLayer);inventoryApplyGlow(bag,inventory.bag);
  const bagGroup=el('div',undefined,'inventory-bag-group'),bagActions=el('div',undefined,'inventory-bag-actions');
  const openClose=action('Open',toggleBag),unpack=action('Unpack',unpackBag);
  bagActions.append(openClose,unpack);bagGroup.append(bag,bagActions);stage.append(bagGroup);
@@ -659,7 +663,7 @@ function inventoryContent(row){
   const button=el('button',undefined,'inventory-object inventory-item-object');button.type='button';
   button.setAttribute('aria-label','Inspect '+(item.name||'item'));button.title=item.name||'Item';
   const picture=art(item.imageId,'item',item.name||'Item');
-  picture.setAttribute('aria-hidden','true');button.append(picture);
+  picture.setAttribute('aria-hidden','true');button.append(picture);inventoryApplyGlow(button,item);
   // Temporary staggered display. These positions are deliberately not saved;
   // 8.3 will expose the authored per-object layout coordinates.
   const rowIndex=Math.floor(index/2),column=index%2;
@@ -985,6 +989,12 @@ function editInventoryLayout(row,arc='1',form='normal'){
   }
   const obj=objectFor(selected);
   panel.append(slider('Size',25,200,5,Math.round(inventoryClamp(obj.layout.scale,.25,2)*100),v=>{obj.layout.scale=v/100}),slider('Rotation',-180,180,1,inventoryClamp(obj.layout.rotation,-180,180),v=>{obj.layout.rotation=v},'°'));
+  const glowRow=el('div',undefined,'inventory-glow-controls'),glow=el('input');glow.type='color';glow.value=obj.glow||'#25dde8';glow.setAttribute('aria-label','Object glow color');
+  const glowValue=el('small',obj.glow||'Default theme color'),defaultGlow=action('Use default',()=>{if(busy)return;obj.glow=null;mark();paint();controls()});
+  defaultGlow.disabled=!obj.glow;
+  glow.addEventListener('input',()=>{if(busy)return;obj.glow=glow.value;glowValue.textContent=obj.glow;defaultGlow.disabled=false;mark();paint()});
+  glowRow.append(workspaceField('Glow color',glow),glowValue,defaultGlow);
+  panel.append(glowRow);
   const layer=el('div',undefined,'inventory-layout-mode-buttons'),order=inventoryOrderedObjects(draft),idx=order.findIndex(v=>v.id===selected);
   const backLayer=action('Send backward',()=>{if(inventoryReorder(draft,selected,-1)){mark();paint();controls()}}),frontLayer=action('Bring forward',()=>{if(inventoryReorder(draft,selected,1)){mark();paint();controls()}});
   backLayer.disabled=idx===0;frontLayer.disabled=idx===order.length-1;layer.append(backLayer,frontLayer);
@@ -2665,6 +2675,7 @@ neonTheme.textContent += "\n/* Inventory profile polish: presentation only, edit
 neonTheme.textContent += "\n/* Phase 8.4: per-version inventory management. */\n.inventory-copy-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;min-width:0}\n.inventory-copy-bar .workspace-field{flex:1 1 240px;min-width:0}\n.inventory-copy-bar select{width:100%;min-width:0;max-width:100%}\n.inventory-copy-bar .action{margin:0}\n.inventory-editor-links p,.inventory-editor-links small{margin:0;overflow-wrap:anywhere}\n.inventory-copy-notice{border-left:2px solid var(--cyan);padding:8px 12px;color:var(--cyan)}\n";
 neonTheme.textContent += "\n/* Side turnaround: two subordinate choices and two independent uploads. */\n.turnaround-side-tabs{display:flex;justify-content:center;gap:6px;padding:0 6%;align-items:center}\n.turnaround-side-tabs[hidden]{display:none!important}\n.profile-turnaround .turnaround-side-tabs .turnaround-button{font-size:15px;padding:3px 12px;min-width:0;width:auto}\n.image-dialog-side-grid,.version-side-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}\n.image-dialog-side-column{display:grid;gap:9px;min-width:0}\n.image-dialog-side-column h3{margin:0;color:var(--cyan);font-size:21px;text-align:center}\n.image-dialog-side-column .image-dialog-preview{width:100%;max-width:none;min-width:0;justify-self:stretch}\n.image-dialog-side-column .showcase-figure,.image-dialog-side-column .image-dialog-preview>img{width:100%;height:clamp(180px,36vh,340px);aspect-ratio:auto;object-fit:contain;display:block}\n.image-dialog-side-column input{width:100%;min-width:0;max-width:100%;font-size:13px}\n.image-dialog-side-actions{display:flex;gap:8px;flex-wrap:wrap}\n.image-dialog-side-actions .action{min-width:0;font-size:15px;padding:6px 9px;margin:0}\n.image-dialog-side-column small{overflow-wrap:anywhere}\n.version-side-group{grid-column:1/-1;min-width:0}\n.version-side-group h3{margin:0 0 8px;color:var(--cyan)}\n@media(max-width:520px){.image-dialog-side-grid,.version-side-grid{grid-template-columns:1fr}}\n";
 neonTheme.textContent += "\n/* Turnaround navigation: active artwork view glows, idle views are subdued. */\n.profile-turnaround .turnaround-button:not(:disabled){background:color-mix(in srgb,var(--panel,#282d35) 90%,var(--cyan) 10%);color:#b6c1cc;border-color:#56606c;box-shadow:none;opacity:1}\n.profile-turnaround .turnaround-button:not(:disabled):hover{background:color-mix(in srgb,var(--panel,#282d35) 78%,var(--cyan) 22%);color:var(--cyan);border-color:var(--cyan);box-shadow:none}\n.profile-turnaround .turnaround-button.selected:not(:disabled),.profile-turnaround .turnaround-button.selected:not(:disabled):hover{background:color-mix(in srgb,var(--panel,#282d35) 72%,var(--cyan) 28%);color:var(--cyan);border-color:var(--cyan);box-shadow:0 0 8px color-mix(in srgb,var(--cyan) 48%,transparent),inset 0 0 6px color-mix(in srgb,var(--cyan) 13%,transparent);opacity:1}\n.profile-turnaround .turnaround-button:disabled{background:#282d35;color:#84909e;border-color:#48525e;box-shadow:none;opacity:.5;cursor:default}\n.profile-turnaround .turnaround-button:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}\n";
+neonTheme.textContent += "\n/* Inventory glow customization: per-object color with theme default fallback. */\n.inventory-stage .inventory-object{--object-glow:var(--inventory-glow,var(--cyan,#25dde8))}\n.inventory-stage .inventory-object:hover,.inventory-stage .inventory-object:focus-visible,.inventory-stage .inventory-object.inventory-selected{filter:drop-shadow(0 0 5px var(--object-glow)) drop-shadow(0 0 9px color-mix(in srgb,var(--object-glow) 42%,transparent))}\n.inventory-stage .inventory-item-object.inventory-dragging{filter:drop-shadow(0 0 7px var(--object-glow))}\n.inventory-stage .inventory-bag-object.inventory-drop-ready{filter:drop-shadow(0 0 7px #ff35d5) drop-shadow(0 0 12px var(--object-glow))}\n.inventory-layout-canvas .inventory-layout-object.inventory-layout-selected{outline-color:var(--object-glow);filter:drop-shadow(0 0 5px var(--object-glow)) drop-shadow(0 0 9px color-mix(in srgb,var(--object-glow) 42%,transparent))}\n.inventory-glow-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}\n.inventory-glow-controls .workspace-field{flex:1 1 80px;min-width:0}\n.inventory-glow-controls input[type=color]{width:100%;height:34px;padding:2px;cursor:pointer}\n.inventory-glow-controls small{overflow-wrap:anywhere}\n";
 void initialize();
 
 
