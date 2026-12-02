@@ -1140,14 +1140,47 @@ function relationshipReadMeter(m){
 function relationshipAvailableMeterPresets(meters){
  return relationshipMeterPresets.filter(([name])=>!meters.some(m=>relationshipMeterPreset(m.name)?.[0]===name))
 }
+
+/* Phase 9.4: character-local reusable artwork, referenced by stable library IDs. */
+function readRelationshipLibrary(value){
+ if(!Array.isArray(value))return [];
+ const seen=new Set(),result=[];
+ for(const a of value){
+  if(!a||!validEmotionSheetId(a.id)||seen.has(a.id)||!['art','symbol'].includes(a.kind))continue;
+  seen.add(a.id);result.push({id:a.id,kind:a.kind,name:relationshipText(a.name,100),fileId:validEmotionSheetId(a.fileId)})
+ }
+ return result
+}
+function relationshipLibraryAsset(cfg,id,kind){
+ return id?cfg?.library?.find(a=>a.id===id&&a.kind===kind)||null:null
+}
+function relationshipReactionArt(cfg,entry){
+ return relationshipLibraryAsset(cfg,entry?.reactionLibraryId,'art')?.fileId||entry?.reactionId||relationshipLibraryAsset(cfg,cfg?.defaultReactionLibraryId,'art')?.fileId||cfg?.artId||null
+}
+function relationshipRemoveLibraryAsset(cfg,id){
+ cfg.library=cfg.library.filter(a=>a.id!==id);
+ if(cfg.defaultReactionLibraryId===id)cfg.defaultReactionLibraryId=null;
+ for(const entry of cfg.entries)for(const key of ['reactionLibraryId','portraitLibraryId','symbolLibraryId'])if(entry[key]===id)entry[key]=null
+}
+function relationshipLibraryUsage(cfg,id){
+ return Number(cfg.defaultReactionLibraryId===id)+cfg.entries.reduce((n,e)=>n+['reactionLibraryId','portraitLibraryId','symbolLibraryId'].filter(k=>e[k]===id).length,0)
+}
+function relationshipLibraryFrame(asset,pending=null){
+ const file=pending?.get('library/'+asset.id);
+ if(!file)return profileArtworkImage(asset.fileId,asset.name||'Expression artwork');
+ const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=asset.name||'Expression artwork';
+ const url=URL.createObjectURL(file.file),release=()=>URL.revokeObjectURL(url);
+ img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame
+}
+
 function relationshipPerspective(value={}){
  const mood=relationshipMoods.find(m=>m[0]===value.mood)||relationshipMoods[0];
  return {meters:Array.isArray(value.meters)?value.meters.filter(m=>m&&typeof m==='object').slice(0,30).map(relationshipReadMeter):[],
- hidden:relationshipText(value.hidden,10000),mood:mood[0],moodColor:relationshipColor(value.moodColor,mood[3]),motion:value.motion!==false}
+ hidden:relationshipText(value.hidden,10000),mood:mood[0],moodColor:relationshipColor(value.moodColor,mood[3]),motion:value.motion!==false,reactionLibraryId:validEmotionSheetId(value.reactionLibraryId),portraitLibraryId:validEmotionSheetId(value.portraitLibraryId),symbolLibraryId:validEmotionSheetId(value.symbolLibraryId)}
 }
 function relationshipSelectMood(entry,id){
  const mood=relationshipMoods.find(m=>m[0]===id);if(!mood)return false;
- entry.mood=mood[0];entry.moodColor=mood[3];entry.motion=true;return true
+ entry.mood=mood[0];entry.moodColor=mood[3];entry.symbolLibraryId=null;entry.motion=true;return true
 }
 function relationshipPairOwner(a,b){return a<b?a:b}
 function readRelationshipPairs(value){
@@ -1179,14 +1212,22 @@ function relationshipNavigate(row,arc,modal){
  if(!row)return;modal.close();const hash='#characters/profile/'+encodeURIComponent(row.$id);
  if(location.hash!==hash)history.pushState(null,'',hash);void openCharacter(row.$id,arc,'normal')
 }
-function relationshipDetailPortrait(row,name,color,entry,arc,modal,preview=false){
+function relationshipDetailPortrait(row,name,color,entry,arc,modal,preview=false,libraryConfig=null,pending=null){
  const p=relationshipPerspective(entry||{}),mood=relationshipMoods.find(m=>m[0]===p.mood)||relationshipMoods[0],wrap=el('div',undefined,'relationship-detail-person');
  wrap.style.setProperty('--person-color',color);
  const label=el('h3',name),button=el(preview?'div':'button',undefined,'relationship-portrait-button'),animated=el('span',undefined,'relationship-portrait-sway'),tooltip=el('span','To Profile','relationship-profile-tooltip');
  if(!preview){button.type='button';button.disabled=!row;button.setAttribute('aria-label','Go to '+name+' profile')}else button.classList.add('relationship-portrait-preview');
  if(!p.motion)animated.classList.add('still');
- const face=portraitImage(row?relationshipPortraitRow(row,arc):{name:'?'},'profile');face.classList.add('relationship-detail-face');animated.append(face);
- if(mood[2])for(let i=0;i<4;i++){const symbol=el('span',mood[2],'relationship-mood-symbol mood-'+i);symbol.style.color=p.moodColor;symbol.setAttribute('aria-hidden','true');animated.append(symbol)}
+
+ const cfg=libraryConfig||(row?readCharacterVersions(row).relationshipOverview:null),portrait=relationshipLibraryAsset(cfg,p.portraitLibraryId,'art'),customSymbol=relationshipLibraryAsset(cfg,p.symbolLibraryId,'symbol');
+ const face=portrait&&(portrait.fileId||pending?.has('library/'+portrait.id))?relationshipLibraryFrame(portrait,pending):portraitImage(row?relationshipPortraitRow(row,arc):{name:'?'},'profile');
+ face.classList.add('relationship-detail-face');if(portrait&&(portrait.fileId||pending?.has('library/'+portrait.id)))face.classList.add('relationship-library-face');animated.append(face);
+ const hasCustom=customSymbol&&(customSymbol.fileId||pending?.has('library/'+customSymbol.id));
+ if(hasCustom||mood[2])for(let i=0;i<4;i++){
+  const symbol=el('span',hasCustom?undefined:mood[2],'relationship-mood-symbol mood-'+i);
+  if(hasCustom){symbol.classList.add('relationship-custom-symbol');symbol.append(relationshipLibraryFrame(customSymbol,pending))}else symbol.style.color=p.moodColor;
+  symbol.setAttribute('aria-hidden','true');animated.append(symbol)
+ }
  button.append(animated);if(!preview){button.append(tooltip);button.addEventListener('click',()=>relationshipNavigate(row,arc,modal))}wrap.append(label,button);return wrap
 }
 function relationshipDetailMeters(name,color,entry){
@@ -1279,7 +1320,7 @@ function readRelationshipOverview(value){
   seen.add(e.targetId);
   return {targetId:e.targetId,status:str(e.status,120),quote:str(e.quote,500),color:color(e.color,'#ff83ef'),reactionId:validEmotionSheetId(e.reactionId),...relationshipPerspective(e)}
  });
- return {artId:validEmotionSheetId(value.artId),backgroundId:validEmotionSheetId(value.backgroundId),backgroundTop:color(value.backgroundTop,'#360d46'),backgroundBottom:color(value.backgroundBottom,'#b52da9'),neutralQuote:str(value.neutralQuote,500),typing:value.typing!==false,entries}
+ return {artId:validEmotionSheetId(value.artId),backgroundId:validEmotionSheetId(value.backgroundId),backgroundTop:color(value.backgroundTop,'#360d46'),backgroundBottom:color(value.backgroundBottom,'#b52da9'),neutralQuote:str(value.neutralQuote,500),typing:value.typing!==false,library:readRelationshipLibrary(value.library),defaultReactionLibraryId:validEmotionSheetId(value.defaultReactionLibraryId),entries}
 }
 function newRelationshipOverview(){return readRelationshipOverview({entries:[]})}
 function relationshipMove(entries,index,delta){
@@ -1336,7 +1377,7 @@ function openRelationshipOverview(row,arc,form,value,host,view,user,trigger){
  }
  function react(entry){
   active=entry?.targetId||null;
-  showArt(entry?.reactionId||cfg.artId||null);typeQuote(entry?.quote||cfg.neutralQuote);
+  showArt(relationshipReactionArt(cfg,entry));typeQuote(entry?.quote||cfg.neutralQuote);
   for(const [id,b] of buttons){b.classList.toggle('selected',id===active);b.setAttribute('aria-current',id===active?'true':'false')}
  }
 
@@ -1363,7 +1404,7 @@ function openRelationshipOverview(row,arc,form,value,host,view,user,trigger){
   react(matches.find(e=>e.targetId===active)||matches[0]||null)
  }
  search.addEventListener('input',draw);
- showArt(cfg.artId);typeQuote(cfg.neutralQuote);modal.showModal();close.focus();
+ showArt(relationshipReactionArt(cfg,null));typeQuote(cfg.neutralQuote);modal.showModal();close.focus();
  void listCharacters().then(data=>{if(closed||!alive(view,user))return;rows=new Map(data.map(r=>[r.$id,r]));draw()}).catch(e=>{if(!closed&&alive(view,user)){status.textContent=charsError(e);list.replaceChildren(status)}})
 }
 function relationshipEditorLink(row,arc,form,canLeave){
@@ -1375,13 +1416,13 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
  if(model.invalid){body.append(el('p','Stored character version data could not be read safely.'),action('Back',back));return}
  const draft=readRelationshipOverview(model.relationshipOverview)||newRelationshipOverview(),pending=new Map();
  let dirty=false,busy=false,characters=[];
- const status=el('p','','notice'),top=flexBar(),bottom=flexBar(),settings=el('section',undefined,'ability-editor-card relationship-settings'),entries=el('div',undefined,'ability-editor-list'),addBar=el('div',undefined,'relationship-add-bar'),choose=el('select');
+ const status=el('p','','notice'),top=flexBar(),bottom=flexBar(),settings=el('section',undefined,'ability-editor-card relationship-settings'),entries=el('div',undefined,'ability-editor-list'),library=el('section',undefined,'ability-editor-card relationship-library-editor'),addBar=el('div',undefined,'relationship-add-bar'),choose=el('select');
  status.hidden=true;status.setAttribute('role','status');choose.setAttribute('aria-label','Character to connect');
  const report=t=>{status.hidden=false;status.textContent=t};
  const mark=()=>{dirty=true;status.hidden=true};
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved relationship changes?')))back()};
  for(const bar of [top,bottom])bar.append(action('Save relationships',()=>void persist()),action('Cancel',leave));
- body.append(el('h3',row.name||'Character'),top,status,el('p','Customize the relationship overview. These connections belong to the character, not an individual transformation.'),settings,el('h3','Connections'),addBar,entries,bottom);
+ body.append(el('h3',row.name||'Character'),top,status,el('p','Customize the relationship overview. These connections belong to the character, not an individual transformation.'),settings,library,el('h3','Connections'),addBar,entries,bottom);
  function field(obj,key,label,limit,multiline=false){
   const input=el(multiline?'textarea':'input');input.maxLength=limit;input.value=obj[key];if(multiline)input.rows=3;
   input.addEventListener('input',()=>{obj[key]=input.value;mark()});return workspaceField(label,input)
@@ -1402,12 +1443,62 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
   if(change||obj[key])fieldset.append(action('Remove image',()=>{if(busy)return;pending.delete(slot);obj[key]=null;mark();redraw()}));
   return fieldset
  }
+
+ function libraryPicker(obj,key,kind,label,fallback,changed=()=>{}){
+  const wrap=el('div',undefined,'relationship-library-picker'),select=el('select'),sample=el('div',undefined,'relationship-library-sample');
+  select.setAttribute('aria-label',label);
+  const none=el('option',fallback);none.value='';select.append(none);
+  for(const a of draft.library.filter(a=>a.kind===kind)){
+   const option=el('option',a.name.trim()||'Unnamed artwork');option.value=a.id;option.dataset.libraryAsset=a.id;select.append(option)
+  }
+  select.value=relationshipLibraryAsset(draft,obj[key],kind)?obj[key]:'';
+  function drawSample(){
+   sample.replaceChildren();const a=relationshipLibraryAsset(draft,select.value,kind);sample.hidden=!a;
+   if(a&&(a.fileId||pending.has('library/'+a.id)))sample.append(relationshipLibraryFrame(a,pending));
+   else if(a)sample.append(el('small','Upload an image in the library first.'))
+  }
+  select.addEventListener('change',()=>{if(busy)return;obj[key]=select.value||null;mark();drawSample();changed()});
+  wrap.append(workspaceField(label,select),sample);drawSample();return wrap
+ }
+ function refreshLibraryConsumers(){drawSettings();drawEntries()}
+ function drawLibrary(){
+  library.replaceChildren(el('h3','Reusable expression library'),el('p','Upload artwork once, then use it in multiple relationships. Illustrations can be used as overview reactions or detail portraits. Decorations are repeated around the animated portrait.'));
+  const add=el('div',undefined,'relationship-library-actions');
+  for(const [kind,label] of [['art','+ Add illustration'],['symbol','+ Add decoration']]){
+   const b=action(label,()=>{if(busy||draft.library.length>=120)return;draft.library.push({id:crypto.randomUUID(),kind,name:'',fileId:null});mark();drawLibrary();refreshLibraryConsumers()});b.disabled=draft.library.length>=120;add.append(b)
+  }
+  library.append(add);
+  const oldImages=[{id:draft.artId,name:'Default reaction'},...draft.entries.map(e=>({id:e.reactionId,name:'Reaction to '+(characters.find(c=>c.$id===e.targetId)?.name||'character')}))].filter(a=>a.id&&!draft.library.some(b=>b.kind==='art'&&b.fileId===a.id));
+  const distinct=[...new Map(oldImages.map(a=>[a.id,a])).values()];
+  if(distinct.length){
+   const select=el('select'),blank=el('option','Choose existing artwork…');blank.value='';select.append(blank);
+   for(const a of distinct){const o=el('option',a.name);o.value=a.id;select.append(o)}
+   const reuse=action('Add existing artwork',()=>{if(busy||draft.library.length>=120)return;const a=distinct.find(a=>a.id===select.value);if(!a)return;draft.library.push({id:crypto.randomUUID(),kind:'art',name:a.name,fileId:a.id});mark();drawLibrary();refreshLibraryConsumers()});
+   reuse.disabled=true;select.addEventListener('change',()=>{reuse.disabled=busy||!select.value||draft.library.length>=120});
+   const importBar=el('div',undefined,'relationship-library-actions');importBar.append(workspaceField('Reuse an already uploaded reaction',select),reuse);library.append(importBar)
+  }
+  for(const [kind,label] of [['art','Reaction illustrations & chibi portraits'],['symbol','Custom emotional decorations']]){
+   const grid=el('div',undefined,'relationship-library-grid');library.append(el('h4',label),grid);
+   for(const a of draft.library.filter(x=>x.kind===kind)){
+    const card=el('div',undefined,'relationship-library-card'),name=field(a,'name','Name',100),nameInput=name.querySelector('input');
+    nameInput.addEventListener('input',()=>{for(const option of body.querySelectorAll('option[data-library-asset]'))if(option.dataset.libraryAsset===a.id)option.textContent=a.name.trim()||'Unnamed artwork'});
+    const remove=action('Remove from library',()=>{
+     if(busy)return;const count=relationshipLibraryUsage(draft,a.id);
+     if(!confirm(count?'Remove this artwork from the library and clear its '+count+' assignment(s)? Existing individual artwork and original uploaded files are retained.':'Remove this library artwork? The original uploaded file is retained.'))return;
+     pending.delete('library/'+a.id);relationshipRemoveLibraryAsset(draft,a.id);mark();drawLibrary();refreshLibraryConsumers()
+    });remove.classList.add('profile-delete');
+    card.append(name,imageField(a,'fileId','library/'+a.id,kind==='symbol'?'Decoration image (transparent PNG recommended)':'Illustration image',()=>{drawLibrary();refreshLibraryConsumers()}),el('small',relationshipLibraryUsage(draft,a.id)+' assignment(s)'),remove);grid.append(card)
+   }
+   if(!grid.childElementCount)grid.append(el('p','No artwork added yet.'))
+  }
+ }
+
  function drawSettings(){
   settings.replaceChildren(el('h3','Overview appearance'),field(draft,'neutralQuote','Default speech bubble (optional)',500,true));
   const typing=el('input');typing.type='checkbox';typing.checked=draft.typing;typing.addEventListener('change',()=>{draft.typing=typing.checked;mark()});const label=el('label',' Animate speech bubble text');label.prepend(typing);
   const colors=el('div',undefined,'relationship-editor-colors');colors.append(color(draft,'backgroundTop','Gradient top'),color(draft,'backgroundBottom','Gradient bottom'));
-  const images=el('div',undefined,'relationship-editor-images');images.append(imageField(draft,'artId','neutral','Default reaction illustration',drawSettings),imageField(draft,'backgroundId','background','Optional background image',drawSettings));
-  settings.append(label,colors,images)
+  const images=el('div',undefined,'relationship-editor-images');images.append(imageField(draft,'artId','neutral','Default reaction illustration',()=>{drawSettings();drawLibrary()}),imageField(draft,'backgroundId','background','Optional background image',drawSettings));
+  settings.append(label,colors,images,libraryPicker(draft,'defaultReactionLibraryId','art','Default reaction from library','Use uploaded default / full-body artwork',()=>drawLibrary()))
  }
  const add=action('+ Add connection',()=>{
   if(busy||!choose.value||draft.entries.some(e=>e.targetId===choose.value)||!characters.some(c=>c.$id===choose.value))return;
@@ -1432,7 +1523,7 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
    const face=portraitImage(target?relationshipPortraitRow(target,arc):{name:'?'},'profile');face.classList.add('relationship-list-portrait');head.append(face,el('h3',target?.name||'Unavailable character'));
    const up=action('Move up',()=>{if(!busy&&relationshipMove(draft.entries,index,-1)){mark();drawEntries()}}),down=action('Move down',()=>{if(!busy&&relationshipMove(draft.entries,index,1)){mark();drawEntries()}});
    up.disabled=index===0;down.disabled=index===draft.entries.length-1;
-   const remove=action('Remove connection',()=>{if(busy||!confirm('Remove your character’s perspective? If the other character still has a connection, it will remain visible with your perspective unspecified. Shared artwork and description are retained. Save to apply.'))return;pending.delete('entry/'+entry.targetId);draft.entries.splice(index,1);mark();drawEntries()});remove.classList.add('profile-delete');
+   const remove=action('Remove connection',()=>{if(busy||!confirm('Remove your character’s perspective? If the other character still has a connection, it will remain visible with your perspective unspecified. Shared artwork and description are retained. Save to apply.'))return;pending.delete('entry/'+entry.targetId);draft.entries.splice(index,1);mark();drawEntries();drawLibrary()});remove.classList.add('profile-delete');
    bar.append(up,down,remove);
 
    const perspective=el('section',undefined,'relationship-perspective-editor'),mood=el('select');mood.setAttribute('aria-label','Emotional decorations');
@@ -1441,13 +1532,18 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
    const motion=el('input');motion.type='checkbox';motion.checked=entry.motion;motion.setAttribute('aria-label','Enable portrait and symbol animations');const motionLabel=el('label',' Enable portrait and symbol animations');motionLabel.prepend(motion);
    const preview=el('div',undefined,'relationship-animation-preview'),previewStatus=el('small');
    function drawAnimationPreview(){
-    preview.replaceChildren(relationshipDetailPortrait(row,row.name||'Your character',entry.moodColor,entry,arc,null,true),previewStatus);
+    preview.replaceChildren(relationshipDetailPortrait(row,row.name||'Your character',entry.moodColor,entry,arc,null,true,draft,pending),previewStatus);
     previewStatus.textContent=entry.motion?'Animation on':'Animation off';
     if(entry.motion&&matchMedia('(prefers-reduced-motion: reduce)').matches)previewStatus.textContent='Animation on · device reduced-motion preference is active'
    }
-   mood.addEventListener('change',()=>{if(!relationshipSelectMood(entry,mood.value))return;colorInput.value=entry.moodColor;motion.checked=entry.motion;mark();drawAnimationPreview()});
+   mood.addEventListener('change',()=>{if(!relationshipSelectMood(entry,mood.value))return;colorInput.value=entry.moodColor;motion.checked=entry.motion;mark();drawEntries();drawLibrary()});
    motion.addEventListener('change',()=>{entry.motion=motion.checked;mark();drawAnimationPreview()});
+   
    colorInput.addEventListener('change',drawAnimationPreview);drawAnimationPreview();
+   const customDecoration=libraryPicker(entry,'symbolLibraryId','symbol','Custom decoration from library','Use standard emotional symbols',()=>{entry.motion=true;motion.checked=true;drawAnimationPreview();drawLibrary()});
+   const portraitPicker=libraryPicker(entry,'portraitLibraryId','art','Detail portrait / chibi from library','Use regular character portrait',()=>{drawAnimationPreview();drawLibrary()});
+   const reactionPicker=libraryPicker(entry,'reactionLibraryId','art','Overview reaction from library','Use individual upload / default',()=>drawLibrary());
+
 
    const meterList=el('div',undefined,'relationship-meter-editor-list'),meterAddBar=el('div',undefined,'relationship-meter-add-bar'),presetSelect=el('select');
    presetSelect.setAttribute('aria-label','Standard barometer');
@@ -1491,21 +1587,23 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
     addMeter.disabled=entry.meters.length>=30
    }
    drawMeters();
-   perspective.append(el('h3','Your character’s perspective'),workspaceField('Emotional decorations',mood),moodColor,motionLabel,preview,el('h4','Barometers'),el('small','Standard barometers always use the same colors on both sides. Custom barometers retain your chosen colors.'),meterList,meterAddBar,field(entry,'hidden','Hidden thoughts & feelings',10000,true));
+   perspective.append(el('h3','Your character’s perspective'),workspaceField('Emotional decorations',mood),moodColor,customDecoration,portraitPicker,motionLabel,preview,el('h4','Barometers'),el('small','Standard barometers always use the same colors on both sides. Custom barometers retain your chosen colors.'),meterList,meterAddBar,field(entry,'hidden','Hidden thoughts & feelings',10000,true));
    const shared=action('Edit shared description & artwork',()=>{if(busy||!target)return;if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)});shared.disabled=!target;
-   card.append(head,field(entry,'status','Relationship status',120),field(entry,'quote','Speech bubble dialogue',500,true),color(entry,'color','Other character’s name / portrait accent color'),imageField(entry,'reactionId','entry/'+entry.targetId,'Optional reaction illustration (defaults to main artwork)',drawEntries),perspective,shared,bar);
+   card.append(head,field(entry,'status','Relationship status',120),field(entry,'quote','Speech bubble dialogue',500,true),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),perspective,shared,bar);
    entries.append(card)
   }
   if(!draft.entries.length)entries.append(el('p','Add a character to begin building the relationship list.'))
  }
  async function persist(){
   if(busy||!alive(view,user))return;
+  if(draft.library.some(a=>!a.name.trim()||(!a.fileId&&!pending.has('library/'+a.id)))){report('Give every library entry a name and an image, or remove unfinished entries before saving.');return}
   busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving relationships…');
   try{
    const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
    if(fresh.$updatedAt!==row.$updatedAt){report('Profile changed elsewhere. Your draft is retained; reopen before saving to avoid overwriting changes.');return}
    if(!Object.hasOwn(fresh,'characterVersions')){report('The existing characterVersions column is missing.');return}
    const value=readRelationshipOverview(draft);
+   for(const a of value.library){a.name=a.name.trim();const file=pending.get('library/'+a.id);if(file)a.fileId=file.id}
    if(pending.has('neutral'))value.artId=pending.get('neutral').id;if(pending.has('background'))value.backgroundId=pending.get('background').id;
    for(const e of value.entries){const file=pending.get('entry/'+e.targetId);if(file)e.reactionId=file.id}
    model.relationshipOverview=value;const json=JSON.stringify(model);
@@ -1518,8 +1616,8 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
   }catch(e){if(alive(view,user))report(charsError(e))}
   finally{busy=false;enabled.forEach(n=>n.disabled=false)}
  }
- drawSettings();drawEntries();choose.disabled=true;report('Loading characters…');
- try{characters=await listCharacters();if(!alive(view,user))return;choose.disabled=false;drawEntries();status.hidden=true}
+ drawSettings();drawLibrary();drawEntries();choose.disabled=true;report('Loading characters…');
+ try{characters=await listCharacters();if(!alive(view,user))return;choose.disabled=false;drawLibrary();drawEntries();status.hidden=true}
  catch(e){if(alive(view,user))report(charsError(e))}
 }
 
@@ -3092,6 +3190,7 @@ neonTheme.textContent += "\n/* Phase 9.2: visual-novel relationship overview, ba
 neonTheme.textContent += "\n/* 9.3: compact relationship detail window, animated directional portraits. */\n.relationship-overview-shell[hidden]{display:none!important}\n.relationship-overview-dialog.relationship-detail-mode{width:min(720px,94vw);height:min(820px,91vh);max-height:91vh}\n.relationship-detail-shell{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;box-sizing:border-box;padding:4px;background:#242628}\n.relationship-detail-shell>h2{font:clamp(25px,3vw,37px) var(--heading);text-align:center;background:#403456;color:#e8e0ef;margin:0;padding:9px}\n.relationship-detail-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 14px 20px;scrollbar-width:thin}\n.relationship-detail-header{display:grid;grid-template-columns:26% minmax(0,1fr) 26%;align-items:center;gap:8px;margin-bottom:20px;min-height:150px}\n.relationship-detail-person{text-align:center;min-width:0;--person-color:#ed52e4}\n.relationship-detail-person h3{margin:0 0 12px;color:var(--person-color);font:clamp(18px,2.4vw,27px) var(--heading);overflow-wrap:anywhere}\n.relationship-portrait-button{display:block;position:relative;width:min(90px,75%);aspect-ratio:1;margin:0 auto;padding:0;border:0;background:transparent;overflow:visible;cursor:pointer;transition:transform .2s ease;isolation:isolate}\n.relationship-portrait-button:hover:not(:disabled),.relationship-portrait-button:focus-visible{transform:scale(1.16);z-index:5;outline:none}\n.relationship-portrait-button:focus-visible .relationship-detail-face,.relationship-portrait-button:hover:not(:disabled) .relationship-detail-face{box-shadow:0 0 12px var(--person-color)}\n.relationship-portrait-button:disabled{cursor:default}\n.relationship-portrait-sway{position:relative;display:block;width:100%;height:100%;animation:relationship-sway 3s ease-in-out infinite}\n.relationship-detail-person:last-child .relationship-portrait-sway{animation-delay:-1.5s}\n.relationship-detail-face{width:100%!important;max-width:none!important;margin:0!important;border-radius:50%!important;border:3px solid var(--person-color);box-sizing:border-box}\n.relationship-profile-tooltip{position:absolute;z-index:4;top:110%;left:50%;transform:translate(-50%,4px);opacity:0;pointer-events:none;white-space:nowrap;background:#18232c;color:var(--cyan);border:1px solid #6f8796;padding:4px 8px;font:12px var(--body);transition:.18s}\n.relationship-portrait-button:hover:not(:disabled) .relationship-profile-tooltip,.relationship-portrait-button:focus-visible .relationship-profile-tooltip{opacity:1;transform:translate(-50%,0)}\n.relationship-mood-symbol{position:absolute;font:bold 22px var(--body);pointer-events:none;text-shadow:0 0 5px currentColor;animation:relationship-bob 2s ease-in-out infinite}\n.relationship-mood-symbol.mood-0{left:-20%;top:-15%;--angle:-20deg}\n.relationship-mood-symbol.mood-1{right:-20%;top:-3%;--angle:18deg;animation-delay:-.7s}\n.relationship-mood-symbol.mood-2{left:-17%;bottom:-10%;font-size:15px;--angle:12deg;animation-delay:-1.1s}\n.relationship-mood-symbol.mood-3{right:-16%;bottom:-11%;font-size:16px;--angle:-15deg;animation-delay:-1.5s}\n.relationship-portrait-sway.still,.relationship-portrait-sway.still .relationship-mood-symbol{animation:none}\n@keyframes relationship-sway{0%,100%{transform:rotate(-3deg) translateX(-1px)}50%{transform:rotate(3deg) translateX(1px)}}\n@keyframes relationship-bob{0%,100%{transform:translateY(-3px) rotate(var(--angle))}50%{transform:translateY(4px) rotate(calc(var(--angle) + 10deg))}}\n.relationship-detail-arrows{display:grid;gap:12px;text-align:center;min-width:0}\n.relationship-direction{display:grid;gap:7px;min-width:0;font:15px var(--heading);overflow-wrap:anywhere}\n.relationship-direction i{height:1px;background:currentColor;position:relative;margin:0 4px;display:block}\n.relationship-direction i:after{content:'';position:absolute;top:-4px;width:8px;height:8px;border-top:1px solid;border-right:1px solid}\n.relationship-direction.forward i:after{right:0;transform:rotate(45deg)}\n.relationship-direction.backward i:after{left:0;transform:rotate(-135deg)}\n.relationship-detail-perspectives{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:4px 0 15px;border-bottom:1px solid #4a4b4d}\n.relationship-meter-column{display:grid;align-content:start;gap:8px;min-width:0}\n.relationship-meter-column h3{font:17px var(--heading);margin:0 0 4px;overflow-wrap:anywhere}\n.relationship-meter{display:grid;gap:4px}\n.relationship-meter-label{display:flex;justify-content:space-between;gap:6px;font-size:12px;color:#e0e0e4;overflow-wrap:anywhere}\n.relationship-meter-label span:last-child{flex-shrink:0}\n.relationship-meter-track{height:6px;background:#151b21;border-radius:9px;overflow:hidden}\n.relationship-meter-track>div{height:100%;border-radius:9px}\n.relationship-detail-muted{font-size:12px;color:#adb4bc;margin:0}\n.relationship-detail-dynamic{padding:14px 0 12px}\n.relationship-detail-dynamic h3{font:17px var(--heading);color:var(--cyan);margin:0 0 8px}\n.relationship-detail-dynamic p,.relationship-hidden-content p{font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}\n.relationship-hidden-details{border:1px solid #79517d;background:#302737;border-radius:4px;padding:11px 12px;color:#e5dbe7}\n.relationship-hidden-details summary{cursor:pointer;color:#e575dc;font:16px var(--heading)}\n.relationship-hidden-hint{margin:7px 0 0;font-size:12px}\n.relationship-hidden-details[open] .relationship-hidden-hint{display:none}\n.relationship-hidden-content{display:grid;gap:7px;padding-top:10px}\n.relationship-hidden-content h4{margin:6px 0 0;font:16px var(--heading)}\n.relationship-shared-artwork{display:flex;align-items:flex-start;flex-wrap:wrap;gap:10px;padding:15px 0;border-bottom:1px solid #4a4b4d}\n.relationship-shared-artwork-tile{flex:1 1 27%;min-width:0;max-width:100%;padding:0;border:0;background:transparent;color:#e0e0e4;cursor:zoom-in;text-align:center}\n.relationship-shared-artwork-tile .profile-gallery-image img{width:100%;height:auto;max-height:250px;object-fit:contain}\n.relationship-shared-artwork-tile span{font-size:12px;overflow-wrap:anywhere}\n.relationship-detail-footer{display:flex;justify-content:space-between;gap:10px;padding:7px 8px 3px;border-top:1px solid #55575a}\n.relationship-detail-footer .action{padding:5px 10px;margin:0;font-size:15px}\n.relationship-perspective-editor{display:grid;gap:10px;border-top:1px solid #566a7d;padding-top:12px;min-width:0}\n.relationship-perspective-editor h3,.relationship-perspective-editor h4{margin:0;color:var(--cyan)}\n.relationship-meter-editor-list{display:grid;gap:8px}\n.relationship-meter-editor-row{display:flex;align-items:end;flex-wrap:wrap;gap:8px;border:1px solid #465762;padding:8px}\n.relationship-meter-editor-row .workspace-field{flex:1 1 110px;min-width:0}\n.relationship-meter-editor-row input{width:100%;min-width:0}\n.relationship-meter-editor-row output{color:var(--cyan);padding-bottom:8px}\n.relationship-shared-editor-preview{display:block;max-width:300px;max-height:250px;object-fit:contain}\n.relationship-shared-editor-preview img{max-height:250px;object-fit:contain}\n@media(prefers-reduced-motion:reduce){.relationship-portrait-sway,.relationship-mood-symbol{animation:none}.relationship-portrait-button,.relationship-profile-tooltip{transition:none}}\n@media(max-width:480px){.relationship-detail-scroll{padding:10px 8px 16px}.relationship-detail-header{gap:4px;min-height:125px}.relationship-mood-symbol{font-size:17px}.relationship-direction{font-size:12px}.relationship-detail-person h3{font-size:16px}.relationship-detail-perspectives{gap:8px}.relationship-meter-column h3{font-size:14px}}\n";
 neonTheme.textContent += "\n/* Keep each portrait's idle motion independent of its emotional decoration. */\n.relationship-portrait-sway:not(.still){animation:relationship-sway 3s ease-in-out infinite;animation-play-state:running;transform-origin:50% 50%}\n.relationship-detail-person:last-child .relationship-portrait-sway:not(.still){animation-delay:-1.5s}\n.relationship-portrait-sway:not(.still) .relationship-mood-symbol{animation-play-state:running}\n.relationship-portrait-sway.still,.relationship-portrait-sway.still .relationship-mood-symbol{animation:none}\n.relationship-animation-preview{display:grid;justify-items:center;gap:14px;padding:14px 12px 22px;background:#242628;border:1px solid #465762;min-height:145px}\n.relationship-animation-preview .relationship-detail-person{width:100%;max-width:180px}\n.relationship-animation-preview .relationship-portrait-preview{cursor:default}\n.relationship-animation-preview .relationship-portrait-preview:hover{transform:none}\n.relationship-animation-preview small{color:#b6c1cc;text-align:center}\n@media(prefers-reduced-motion:reduce){.relationship-portrait-sway:not(.still),.relationship-portrait-sway:not(.still) .relationship-mood-symbol{animation:none}}\n";
 neonTheme.textContent += "\n/* Relationship meter presets: fixed palette, flexible custom metrics. */\n.relationship-meter-add-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;min-width:0}\n.relationship-meter-add-bar .workspace-field{flex:1 1 155px;min-width:0}\n.relationship-meter-add-bar select{width:100%;max-width:100%}\n.relationship-meter-add-bar .action{margin:0}\n.relationship-meter-fixed{display:flex;align-items:center;gap:8px;flex:1 1 180px;min-width:0;flex-wrap:wrap;padding:6px 0}\n.relationship-meter-fixed strong{color:#e3e5e9;font-size:14px}\n.relationship-meter-fixed small{color:#9aa8b4;font-size:11px}\n.relationship-meter-swatch{width:15px;height:15px;border-radius:3px;flex-shrink:0;border:1px solid #ffffff44}\n";
+neonTheme.textContent += "\n/* Phase 9.4: reusable expressions and transparent custom decoration artwork. */\n.relationship-library-editor{display:grid;gap:12px;min-width:0}\n.relationship-library-editor h3,.relationship-library-editor h4,.relationship-library-editor p{margin:0}\n.relationship-library-editor h4{color:var(--cyan)}\n.relationship-library-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:end}\n.relationship-library-actions .workspace-field{flex:1 1 200px;min-width:0}\n.relationship-library-actions .action{margin:0}\n.relationship-library-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px}\n.relationship-library-card{display:grid;align-content:start;gap:8px;padding:10px;border:1px solid #465762;min-width:0;background:#242e37}\n.relationship-library-card .relationship-image-field img{max-height:160px;width:100%;object-fit:contain}\n.relationship-library-picker{display:grid;gap:6px;min-width:0}\n.relationship-library-picker select,.relationship-library-actions select{width:100%;max-width:100%}\n.relationship-library-sample{max-width:150px;min-width:0}\n.relationship-library-sample img{max-height:100px;object-fit:contain}\n.relationship-library-sample[hidden]{display:none}\n.relationship-detail-face.relationship-library-face{position:relative;display:grid;place-items:center;aspect-ratio:1;overflow:hidden;background:#27232f;width:100%;height:100%}\n.relationship-library-face img{position:absolute!important;inset:0;width:100%!important;height:100%!important;object-fit:contain!important}\n.relationship-library-face .profile-gallery-loading,.relationship-custom-symbol .profile-gallery-loading{font-size:0}\n.relationship-custom-symbol{display:block;width:26px;height:26px;text-shadow:none}\n.relationship-custom-symbol.mood-2,.relationship-custom-symbol.mood-3{width:18px;height:18px}\n.relationship-custom-symbol>.profile-gallery-image{position:absolute;inset:0;width:100%;height:100%;background:transparent!important;overflow:visible}\n.relationship-custom-symbol img{position:absolute;inset:0;width:100%!important;height:100%!important;object-fit:contain!important;filter:none}\n";
 void initialize();
 
 
