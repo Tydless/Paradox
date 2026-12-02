@@ -619,18 +619,16 @@ function inventoryPreviewTransition(state,kind,id){
 function inventoryPreviewCounter(inventory,state){
  return inventoryCounter({...inventory,items:inventory.items.map(i=>({...i,stored:state.stored.has(i.id)}))})
 }
-function inventoryContent(row,edit,editLayout=null,previewOnly=false){
+function inventoryContent(row){
  const inventory=readInventory(row.inventory),content=el('div',undefined,'inventory-basic inventory-showcase');
- const toolbar=el('div',undefined,'inventory-showcase-toolbar');
- if(!previewOnly)toolbar.append(action(inventory?'Edit inventory':'+ Create inventory',edit));if(inventory&&editLayout&&!previewOnly)toolbar.append(action('Edit layout',editLayout));content.append(toolbar);
  if(!inventory){content.append(el('p','No inventory configured for this arc and form.'));return content}
  let state=inventoryPreviewState(inventory),selected=null,drag=null,suppressClick=null;
  const authored=inventory.layoutVersion===1,order=new Map(inventoryOrderedObjects(inventory).map((v,i)=>[v.id,i]));
- const nodes=new Map(),motions=new Map(),heading=el('div',undefined,'inventory-basic-heading'),counter=el('strong',undefined,'inventory-count'),hint=el('p',undefined,'inventory-showcase-hint'),stage=el('div',undefined,'inventory-stage'),info=el('div',undefined,'inventory-inspector'),announcement=el('span',undefined,'inventory-sr-only');
+ const nodes=new Map(),motions=new Map(),heading=el('div',undefined,'inventory-basic-heading'),counter=el('strong',undefined,'inventory-count'),stage=el('div',undefined,'inventory-stage'),info=el('div',undefined,'inventory-inspector'),announcement=el('span',undefined,'inventory-sr-only');
  counter.setAttribute('aria-live','polite');announcement.setAttribute('role','status');
  stage.setAttribute('role','group');stage.setAttribute('aria-label','Interactive inventory');
  heading.append(el('h3',inventory.bag.name||'Bag'),counter);
- const reset=action('Reset preview',resetPreview);toolbar.append(reset);
+ const reset=action('Reset',resetPreview);reset.classList.add('inventory-reset');reset.setAttribute('aria-label','Reset inventory preview');
  const bag=el('button',undefined,'inventory-object inventory-bag-object');bag.type='button';
  const bagId=inventory.bag.closedImageId||inventory.bag.openImageId,openId=inventory.bag.openImageId||inventory.bag.closedImageId;
  function fallback(kind,title){
@@ -670,6 +668,8 @@ function inventoryContent(row,edit,editLayout=null,previewOnly=false){
   button.style.setProperty('--item-size',String(Math.min(2,Math.max(.25,item.layout.scale))));
   if(authored)inventoryPlaceObject(button,item,false,order.get(item.id));
   button.setAttribute('aria-expanded','false');
+  button.setAttribute('aria-description','Press P to return this item to the open bag.');
+  button.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='p'&&state.open&&!state.stored.has(item.id)){e.preventDefault();packItem(item.id)}});
   button.addEventListener('click',e=>{if(e.detail!==0&&suppressClick===item.id){suppressClick=null;return}if(!state.stored.has(item.id))inspect(item.id)});
   button.addEventListener('pointerdown',e=>startDrag(e,item,button));
   button.addEventListener('pointermove',e=>moveDrag(e,item,button));
@@ -680,8 +680,12 @@ function inventoryContent(row,edit,editLayout=null,previewOnly=false){
  });
  stage.append(info);
  const bagDescription=el('p',inventory.bag.description,'inventory-bag-description');
- content.append(heading,hint,stage);if(inventory.bag.description.trim())content.append(bagDescription);content.append(announcement);
- stage.addEventListener('click',e=>{if(e.target===stage&&selected!==null)closeInfo()});
+ const footer=el('div',undefined,'inventory-showcase-footer');footer.append(reset);
+ content.append(heading);if(inventory.bag.description.trim())content.append(bagDescription);content.append(stage,footer,announcement);
+ const outsideClick=e=>{if(selected!==null&&!info.contains(e.target)&&![...nodes.values()].some(node=>node.contains(e.target)))closeInfo()};
+ document.addEventListener('click',outsideClick,true);
+ const outsideCleanup=new MutationObserver(()=>{if(!content.isConnected){document.removeEventListener('click',outsideClick,true);outsideCleanup.disconnect()}});
+ outsideCleanup.observe(main,{childList:true,subtree:true});
  stage.addEventListener('keydown',e=>{if(e.key==='Escape'&&selected!==null){e.preventDefault();closeInfo(true)}});
  if(typeof ResizeObserver==='function'){
   const resize=new ResizeObserver(()=>positionInfo());resize.observe(stage);
@@ -697,7 +701,6 @@ function inventoryContent(row,edit,editLayout=null,previewOnly=false){
   bag.setAttribute('aria-label',(state.open?'Close ':'Open ')+(inventory.bag.name||'bag'));
   bag.removeAttribute('title');openClose.textContent=state.open?'Close':'Open';unpack.disabled=state.stored.size===0;
   if(!authored)stage.style.height=(state.stored.size<total?spreadHeight:254)+'px';
-  hint.textContent=total?(state.open?'Unpack the bag, click an item for details, or drag an item back inside.':'Hover over the bag for actions.'): 'This bag is empty.';
   for(const [id,button] of nodes){
    const stored=state.stored.has(id);button.classList.toggle('inventory-hidden',stored);
    button.tabIndex=stored?-1:0;button.setAttribute('aria-hidden',String(stored));
@@ -768,11 +771,8 @@ function inventoryContent(row,edit,editLayout=null,previewOnly=false){
   if(selected===null)return;
   const object=inventory.items.find(i=>i.id===selected);
   if(!object){info.hidden=true;return}
-  const top=el('div',undefined,'inventory-basic-heading'),close=action('×',()=>closeInfo(true));
-  close.classList.add('inventory-info-close');close.setAttribute('aria-label','Close item information');
-  top.append(el('h3',object.name||'Item'),close);info.append(top);
-  info.append(el('p',object.description.trim()?object.description:'No description provided.'));
-  const pack=action('Put back in bag',()=>packItem(object.id));pack.disabled=!state.open;info.append(pack);
+  info.append(el('h3',object.name||'Item'));
+  if(object.description.trim())info.append(el('p',object.description));
   positionInfo()
  }
  function resetPreview(){
@@ -812,6 +812,16 @@ function inventoryContent(row,edit,editLayout=null,previewOnly=false){
  sync();return content
 }
 
+
+
+function inventoryEditorLinks(row,arc,form,canLeave){
+ const group=el('section',undefined,'inventory-editor-links'),bar=flexBar(),model=readCharacterVersions(row),a=model.arcs[arc],target=arc==='1'&&form==='normal'?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
+ group.append(el('h3','Inventory'));
+ if(model.invalid||!a?.enabled||!target){group.append(el('p','Save this arc or form before editing its inventory.'));return group}
+ bar.append(action(target.inventory?'Edit inventory':'+ Create inventory',()=>{if(canLeave())editInventory(row,arc,form)}));
+ if(target.inventory)bar.append(action('Edit layout',()=>{if(canLeave())editInventoryLayout(row,arc,form)}));
+ group.append(bar);return group
+}
 
 function editInventoryLayout(row,arc='1',form='normal'){
  if(!authorized)return;
@@ -860,7 +870,7 @@ function editInventoryLayout(row,arc='1',form='normal'){
  function switchPreview(value){
   if(busy)return;preview=value;workspace.hidden=value;previewHost.hidden=!value;
   editButton.disabled=!value;previewButton.disabled=value;reset.disabled=value;
-  previewHost.replaceChildren();if(value)previewHost.append(inventoryContent({...row,inventory:readInventory(draft)},()=>{},null,true));else paint()
+  previewHost.replaceChildren();if(value)previewHost.append(inventoryContent({...row,inventory:readInventory(draft)}));else paint()
  }
  function paint(){
   inventoryStageLayout(canvas,draft);
@@ -1139,6 +1149,7 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
    for(const [key,title,limit] of [['name','Form name',80],['symbol','Symbol (e.g. ✦, ☾, ⚡)',12]]){const input=el('input');input.maxLength=limit;input.value=alt[key];input.addEventListener('input',()=>{alt[key]=input.value;mark()});section.append(workspaceField(title,input))}
    const del=action('Delete form',()=>{if(!confirm('Remove this form? Original artwork files will be kept.'))return;a.forms=a.forms.filter(f=>f.id!==formId);removePending(active,formId);if(a.showcase===formId)a.showcase='normal';formId='normal';mark();draw()});del.classList.add('profile-delete');section.append(del)
   }
+  section.append(inventoryEditorLinks(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening inventory management?'))return false;release();return true}));
   if(!data){section.append(el('p','Arc I normal form uses your original character profile.'),action('Edit original profile',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row)}));return}
   const savedModel=readCharacterVersions(row);const savedArc=savedModel.arcs[active];if(savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit artwork',()=>{if(busy||dirty&&!confirm('Discard unsaved version changes before opening artwork management?'))return;release();editProfileArtwork(row,active,formId)}));else section.append(el('p','Save this arc or form before adding additional artwork.'));
   if(formId==='normal'&&prev)section.append(action('Copy '+prev[1]+' normal form',()=>{if(!confirm('Replace these normal-form details and artwork references with the previous arc?'))return;removePending(active,formId);a.normal=variantData(resolveCharacterVariant(row,model,prev[0]));copyPending(prev[0],'normal',active,'normal');mark();draw()}));
@@ -1501,7 +1512,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   const lifeBadge=lifeStatusBadge(row.lifeStatus);lifeBadge.style.gridArea='life';facts.append(lifeBadge);details.append(facts);
   const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);
   for(const key of ['personality','backstory','abilities','inventory','notes']){
-   if(key==='inventory'){const content=inventoryContent(row,()=>editInventory(original,arc,form),()=>editInventoryLayout(original,arc,form));details.append(expandableProfileSection(key,'Inventory',content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));continue}
+   if(key==='inventory'){const content=inventoryContent(row);details.append(expandableProfileSection(key,'Inventory',content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));continue}
    const field=longFields.find(([id])=>id===key),content=key==='personality'?personalityContent(row):key==='backstory'?backstoryVisualContent(row):key==='abilities'?abilityContent(row):String(row[key]??'').trim()?el('p',row[key]):null;if(!field||!content)continue;
    details.append(expandableProfileSection(key,field[1],content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));
   }
@@ -1603,6 +1614,8 @@ function editor(row){
     if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);if(key==='age')f.append(lifePicker);if(key==='personality')f.append(personalityEditor.wrap,emotion.wrap);if(key==='abilities'){l.firstChild.textContent='General ability notes (optional)';if(row)f.append(action('Edit abilities',()=>{if(!saving&&confirm('Open the ability editor? Unsaved profile changes will be discarded.'))editAbilities(row,'1','normal')}));else f.append(el('p','Save the character before adding individual abilities.'))}if(key==='backstory'&&row)f.append(action('Edit illustrated Backstory',()=>{if(!saving&&confirm('Open illustrated Backstory editor? Unsaved profile changes will be discarded.'))editIllustratedBackstory(row,'1','normal')}));
   }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
+  if(row)f.append(inventoryEditorLinks(row,'1','normal',()=>!saving&&confirm('Open inventory management? Unsaved profile changes will be discarded.')));
+  else f.append(el('p','Save the character before configuring an inventory.'));
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
   const topStatus=el('p','','notice');topStatus.hidden=true;topStatus.setAttribute('role','status');imageBar.after(topStatus);const statusMirror=new MutationObserver(()=>{topStatus.hidden=status.hidden;topStatus.textContent=status.textContent});statusMirror.observe(status,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
   if(row){const danger=el('div',undefined,'profile-danger');danger.append(characterDeleteButton(row,view,user));body.append(danger)}
@@ -2527,6 +2540,7 @@ neonTheme.textContent += "\n/* Phase 8.1: compact inventory summary and basic ed
 neonTheme.textContent += "\n/* Phase 8.2: the inventory is a transparent, ungridded object canvas. */\n.inventory-showcase-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}\n.inventory-showcase-toolbar .action{margin:0}\n.inventory-showcase-hint{font-size:13px;opacity:.86;line-height:1.45}\n.inventory-stage{position:relative;min-width:0;width:100%;isolation:isolate;overflow:hidden;touch-action:pan-y}\n.inventory-stage .inventory-object{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);padding:4px;margin:0;border:0!important;border-radius:0;background:transparent!important;box-shadow:none!important;color:var(--cyan);cursor:pointer;min-width:0;min-height:0;transition:filter .18s ease;user-select:none;-webkit-user-select:none;appearance:none}\n.inventory-stage .inventory-object:hover,.inventory-stage .inventory-object:focus-visible,.inventory-stage .inventory-object.inventory-selected{filter:drop-shadow(0 0 5px #25dde8) drop-shadow(0 0 9px #25dde855)}\n.inventory-stage .inventory-object:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}\n.inventory-stage .inventory-object .profile-gallery-image{width:100%;height:100%;min-height:0;display:grid;place-items:center;overflow:visible;background:transparent!important;border:0;pointer-events:none}\n.inventory-stage .inventory-object .profile-gallery-image img{display:block;width:100%!important;height:100%!important;max-width:100%;max-height:100%;object-fit:contain;pointer-events:none;-webkit-user-drag:none;user-select:none}\n.inventory-stage .profile-gallery-loading{font-size:10px;overflow-wrap:anywhere;line-height:1.15;padding:2px}\n.inventory-stage .inventory-bag-object{left:24%;top:112px;width:43%;max-width:205px;height:176px;z-index:3;touch-action:manipulation}\n.inventory-bag-layer{position:absolute;inset:4px;display:grid;place-items:center;transition:opacity .13s ease;pointer-events:none}\n.inventory-bag-open{opacity:0}\n.inventory-is-open .inventory-bag-closed:not(.inventory-bag-shared){opacity:0}\n.inventory-is-open .inventory-bag-open{opacity:1}\n.inventory-bag-caption{position:absolute;left:24%;top:205px;transform:translateX(-50%);font-size:11px;white-space:nowrap;pointer-events:none;color:var(--cyan);opacity:.85}\n.inventory-stage .inventory-item-object{width:24%;max-width:115px;height:88px;z-index:2;touch-action:pan-y}\n.inventory-stage.inventory-is-open .inventory-item-object{cursor:grab;touch-action:none}\n.inventory-stage .inventory-hidden{opacity:0;pointer-events:none}\n.inventory-stage .inventory-packing{pointer-events:none}\n.inventory-stage .inventory-item-object.inventory-dragging{z-index:8;cursor:grabbing;filter:drop-shadow(0 0 7px #25dde8);transition:none}\n.inventory-stage .inventory-bag-object.inventory-drop-ready{filter:drop-shadow(0 0 7px #ff35d5) drop-shadow(0 0 12px #25dde8)}\n.inventory-object-fallback{display:grid;justify-items:center;gap:4px;width:100%;max-height:100%;min-height:0;color:var(--cyan);overflow:hidden}\n.inventory-object-fallback svg{width:75%;max-width:65px;max-height:55px}\n.inventory-object-fallback small{font-size:11px;line-height:1.15;overflow-wrap:anywhere;text-align:center;max-width:100%}\n.inventory-inspector{display:grid;gap:8px;min-width:0;background:#1a222bd9;border:1px solid #63919a;padding:12px;box-shadow:0 0 10px #25dde814}\n.inventory-inspector[hidden]{display:none!important}\n.inventory-inspector p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}\n.inventory-inspector .action:not(.inventory-info-close){justify-self:start}\n.inventory-inspector .inventory-info-close{padding:3px 8px;min-width:24px;margin:0}\n.inventory-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}\n@media(prefers-reduced-motion:reduce){.inventory-stage .inventory-object,.inventory-bag-layer{transition:none}}\n";
 neonTheme.textContent += "\n/* Phase 8.2 refinement: independent bag actions, anchored item info and size controls. */\n.inventory-showcase{padding:10px 12px 14px;box-sizing:border-box}\n.inventory-stage{overflow:hidden}\n.inventory-stage .inventory-bag-group{position:absolute;left:24%;top:120px;transform:translate(-50%,-50%);width:43%;max-width:205px;height:176px;z-index:3}\n.inventory-stage .inventory-bag-group .inventory-bag-object{position:absolute;inset:0;transform:none;width:100%;height:100%;max-width:none}\n.inventory-bag-actions{position:absolute;top:-7px;left:50%;transform:translate(-50%,-50%);z-index:5;display:flex;gap:12px;align-items:center;justify-content:center;white-space:nowrap;opacity:0;visibility:hidden;transition:opacity .15s ease;pointer-events:none}\n.inventory-bag-group:hover .inventory-bag-actions,.inventory-bag-group:focus-within .inventory-bag-actions{opacity:1;visibility:visible;pointer-events:auto}\n.inventory-bag-actions .action{background:transparent!important;box-shadow:none!important;border:0!important;color:var(--cyan);font-size:15px;padding:4px 2px;margin:0;text-shadow:0 1px 5px #000;min-width:0}\n.inventory-bag-actions .action:hover,.inventory-bag-actions .action:focus-visible{color:#fff;text-decoration:underline}\n.inventory-bag-actions .action:disabled{opacity:.35;cursor:default}\n.inventory-bag-actions::after{content:'';position:absolute;left:0;right:0;top:100%;height:12px;pointer-events:auto}\n@media(hover:none){.inventory-bag-actions{opacity:1;visibility:visible;pointer-events:auto}}\n.inventory-stage .inventory-item-object{width:calc(24% * var(--item-size,1));max-width:calc(115px * var(--item-size,1));height:calc(88px * var(--item-size,1));display:block}\n.inventory-stage .inventory-object .profile-gallery-image{position:absolute;inset:4px;width:auto;height:auto;min-width:0;min-height:0;display:block;overflow:hidden}\n.inventory-stage .inventory-object .profile-gallery-image img{position:absolute!important;inset:0;display:block;width:100%!important;height:100%!important;max-width:100%;max-height:100%;object-fit:contain!important}\n.inventory-stage .inventory-object-fallback{height:100%;position:relative;align-content:center}\n.inventory-stage .inventory-inspector{position:absolute;z-index:12;box-sizing:border-box;width:min(230px,calc(100% - 16px));max-height:calc(100% - 16px);overflow:auto;padding:10px;gap:6px;background:#1a222bf5;box-shadow:0 4px 16px #0009;border:1px solid #63919a}\n.inventory-stage .inventory-inspector h3{font-size:17px}\n.inventory-stage .inventory-inspector p{font-size:13px;line-height:1.45}\n.inventory-stage .inventory-inspector .action{font-size:12px}\n.inventory-bag-description{padding-top:10px;border-top:1px solid #566a7d;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}\n.inventory-editor-item output{display:block;color:var(--cyan);font-size:14px}\n";
 neonTheme.textContent += "\n/* Phase 8.3: grid-free layout authoring and proportional profile canvas. */\n.inventory-layout-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,29%);gap:16px;align-items:start;margin:12px 0}\n.inventory-layout-workspace[hidden],.inventory-layout-preview[hidden],.inventory-layout-canvas [hidden]{display:none!important}\n.inventory-layout-canvas-wrap{min-width:0}\n.inventory-layout-canvas-wrap>p{font-size:13px;color:var(--cyan);margin:0 0 8px}\n.inventory-stage.inventory-layout-canvas{border:1px solid #69818b;background:#242e37;box-sizing:border-box;touch-action:none}\n.inventory-authored-stage .inventory-authored-bag,.inventory-authored-stage .inventory-authored-item{transform:translate(-50%,-50%);box-sizing:border-box}\n.inventory-authored-stage .inventory-authored-item{rotate:none;transform:translate(-50%,-50%) rotate(var(--object-angle,0deg))}\n.inventory-authored-stage .inventory-bag-group.inventory-authored-bag .inventory-bag-object{transform:rotate(var(--object-angle,0deg))}\n.inventory-authored-stage .inventory-bag-group.inventory-authored-bag:hover,.inventory-authored-stage .inventory-bag-group.inventory-authored-bag:focus-within{z-index:10001!important}\n.inventory-authored-stage .inventory-item-object.inventory-dragging{z-index:10002!important}\n.inventory-authored-stage .inventory-inspector{z-index:10003!important}\n.inventory-layout-canvas .inventory-layout-object{cursor:grab;touch-action:none;transform:translate(-50%,-50%) rotate(var(--object-angle,0deg));display:block}\n.inventory-layout-canvas .inventory-layout-object:active{cursor:grabbing}\n.inventory-layout-canvas .inventory-layout-object.inventory-layout-selected{outline:1px dashed #25dde8;outline-offset:3px;filter:drop-shadow(0 0 4px #25dde8)}\n.inventory-layout-art{position:absolute;inset:0}\n.inventory-layout-placeholder{display:grid;height:100%;place-items:center;overflow:hidden;font-size:12px;overflow-wrap:anywhere}\n.inventory-layout-drop,.inventory-layout-info-marker{position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;touch-action:none;cursor:move;z-index:10004;user-select:none}\n.inventory-layout-drop{border:2px dashed #ff35d5;background:#ff35d525;color:#ffc1f0;font-size:12px;display:grid;place-items:center;text-align:center;padding:4px}\n.inventory-layout-info-marker{width:min(230px,calc(100% - 16px));max-height:80%;overflow:hidden;border:1px dashed #25dde8;padding:10px;background:#1a222bf5;color:#e3e5e9;font-size:13px}\n.inventory-layout-info-marker p{margin:5px 0;white-space:pre-wrap;overflow-wrap:anywhere}\n.inventory-layout-controls{display:grid;gap:12px;min-width:0;background:#26313b;border:1px solid #566a7d;padding:12px}\n.inventory-layout-controls h3,.inventory-layout-controls p{margin:0}\n.inventory-layout-controls h3{color:var(--cyan);font-size:18px}\n.inventory-layout-controls :is(input,select){max-width:100%;min-width:0}\n.inventory-layout-slider{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px}\n.inventory-layout-slider output{color:var(--cyan);font-size:14px;padding-bottom:5px}\n.inventory-layout-mode-buttons{display:flex;flex-wrap:wrap;gap:6px}\n.inventory-layout-controls .action{font-size:13px;padding:7px;min-width:0;margin:0}\n.inventory-layout-preview{max-width:560px;margin:12px auto;width:100%;background:#242e37}\n@media(max-width:760px){.inventory-layout-workspace{grid-template-columns:minmax(0,1fr)}}\n";
+neonTheme.textContent += "\n/* Inventory profile polish: presentation only, editing links live in profile editor. */\n.inventory-showcase .inventory-bag-description{border:0;padding:0;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}\n.inventory-showcase-footer{display:flex;justify-content:flex-end;align-items:center;margin:0}\n.inventory-showcase-footer .inventory-reset{font-size:12px!important;line-height:1.2;padding:4px 8px!important;min-height:0;min-width:0;margin:0}\n.inventory-stage .inventory-inspector h3{margin:0;color:var(--cyan)}\n.inventory-stage .inventory-inspector{gap:7px}\n.inventory-editor-links{display:grid;gap:8px;min-width:0;padding:12px;border:1px solid #566a7d}\n.inventory-editor-links h3{margin:0;color:var(--cyan)}\n.inventory-editor-links>div{margin:0!important}\n";
 void initialize();
 
 
