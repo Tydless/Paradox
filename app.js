@@ -551,14 +551,15 @@ function inventoryCounter(inventory){
 }
 
 /* Phase 8.2: profile inventory is an explorable preview, never a database write.
-   Opening spills stored objects; closing leaves them outside. The editor remains
+   Opening and unpacking are independent; closing leaves unpacked objects outside. The editor remains
    the sole source of canonical item state and layout data. */
 function inventoryPreviewState(inventory){
  return {open:false,stored:new Set(inventory.items.filter(i=>i.stored).map(i=>i.id))}
 }
 function inventoryPreviewTransition(state,kind,id){
  const next={open:state.open,stored:new Set(state.stored)};
- if(kind==='toggle'){next.open=!state.open;if(next.open)next.stored.clear()}
+ if(kind==='toggle')next.open=!state.open;
+ else if(kind==='unpack'){next.open=true;next.stored.clear()}
  else if(kind==='pack'&&next.open&&id)next.stored.add(id);
  return next
 }
@@ -575,7 +576,7 @@ function inventoryContent(row,edit){
  counter.setAttribute('aria-live','polite');announcement.setAttribute('role','status');
  stage.setAttribute('role','group');stage.setAttribute('aria-label','Interactive inventory');
  heading.append(el('h3',inventory.bag.name||'Bag'),counter);
- const reset=action('Reset preview',resetPreview),bagInfo=action('Bag info',()=>inspect('bag'));toolbar.append(bagInfo,reset);
+ const reset=action('Reset preview',resetPreview);toolbar.append(reset);
  const bag=el('button',undefined,'inventory-object inventory-bag-object');bag.type='button';
  const bagId=inventory.bag.closedImageId||inventory.bag.openImageId,openId=inventory.bag.openImageId||inventory.bag.closedImageId;
  function fallback(kind,title){
@@ -595,10 +596,12 @@ function inventoryContent(row,edit){
   // The same uploaded artwork can cover both states; do not download it twice.
   closedLayer.classList.add('inventory-bag-shared');
  }else openLayer.append(art(openId,'bag','Open bag'));
- bag.append(closedLayer,openLayer);stage.append(bag);
+ bag.append(closedLayer,openLayer);
+ const bagGroup=el('div',undefined,'inventory-bag-group'),bagActions=el('div',undefined,'inventory-bag-actions');
+ const openClose=action('Open',toggleBag),unpack=action('Unpack',unpackBag);
+ bagActions.append(openClose,unpack);bagGroup.append(bag,bagActions);stage.append(bagGroup);
  bag.addEventListener('click',toggleBag);
- const bagLabel=el('span',undefined,'inventory-bag-caption');stage.append(bagLabel);
- const total=inventory.items.length,rows=Math.ceil(total/2),spreadHeight=Math.max(238,rows*96+30);
+ const total=inventory.items.length,rows=Math.ceil(total/2),spreadHeight=Math.max(254,rows*112+24);
  inventory.items.forEach((item,index)=>{
   const button=el('button',undefined,'inventory-object inventory-item-object');button.type='button';
   button.setAttribute('aria-label','Inspect '+(item.name||'item'));button.title=item.name||'Item';
@@ -608,7 +611,9 @@ function inventoryContent(row,edit){
   // 8.3 will expose the authored per-object layout coordinates.
   const rowIndex=Math.floor(index/2),column=index%2;
   button.style.left=(column===0?57:82)+(rowIndex%2===0?0:3)+'%';
-  button.style.top=(61+rowIndex*96+(column===1?10:-4))+'px';
+  button.style.top=(67+rowIndex*112+(column===1?8:-4))+'px';
+  button.style.setProperty('--item-size',String(Math.min(2,Math.max(.25,item.layout.scale))));
+  button.setAttribute('aria-expanded','false');
   button.addEventListener('click',e=>{if(e.detail!==0&&suppressClick===item.id){suppressClick=null;return}if(!state.stored.has(item.id))inspect(item.id)});
   button.addEventListener('pointerdown',e=>startDrag(e,item,button));
   button.addEventListener('pointermove',e=>moveDrag(e,item,button));
@@ -617,7 +622,16 @@ function inventoryContent(row,edit){
   button.addEventListener('lostpointercapture',e=>endDrag(e,item,button,true));
   stage.append(button);nodes.set(item.id,button)
  });
- content.append(heading,hint,stage,info,announcement);
+ stage.append(info);
+ const bagDescription=el('p',inventory.bag.description,'inventory-bag-description');
+ content.append(heading,hint,stage);if(inventory.bag.description.trim())content.append(bagDescription);content.append(announcement);
+ stage.addEventListener('click',e=>{if(e.target===stage&&selected!==null)closeInfo()});
+ stage.addEventListener('keydown',e=>{if(e.key==='Escape'&&selected!==null){e.preventDefault();closeInfo(true)}});
+ if(typeof ResizeObserver==='function'){
+  const resize=new ResizeObserver(()=>positionInfo());resize.observe(stage);
+  const cleanup=new MutationObserver(()=>{if(!stage.isConnected){resize.disconnect();cleanup.disconnect()}});
+  cleanup.observe(main,{childList:true,subtree:true});
+ }
  function cancelMotion(id){const active=motions.get(id);if(active){motions.delete(id);active.cancel()}nodes.get(id)?.classList.remove('inventory-packing')}
  function sync(){
   const stats=inventoryPreviewCounter(inventory,state);
@@ -625,13 +639,13 @@ function inventoryContent(row,edit){
   stage.classList.toggle('inventory-is-open',state.open);
   bag.setAttribute('aria-expanded',String(state.open));
   bag.setAttribute('aria-label',(state.open?'Close ':'Open ')+(inventory.bag.name||'bag'));
-  bag.title=state.open?'Close bag':'Open bag';bagLabel.textContent=state.open?'Click to close':'Click to open';
-  stage.style.height=(state.open||state.stored.size<total?spreadHeight:238)+'px';
-  hint.textContent=state.open?(total?'Click an item to inspect it. Drag items onto the open bag to put them back.':'This bag is empty.'):(state.stored.size<total?'The bag is closed. Unpacked items remain outside.':'Click the bag to open it and unpack its contents.');
+  bag.removeAttribute('title');openClose.textContent=state.open?'Close':'Open';unpack.disabled=state.stored.size===0;
+  stage.style.height=(state.stored.size<total?spreadHeight:254)+'px';
+  hint.textContent=total?(state.open?'Unpack the bag, click an item for details, or drag an item back inside.':'Hover over the bag for actions.'): 'This bag is empty.';
   for(const [id,button] of nodes){
    const stored=state.stored.has(id);button.classList.toggle('inventory-hidden',stored);
    button.tabIndex=stored?-1:0;button.setAttribute('aria-hidden',String(stored));
-   button.classList.toggle('inventory-selected',selected===id&&!stored)
+   button.classList.toggle('inventory-selected',selected===id&&!stored);button.setAttribute('aria-expanded',String(selected===id&&!stored))
   }
   renderInfo()
  }
@@ -650,11 +664,15 @@ function inventoryContent(row,edit){
  }
  function toggleBag(){
   if(drag)finishDrag();
-  const spilled=state.open?[]:[...state.stored];
-  state=inventoryPreviewTransition(state,'toggle');
-  sync();
-  if(state.open)spilled.forEach((id,index)=>animateItem(id,false,index));
-  announcement.textContent=state.open?(spilled.length?spilled.length+' items unpacked.':'Bag opened.'):'Bag closed. Unpacked items stay outside.'
+  state=inventoryPreviewTransition(state,'toggle');sync();
+  announcement.textContent=state.open?'Bag opened.':'Bag closed. Unpacked items stay outside.'
+ }
+ function unpackBag(){
+  if(drag)finishDrag();
+  const spilled=[...state.stored];if(!spilled.length)return;
+  state=inventoryPreviewTransition(state,'unpack');sync();
+  spilled.forEach((id,index)=>animateItem(id,false,index));
+  announcement.textContent=spilled.length+' items unpacked.'
  }
  function packItem(id){
   if(!state.open||state.stored.has(id)||!nodes.has(id))return;
@@ -665,21 +683,39 @@ function inventoryContent(row,edit){
   announcement.textContent=(inventory.items.find(i=>i.id===id)?.name||'Item')+' returned to the bag.'
  }
  function inspect(id){
-  if(id!=='bag'&&state.stored.has(id))return;
+  if(state.stored.has(id))return;
   selected=selected===id?null:id;
-  for(const [itemId,button] of nodes)button.classList.toggle('inventory-selected',itemId===selected);
+  for(const [itemId,button] of nodes){button.classList.toggle('inventory-selected',itemId===selected);button.setAttribute('aria-expanded',String(itemId===selected))}
   renderInfo()
+ }
+ function closeInfo(focus=false){
+  const old=selected;selected=null;
+  for(const button of nodes.values()){button.classList.remove('inventory-selected');button.setAttribute('aria-expanded','false')}
+  renderInfo();if(focus)nodes.get(old)?.focus({preventScroll:true})
+ }
+ function positionInfo(){
+  if(info.hidden||selected===null||!stage.isConnected)return;
+  const object=nodes.get(selected);if(!object)return;
+  const bounds=stage.getBoundingClientRect(),anchor=object.getBoundingClientRect();
+  if(!bounds.width||!bounds.height)return;
+  const w=info.offsetWidth,h=info.offsetHeight,gap=8;
+  const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+  const left=clamp(anchor.left+anchor.width/2-bounds.left-w/2,gap,Math.max(gap,bounds.width-w-gap));
+  const below=anchor.bottom-bounds.top+gap,above=anchor.top-bounds.top-h-gap;
+  const top=below+h<=bounds.height-gap?below:above>=gap?above:clamp(below,gap,Math.max(gap,bounds.height-h-gap));
+  info.style.left=left+'px';info.style.top=top+'px';
  }
  function renderInfo(){
   info.replaceChildren();info.hidden=selected===null;
   if(selected===null)return;
-  const isBag=selected==='bag',object=isBag?inventory.bag:inventory.items.find(i=>i.id===selected);
+  const object=inventory.items.find(i=>i.id===selected);
   if(!object){info.hidden=true;return}
-  const top=el('div',undefined,'inventory-basic-heading'),close=action('×',()=>{const previous=selected;selected=null;for(const button of nodes.values())button.classList.remove('inventory-selected');renderInfo();(previous==='bag'?bagInfo:nodes.get(previous))?.focus({preventScroll:true})});
+  const top=el('div',undefined,'inventory-basic-heading'),close=action('×',()=>closeInfo(true));
   close.classList.add('inventory-info-close');close.setAttribute('aria-label','Close item information');
-  top.append(el('h3',object.name||(isBag?'Bag':'Item')),close);info.append(top);
+  top.append(el('h3',object.name||'Item'),close);info.append(top);
   info.append(el('p',object.description.trim()?object.description:'No description provided.'));
-  if(!isBag){const pack=action('Put back in bag',()=>packItem(object.id));pack.disabled=!state.open;info.append(pack);if(!state.open)info.append(el('small','Open the bag to put items back.'))}
+  const pack=action('Put back in bag',()=>packItem(object.id));pack.disabled=!state.open;info.append(pack);
+  positionInfo()
  }
  function resetPreview(){
   if(drag)finishDrag();for(const id of motions.keys())cancelMotion(id);
@@ -699,7 +735,7 @@ function inventoryContent(row,edit){
   if(!drag||drag.id!==item.id||drag.pointer!==e.pointerId)return;
   const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
   if(!drag.moved&&Math.hypot(dx,dy)<6)return;
-  drag.moved=true;button.classList.add('inventory-dragging');button.style.translate=dx+'px '+dy+'px';
+  if(!drag.moved&&selected!==null)closeInfo();drag.moved=true;button.classList.add('inventory-dragging');button.style.translate=dx+'px '+dy+'px';
   bag.classList.toggle('inventory-drop-ready',overBag(e.clientX,e.clientY));if(e.cancelable)e.preventDefault()
  }
  function finishDrag(){
@@ -765,10 +801,12 @@ function editInventory(row,arc='1',form='normal'){
  function drawItems(){
   list.replaceChildren();if(!draft.items.length){list.append(el('p','No individual items yet.'));return}
   draft.items.forEach((item,index)=>{
-   const card=el('section',undefined,'ability-editor-card inventory-editor-item'),bar=flexBar(),stored=el('input');stored.type='checkbox';stored.checked=item.stored;stored.addEventListener('change',()=>{item.stored=stored.checked;mark()});
+   const card=el('section',undefined,'ability-editor-card inventory-editor-item'),bar=flexBar(),stored=el('input');
+   const size=el('input');size.type='range';size.min='25';size.max='200';size.step='5';size.value=String(Math.round(Math.min(2,Math.max(.25,item.layout.scale))*100));const sizeValue=el('output',size.value+'%');
+   size.addEventListener('input',()=>{item.layout.scale=Number(size.value)/100;sizeValue.textContent=size.value+'%';mark()});const sizeField=workspaceField('Item display size',size);sizeField.append(sizeValue);stored.type='checkbox';stored.checked=item.stored;stored.addEventListener('change',()=>{item.stored=stored.checked;mark()});
    const remove=action('Delete item',()=>{if(busy||!confirm('Delete this item from this version?'))return;pending.delete('item/'+item.id);draft.items.splice(index,1);mark();drawItems()});remove.classList.add('profile-delete');bar.append(remove);
    const label=el('label',' Stored inside the bag');label.prepend(stored);
-   card.append(el('h3','Item '+(index+1)),textField(item,'name','Item name',150),textField(item,'description','Item information (optional)',10000,true),label,imageEditor(item,'imageId','item/'+item.id,'Item illustration (optional)',drawItems),bar);list.append(card)
+   card.append(el('h3','Item '+(index+1)),textField(item,'name','Item name',150),textField(item,'description','Item information (optional)',10000,true),sizeField,label,imageEditor(item,'imageId','item/'+item.id,'Item illustration (optional)',drawItems),bar);list.append(card)
   })
  }
  async function persist(){
@@ -2283,6 +2321,7 @@ neonTheme.textContent += "\n/* Phase 7.2 – neon ability cards, matching the or
 neonTheme.textContent += "\n/* Phase 7.3: custom ability artwork and independent visual identity. */\n.ability-card-icon{overflow:hidden}\n.ability-card-icon>.profile-gallery-image{width:85%;height:85%;display:grid;place-items:center;min-height:0}\n.ability-card-icon>.profile-gallery-image img{width:100%;height:100%;max-height:100%;object-fit:contain}\n.ability-card-icon .profile-gallery-loading{font-size:0;padding:0}\n.ability-card-body{border-top:2px solid #aeb8bf;margin-top:14px;padding-top:12px;display:grid;gap:14px;min-width:0}\n.ability-card-body .ability-card-copy{border:0;margin:0;padding:0;align-content:start;min-width:0}\n.ability-card-body.with-illustration{grid-template-columns:minmax(0,1fr) minmax(0,38%);align-items:start}\n.ability-card-body.with-illustration:has(.ability-card-copy:empty){grid-template-columns:1fr}\n.ability-card-body .ability-card-copy:empty{display:none}\n.ability-card-body .ability-move-art{border:2px solid #aeb8bf;margin:0;min-width:0}\n.ability-move-art .profile-gallery-image img{display:block;width:100%;height:auto;object-fit:contain}\n.ability-icon-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:8px;min-width:0}\n.ability-icon-picker .ability-icon-choice{display:grid;place-items:center;aspect-ratio:1;width:100%;min-width:0;padding:8px;background:#202831;border:1px solid #566a7d;color:var(--ability-accent);box-sizing:border-box}\n.ability-icon-picker .ability-icon-choice.selected{border:2px solid currentColor;box-shadow:0 0 8px currentColor;background:#31414a}\n.ability-icon-choice .ability-symbol{width:100%;max-width:38px}\n.ability-color-picker{display:flex;align-items:end;gap:9px;flex-wrap:wrap}\n.ability-color-picker input[type=color]{width:64px;height:38px;cursor:pointer;padding:3px}\n.ability-color-value{align-self:center;font:14px var(--body)}\n.ability-color-picker .ability-color-swatch{display:block;width:28px;height:28px;min-width:28px;padding:0;border:1px solid #aeb8bf;align-self:end}\n.ability-image-editor{min-width:0;display:grid;gap:10px}\n.ability-upload-preview{max-width:220px;max-height:180px;overflow:hidden}\n.ability-upload-preview img{width:auto;max-width:100%;max-height:180px;object-fit:contain}\n.ability-editor-indicators{padding:10px;border:1px solid #566a7d;flex-wrap:wrap}\n@container(max-width:290px){.ability-card-body.with-illustration{grid-template-columns:1fr}.ability-move-art{max-width:100%}}\n";
 neonTheme.textContent += "\n/* Phase 8.1: compact inventory summary and basic editor; no slot grid. */\n.inventory-basic,.inventory-basic-list{display:grid;gap:12px;min-width:0}\n.inventory-basic>.action{justify-self:start}\n.inventory-basic-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}\n.inventory-basic-heading h3,.inventory-basic-item p,.inventory-basic>p{margin:0;overflow-wrap:anywhere}\n.inventory-count{font-family:var(--heading);color:var(--cyan);font-size:20px;overflow-wrap:anywhere}\n.inventory-over{color:#ffb166!important}\n.inventory-stored{color:var(--cyan)}\n.inventory-unpacked{color:#ff83e3}\n.inventory-bag-art,.inventory-editor-images{display:flex;gap:12px;flex-wrap:wrap;min-width:0}\n.inventory-editor-images>fieldset{flex:1 1 190px}\n.inventory-art-preview{display:grid;gap:4px;justify-items:center;max-width:140px}\n.inventory-art-tile{width:100%;max-width:140px;min-width:0;align-self:start;padding:0}\n.inventory-art-tile .profile-gallery-image img{display:block;width:100%;height:auto;max-height:140px;object-fit:contain}\n.inventory-basic-item{display:flex;gap:12px;align-items:flex-start;padding:12px;background:#26313b;border:1px solid #566a7d;min-width:0;overflow-wrap:anywhere}\n.inventory-basic-item>.inventory-art-tile{flex:0 1 80px}\n.inventory-basic-item>div{flex:1;min-width:0;display:grid;gap:8px}\n.inventory-basic-item small{font-size:14px}\n.inventory-editor-bag{margin:16px 0}\n.inventory-editor-item label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}\n.inventory-editor-item .workspace-field,.inventory-editor-bag .workspace-field{min-width:0}\n";
 neonTheme.textContent += "\n/* Phase 8.2: the inventory is a transparent, ungridded object canvas. */\n.inventory-showcase-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}\n.inventory-showcase-toolbar .action{margin:0}\n.inventory-showcase-hint{font-size:13px;opacity:.86;line-height:1.45}\n.inventory-stage{position:relative;min-width:0;width:100%;isolation:isolate;overflow:hidden;touch-action:pan-y}\n.inventory-stage .inventory-object{position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);padding:4px;margin:0;border:0!important;border-radius:0;background:transparent!important;box-shadow:none!important;color:var(--cyan);cursor:pointer;min-width:0;min-height:0;transition:filter .18s ease;user-select:none;-webkit-user-select:none;appearance:none}\n.inventory-stage .inventory-object:hover,.inventory-stage .inventory-object:focus-visible,.inventory-stage .inventory-object.inventory-selected{filter:drop-shadow(0 0 5px #25dde8) drop-shadow(0 0 9px #25dde855)}\n.inventory-stage .inventory-object:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}\n.inventory-stage .inventory-object .profile-gallery-image{width:100%;height:100%;min-height:0;display:grid;place-items:center;overflow:visible;background:transparent!important;border:0;pointer-events:none}\n.inventory-stage .inventory-object .profile-gallery-image img{display:block;width:100%!important;height:100%!important;max-width:100%;max-height:100%;object-fit:contain;pointer-events:none;-webkit-user-drag:none;user-select:none}\n.inventory-stage .profile-gallery-loading{font-size:10px;overflow-wrap:anywhere;line-height:1.15;padding:2px}\n.inventory-stage .inventory-bag-object{left:24%;top:112px;width:43%;max-width:205px;height:176px;z-index:3;touch-action:manipulation}\n.inventory-bag-layer{position:absolute;inset:4px;display:grid;place-items:center;transition:opacity .13s ease;pointer-events:none}\n.inventory-bag-open{opacity:0}\n.inventory-is-open .inventory-bag-closed:not(.inventory-bag-shared){opacity:0}\n.inventory-is-open .inventory-bag-open{opacity:1}\n.inventory-bag-caption{position:absolute;left:24%;top:205px;transform:translateX(-50%);font-size:11px;white-space:nowrap;pointer-events:none;color:var(--cyan);opacity:.85}\n.inventory-stage .inventory-item-object{width:24%;max-width:115px;height:88px;z-index:2;touch-action:pan-y}\n.inventory-stage.inventory-is-open .inventory-item-object{cursor:grab;touch-action:none}\n.inventory-stage .inventory-hidden{opacity:0;pointer-events:none}\n.inventory-stage .inventory-packing{pointer-events:none}\n.inventory-stage .inventory-item-object.inventory-dragging{z-index:8;cursor:grabbing;filter:drop-shadow(0 0 7px #25dde8);transition:none}\n.inventory-stage .inventory-bag-object.inventory-drop-ready{filter:drop-shadow(0 0 7px #ff35d5) drop-shadow(0 0 12px #25dde8)}\n.inventory-object-fallback{display:grid;justify-items:center;gap:4px;width:100%;max-height:100%;min-height:0;color:var(--cyan);overflow:hidden}\n.inventory-object-fallback svg{width:75%;max-width:65px;max-height:55px}\n.inventory-object-fallback small{font-size:11px;line-height:1.15;overflow-wrap:anywhere;text-align:center;max-width:100%}\n.inventory-inspector{display:grid;gap:8px;min-width:0;background:#1a222bd9;border:1px solid #63919a;padding:12px;box-shadow:0 0 10px #25dde814}\n.inventory-inspector[hidden]{display:none!important}\n.inventory-inspector p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}\n.inventory-inspector .action:not(.inventory-info-close){justify-self:start}\n.inventory-inspector .inventory-info-close{padding:3px 8px;min-width:24px;margin:0}\n.inventory-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}\n@media(prefers-reduced-motion:reduce){.inventory-stage .inventory-object,.inventory-bag-layer{transition:none}}\n";
+neonTheme.textContent += "\n/* Phase 8.2 refinement: independent bag actions, anchored item info and size controls. */\n.inventory-showcase{padding:10px 12px 14px;box-sizing:border-box}\n.inventory-stage{overflow:hidden}\n.inventory-stage .inventory-bag-group{position:absolute;left:24%;top:120px;transform:translate(-50%,-50%);width:43%;max-width:205px;height:176px;z-index:3}\n.inventory-stage .inventory-bag-group .inventory-bag-object{position:absolute;inset:0;transform:none;width:100%;height:100%;max-width:none}\n.inventory-bag-actions{position:absolute;top:-7px;left:50%;transform:translate(-50%,-50%);z-index:5;display:flex;gap:12px;align-items:center;justify-content:center;white-space:nowrap;opacity:0;visibility:hidden;transition:opacity .15s ease;pointer-events:none}\n.inventory-bag-group:hover .inventory-bag-actions,.inventory-bag-group:focus-within .inventory-bag-actions{opacity:1;visibility:visible;pointer-events:auto}\n.inventory-bag-actions .action{background:transparent!important;box-shadow:none!important;border:0!important;color:var(--cyan);font-size:15px;padding:4px 2px;margin:0;text-shadow:0 1px 5px #000;min-width:0}\n.inventory-bag-actions .action:hover,.inventory-bag-actions .action:focus-visible{color:#fff;text-decoration:underline}\n.inventory-bag-actions .action:disabled{opacity:.35;cursor:default}\n.inventory-bag-actions::after{content:'';position:absolute;left:0;right:0;top:100%;height:12px;pointer-events:auto}\n@media(hover:none){.inventory-bag-actions{opacity:1;visibility:visible;pointer-events:auto}}\n.inventory-stage .inventory-item-object{width:calc(24% * var(--item-size,1));max-width:calc(115px * var(--item-size,1));height:calc(88px * var(--item-size,1));display:block}\n.inventory-stage .inventory-object .profile-gallery-image{position:absolute;inset:4px;width:auto;height:auto;min-width:0;min-height:0;display:block;overflow:hidden}\n.inventory-stage .inventory-object .profile-gallery-image img{position:absolute!important;inset:0;display:block;width:100%!important;height:100%!important;max-width:100%;max-height:100%;object-fit:contain!important}\n.inventory-stage .inventory-object-fallback{height:100%;position:relative;align-content:center}\n.inventory-stage .inventory-inspector{position:absolute;z-index:12;box-sizing:border-box;width:min(230px,calc(100% - 16px));max-height:calc(100% - 16px);overflow:auto;padding:10px;gap:6px;background:#1a222bf5;box-shadow:0 4px 16px #0009;border:1px solid #63919a}\n.inventory-stage .inventory-inspector h3{font-size:17px}\n.inventory-stage .inventory-inspector p{font-size:13px;line-height:1.45}\n.inventory-stage .inventory-inspector .action{font-size:12px}\n.inventory-bag-description{padding-top:10px;border-top:1px solid #566a7d;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}\n.inventory-editor-item output{display:block;color:var(--cyan);font-size:14px}\n";
 void initialize();
 
 
