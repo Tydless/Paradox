@@ -814,13 +814,53 @@ function inventoryContent(row){
 
 
 
+
+/* Phase 8.4: independent version-local inventory snapshots. */
+function inventoryVersionTarget(model,arc,form='normal'){
+ const a=model.arcs[arc];if(!a)return null;
+ return form==='normal'?(arc==='1'?a:a.normal):a.forms.find(f=>f.id===form)?.data||null
+}
+function inventoryCopySources(model,destinationArc,destinationForm){
+ if(model.invalid)return [];
+ return characterArcs.flatMap(([arc,label])=>{
+  const a=model.arcs[arc];if(!a)return [];
+  return [{id:'normal',name:'Normal form'},...a.forms].flatMap(form=>{
+   if(arc===destinationArc&&form.id===destinationForm)return [];
+   const inventory=inventoryVersionTarget(model,arc,form.id)?.inventory;if(!inventory)return [];
+   return [{arc,form:form.id,label:label+' · '+form.name+(a.enabled?'':' (hidden arc)'),name:inventory.bag.name||'Bag',count:inventory.items.length}]
+  })
+ })
+}
+function inventoryCopyFrom(model,sourceArc,sourceForm,destinationArc,destinationForm){
+ if(model.invalid||sourceArc===destinationArc&&sourceForm===destinationForm)return null;
+ if(!inventoryVersionTarget(model,destinationArc,destinationForm)||!model.arcs[destinationArc]?.enabled)return null;
+ const source=inventoryVersionTarget(model,sourceArc,sourceForm);
+ return source?.inventory?readInventory(source.inventory):null
+}
+
 function inventoryEditorLinks(row,arc,form,canLeave){
- const group=el('section',undefined,'inventory-editor-links'),bar=flexBar(),model=readCharacterVersions(row),a=model.arcs[arc],target=arc==='1'&&form==='normal'?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
+ const group=el('section',undefined,'inventory-editor-links'),bar=flexBar(),model=readCharacterVersions(row),target=inventoryVersionTarget(model,arc,form);
  group.append(el('h3','Inventory'));
- if(model.invalid||!a?.enabled||!target){group.append(el('p','Save this arc or form before editing its inventory.'));return group}
+ if(model.invalid||!model.arcs[arc]?.enabled||!target){group.append(el('p','Save this arc or form before editing its inventory.'));return group}
+ if(target.inventory){const inv=readInventory(target.inventory);group.append(el('p',(inv.bag.name||'Bag')+' · '+inv.items.length+' '+(inv.items.length===1?'item':'items')))}
+ else group.append(el('p','No inventory in this version. The Inventory section is hidden on the profile.'));
  bar.append(action(target.inventory?'Edit inventory':'+ Create inventory',()=>{if(canLeave())editInventory(row,arc,form)}));
  if(target.inventory)bar.append(action('Edit layout',()=>{if(canLeave())editInventoryLayout(row,arc,form)}));
- group.append(bar);return group
+ group.append(bar);
+ const sources=inventoryCopySources(model,arc,form);
+ if(sources.length){
+  const copyBar=el('div',undefined,'inventory-copy-bar'),select=el('select'),placeholder=el('option','Choose an arc or form…');
+  placeholder.value='';select.append(placeholder);
+  sources.forEach((source,index)=>{const option=el('option',source.label+' — '+source.name+' ('+source.count+' items)');option.value=String(index);select.append(option)});
+  const copy=action('Copy inventory',()=>{
+   if(!select.value)return;const source=sources[Number(select.value)];if(!source)return;
+   if(target.inventory&&!confirm('Replace the inventory in this arc and form with an independent copy of '+source.label+'? Nothing is changed until you save the inventory editor.'))return;
+   if(canLeave())editInventory(row,arc,form,{arc:source.arc,form:source.form,label:source.label})
+  });
+  copy.disabled=true;select.addEventListener('change',()=>{copy.disabled=select.value===''});
+  copyBar.append(workspaceField('Copy inventory from another version',select),copy);group.append(copyBar,el('small','Copies the bag, items, illustrations, stored states and layout. Other profile details stay unchanged.'));
+ }
+ return group
 }
 
 function editInventoryLayout(row,arc='1',form='normal'){
@@ -967,13 +1007,15 @@ function editInventoryLayout(row,arc='1',form='normal'){
  paint();controls();switchPreview(false)
 }
 
-function editInventory(row,arc='1',form='normal'){
+function editInventory(row,arc='1',form='normal',copySource=null){
  if(!authorized)return;
  const user=authorized.$id,view=++viewVersion,body=characterShell('Edit inventory'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
  const back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid||!target||!a?.enabled){body.append(el('p','Stored version data cannot be edited safely.'),action('Back to profile',back));return}
- const existing=readInventory(target.inventory),draft=existing||newInventory(),pending=new Map();
- let dirty=false,busy=false;
+ const existing=readInventory(target.inventory),copied=copySource?inventoryCopyFrom(model,copySource.arc,copySource.form,arc,form):null,pending=new Map();
+ if(copySource&&!copied){body.append(el('p','The selected source inventory is unavailable.'),action('Back to profile',back));return}
+ const draft=copied||existing||newInventory();
+ let dirty=!!copied,busy=false;
  const top=flexBar(),bottom=flexBar(),status=el('p','','notice'),counter=el('p',undefined,'inventory-count'),list=el('div',undefined,'ability-editor-list'),bag=el('section',undefined,'ability-editor-card inventory-editor-bag'),bagImages=el('div',undefined,'inventory-editor-images');
  status.hidden=true;status.setAttribute('role','status');counter.setAttribute('aria-live','polite');
  const report=t=>{status.hidden=false;status.textContent=t};
@@ -981,11 +1023,12 @@ function editInventory(row,arc='1',form='normal'){
  const mark=()=>{dirty=true;status.hidden=true;updateCounter()};
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved inventory changes?')))back()};
  for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
- body.append(el('h3',(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')),top,status,el('p','Configure the bag and individual items for this arc and form. Use Edit layout on the profile to arrange your artwork and customize the interactive showcase.'),counter);
+ body.append(el('h3',(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')),top,status,el('p','Configure the bag and individual items for this arc and form. Edit layout is available in the Profile Editor.'),counter);
  function textField(obj,key,label,limit,multiline=false){
   const control=el(multiline?'textarea':'input');control.maxLength=limit;control.value=obj[key];if(multiline)control.rows=3;
   control.addEventListener('input',()=>{obj[key]=control.value;mark()});return workspaceField(label,control)
  }
+ if(copied)body.append(el('p','Independent copy from '+copySource.label+'. Save to apply it to this version, or Cancel to keep the original.','inventory-copy-notice'));
  const capacity=el('input');capacity.type='number';capacity.min='0';capacity.step='1';capacity.value=String(draft.capacity);
  capacity.addEventListener('input',()=>{draft.capacity=capacity.valueAsNumber;mark()});
  bag.append(el('h3','Bag'),textField(draft.bag,'name','Bag name',150),workspaceField('Storage capacity (individual items)',capacity),textField(draft.bag,'description','Bag information (optional)',10000,true),bagImages);
@@ -997,6 +1040,12 @@ function editInventory(row,arc='1',form='normal'){
   mark();drawItems();list.lastElementChild?.querySelector('input')?.focus()
  });
  body.append(add,list,bottom);
+ if(existing){
+  const removeInventory=action('Remove inventory from this version',()=>{
+   if(busy||!confirm('Remove the entire inventory from this arc and form? Its section will be hidden. Other versions and uploaded artwork are kept. Any unsaved inventory edits will be discarded.'))return;
+   void persist(true)
+  });removeInventory.classList.add('profile-delete');body.append(removeInventory)
+ }
  function draftPreview(file,title){
   const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=title;const url=URL.createObjectURL(file),release=()=>URL.revokeObjectURL(url);
   img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame
@@ -1023,22 +1072,25 @@ function editInventory(row,arc='1',form='normal'){
    card.append(el('h3','Item '+(index+1)),textField(item,'name','Item name',150),textField(item,'description','Item information (optional)',10000,true),sizeField,label,imageEditor(item,'imageId','item/'+item.id,'Item illustration (optional)',drawItems),bar);list.append(card)
   })
  }
- async function persist(){
-  if(busy||!alive(view,user))return;if(!dirty&&existing){back();return}
-  if(!draft.bag.name.trim()){report('Please enter a bag name.');bag.querySelector('input')?.focus();return}
-  if(!Number.isSafeInteger(draft.capacity)||draft.capacity<0){report('Enter a non-negative whole number for storage capacity.');capacity.focus();return}
-  const missing=draft.items.findIndex(i=>!i.name.trim());if(missing>=0){report('Please enter a name for item '+(missing+1)+'.');list.children[missing]?.querySelector('input')?.focus();return}
-  busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving inventory…');
+ async function persist(remove=false){
+  if(busy||!alive(view,user))return;if(!remove&&!dirty&&existing){back();return}
+  if(!remove&&!draft.bag.name.trim()){report('Please enter a bag name.');bag.querySelector('input')?.focus();return}
+  if(!remove&&(!Number.isSafeInteger(draft.capacity)||draft.capacity<0)){report('Enter a non-negative whole number for storage capacity.');capacity.focus();return}
+  const missing=remove?-1:draft.items.findIndex(i=>!i.name.trim());if(missing>=0){report('Please enter a name for item '+(missing+1)+'.');list.children[missing]?.querySelector('input')?.focus();return}
+  busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report(remove?'Removing inventory…':'Saving inventory…');
   try{
    const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
    if(fresh.$updatedAt!==row.$updatedAt){report('This profile changed elsewhere. Your draft is retained; reopen before saving to avoid overwriting changes.');return}
    if(!Object.hasOwn(fresh,'characterVersions')){report('The existing characterVersions column is missing.');return}
+   if(remove)target.inventory=null;
+   else{
    const value=readInventory(draft);value.bag.name=value.bag.name.trim();value.bag.description=value.bag.description.trim();
    for(const key of ['closedImageId','openImageId']){const file=pending.get('bag/'+key);if(file)value.bag[key]=file.id}
    for(const i of value.items){i.name=i.name.trim();i.description=i.description.trim();const file=pending.get('item/'+i.id);if(file)i.imageId=file.id}
    target.inventory=value;
+   }
    const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
-   for(const item of pending.values()){await uploadPlotImage(item.file,item.id);if(!alive(view,user))return}
+   if(!remove)for(const item of pending.values()){await uploadPlotImage(item.file,item.id);if(!alive(view,user))return}
    const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
    if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is retained; uploaded originals remain in private storage.');return}
    await request(profilePath(row.$id),'PATCH',{data:{characterVersions:json}});
@@ -1120,7 +1172,7 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
   let a=model.arcs[active];const section=el('section',undefined,'version-editor-section');content.append(section);section.append(el('h3',characterArcs.find(([id])=>id===active)[1]));
   const prev=previousArc();
   if(!a){section.append(el('p','This character does not appear in this arc.'),action(prev?'Add arc — copy '+prev[1]:'Add arc — copy original profile',()=>{
-   model.arcs[active]={enabled:true,normal:active==='1'?null:variantData(prev?resolveCharacterVariant(row,model,prev[0]):row),forms:[],showcase:'normal',lifeStatus:prev?validLifeStatus(model.arcs[prev[0]].lifeStatus):'alive'};if(prev&&active!=='1')copyPending(prev[0],'normal',active,'normal');formId='normal';mark();draw()
+   model.arcs[active]={enabled:true,normal:active==='1'?null:variantData(prev?resolveCharacterVariant(row,model,prev[0]):{...row,inventory:inventoryVersionTarget(model,'1','normal')?.inventory}),forms:[],showcase:'normal',lifeStatus:prev?validLifeStatus(model.arcs[prev[0]].lifeStatus):'alive'};if(prev&&active!=='1')copyPending(prev[0],'normal',active,'normal');formId='normal';mark();draw()
   }));return}
   const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=a.enabled;const label=el('label',' Appears in this arc');label.prepend(checkbox);
   checkbox.addEventListener('change',()=>{if(!checkbox.checked&&Object.values(model.arcs).filter(x=>x.enabled).length===1){checkbox.checked=true;report('Keep at least one arc enabled.');return}a.enabled=checkbox.checked;if(!a.enabled&&model.defaultArc===active)model.defaultArc=characterArcs.find(([id])=>model.arcs[id]?.enabled)[0];mark();draw()});section.append(label);
@@ -1512,7 +1564,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   const lifeBadge=lifeStatusBadge(row.lifeStatus);lifeBadge.style.gridArea='life';facts.append(lifeBadge);details.append(facts);
   const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);
   for(const key of ['personality','backstory','abilities','inventory','notes']){
-   if(key==='inventory'){const content=inventoryContent(row);details.append(expandableProfileSection(key,'Inventory',content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));continue}
+   if(key==='inventory'){if(!row.inventory)continue;const content=inventoryContent(row);details.append(expandableProfileSection(key,'Inventory',content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));continue}
    const field=longFields.find(([id])=>id===key),content=key==='personality'?personalityContent(row):key==='backstory'?backstoryVisualContent(row):key==='abilities'?abilityContent(row):String(row[key]??'').trim()?el('p',row[key]):null;if(!field||!content)continue;
    details.append(expandableProfileSection(key,field[1],content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));
   }
@@ -2541,6 +2593,7 @@ neonTheme.textContent += "\n/* Phase 8.2: the inventory is a transparent, ungrid
 neonTheme.textContent += "\n/* Phase 8.2 refinement: independent bag actions, anchored item info and size controls. */\n.inventory-showcase{padding:10px 12px 14px;box-sizing:border-box}\n.inventory-stage{overflow:hidden}\n.inventory-stage .inventory-bag-group{position:absolute;left:24%;top:120px;transform:translate(-50%,-50%);width:43%;max-width:205px;height:176px;z-index:3}\n.inventory-stage .inventory-bag-group .inventory-bag-object{position:absolute;inset:0;transform:none;width:100%;height:100%;max-width:none}\n.inventory-bag-actions{position:absolute;top:-7px;left:50%;transform:translate(-50%,-50%);z-index:5;display:flex;gap:12px;align-items:center;justify-content:center;white-space:nowrap;opacity:0;visibility:hidden;transition:opacity .15s ease;pointer-events:none}\n.inventory-bag-group:hover .inventory-bag-actions,.inventory-bag-group:focus-within .inventory-bag-actions{opacity:1;visibility:visible;pointer-events:auto}\n.inventory-bag-actions .action{background:transparent!important;box-shadow:none!important;border:0!important;color:var(--cyan);font-size:15px;padding:4px 2px;margin:0;text-shadow:0 1px 5px #000;min-width:0}\n.inventory-bag-actions .action:hover,.inventory-bag-actions .action:focus-visible{color:#fff;text-decoration:underline}\n.inventory-bag-actions .action:disabled{opacity:.35;cursor:default}\n.inventory-bag-actions::after{content:'';position:absolute;left:0;right:0;top:100%;height:12px;pointer-events:auto}\n@media(hover:none){.inventory-bag-actions{opacity:1;visibility:visible;pointer-events:auto}}\n.inventory-stage .inventory-item-object{width:calc(24% * var(--item-size,1));max-width:calc(115px * var(--item-size,1));height:calc(88px * var(--item-size,1));display:block}\n.inventory-stage .inventory-object .profile-gallery-image{position:absolute;inset:4px;width:auto;height:auto;min-width:0;min-height:0;display:block;overflow:hidden}\n.inventory-stage .inventory-object .profile-gallery-image img{position:absolute!important;inset:0;display:block;width:100%!important;height:100%!important;max-width:100%;max-height:100%;object-fit:contain!important}\n.inventory-stage .inventory-object-fallback{height:100%;position:relative;align-content:center}\n.inventory-stage .inventory-inspector{position:absolute;z-index:12;box-sizing:border-box;width:min(230px,calc(100% - 16px));max-height:calc(100% - 16px);overflow:auto;padding:10px;gap:6px;background:#1a222bf5;box-shadow:0 4px 16px #0009;border:1px solid #63919a}\n.inventory-stage .inventory-inspector h3{font-size:17px}\n.inventory-stage .inventory-inspector p{font-size:13px;line-height:1.45}\n.inventory-stage .inventory-inspector .action{font-size:12px}\n.inventory-bag-description{padding-top:10px;border-top:1px solid #566a7d;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}\n.inventory-editor-item output{display:block;color:var(--cyan);font-size:14px}\n";
 neonTheme.textContent += "\n/* Phase 8.3: grid-free layout authoring and proportional profile canvas. */\n.inventory-layout-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,29%);gap:16px;align-items:start;margin:12px 0}\n.inventory-layout-workspace[hidden],.inventory-layout-preview[hidden],.inventory-layout-canvas [hidden]{display:none!important}\n.inventory-layout-canvas-wrap{min-width:0}\n.inventory-layout-canvas-wrap>p{font-size:13px;color:var(--cyan);margin:0 0 8px}\n.inventory-stage.inventory-layout-canvas{border:1px solid #69818b;background:#242e37;box-sizing:border-box;touch-action:none}\n.inventory-authored-stage .inventory-authored-bag,.inventory-authored-stage .inventory-authored-item{transform:translate(-50%,-50%);box-sizing:border-box}\n.inventory-authored-stage .inventory-authored-item{rotate:none;transform:translate(-50%,-50%) rotate(var(--object-angle,0deg))}\n.inventory-authored-stage .inventory-bag-group.inventory-authored-bag .inventory-bag-object{transform:rotate(var(--object-angle,0deg))}\n.inventory-authored-stage .inventory-bag-group.inventory-authored-bag:hover,.inventory-authored-stage .inventory-bag-group.inventory-authored-bag:focus-within{z-index:10001!important}\n.inventory-authored-stage .inventory-item-object.inventory-dragging{z-index:10002!important}\n.inventory-authored-stage .inventory-inspector{z-index:10003!important}\n.inventory-layout-canvas .inventory-layout-object{cursor:grab;touch-action:none;transform:translate(-50%,-50%) rotate(var(--object-angle,0deg));display:block}\n.inventory-layout-canvas .inventory-layout-object:active{cursor:grabbing}\n.inventory-layout-canvas .inventory-layout-object.inventory-layout-selected{outline:1px dashed #25dde8;outline-offset:3px;filter:drop-shadow(0 0 4px #25dde8)}\n.inventory-layout-art{position:absolute;inset:0}\n.inventory-layout-placeholder{display:grid;height:100%;place-items:center;overflow:hidden;font-size:12px;overflow-wrap:anywhere}\n.inventory-layout-drop,.inventory-layout-info-marker{position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;touch-action:none;cursor:move;z-index:10004;user-select:none}\n.inventory-layout-drop{border:2px dashed #ff35d5;background:#ff35d525;color:#ffc1f0;font-size:12px;display:grid;place-items:center;text-align:center;padding:4px}\n.inventory-layout-info-marker{width:min(230px,calc(100% - 16px));max-height:80%;overflow:hidden;border:1px dashed #25dde8;padding:10px;background:#1a222bf5;color:#e3e5e9;font-size:13px}\n.inventory-layout-info-marker p{margin:5px 0;white-space:pre-wrap;overflow-wrap:anywhere}\n.inventory-layout-controls{display:grid;gap:12px;min-width:0;background:#26313b;border:1px solid #566a7d;padding:12px}\n.inventory-layout-controls h3,.inventory-layout-controls p{margin:0}\n.inventory-layout-controls h3{color:var(--cyan);font-size:18px}\n.inventory-layout-controls :is(input,select){max-width:100%;min-width:0}\n.inventory-layout-slider{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:6px}\n.inventory-layout-slider output{color:var(--cyan);font-size:14px;padding-bottom:5px}\n.inventory-layout-mode-buttons{display:flex;flex-wrap:wrap;gap:6px}\n.inventory-layout-controls .action{font-size:13px;padding:7px;min-width:0;margin:0}\n.inventory-layout-preview{max-width:560px;margin:12px auto;width:100%;background:#242e37}\n@media(max-width:760px){.inventory-layout-workspace{grid-template-columns:minmax(0,1fr)}}\n";
 neonTheme.textContent += "\n/* Inventory profile polish: presentation only, editing links live in profile editor. */\n.inventory-showcase .inventory-bag-description{border:0;padding:0;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}\n.inventory-showcase-footer{display:flex;justify-content:flex-end;align-items:center;margin:0}\n.inventory-showcase-footer .inventory-reset{font-size:12px!important;line-height:1.2;padding:4px 8px!important;min-height:0;min-width:0;margin:0}\n.inventory-stage .inventory-inspector h3{margin:0;color:var(--cyan)}\n.inventory-stage .inventory-inspector{gap:7px}\n.inventory-editor-links{display:grid;gap:8px;min-width:0;padding:12px;border:1px solid #566a7d}\n.inventory-editor-links h3{margin:0;color:var(--cyan)}\n.inventory-editor-links>div{margin:0!important}\n";
+neonTheme.textContent += "\n/* Phase 8.4: per-version inventory management. */\n.inventory-copy-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:end;min-width:0}\n.inventory-copy-bar .workspace-field{flex:1 1 240px;min-width:0}\n.inventory-copy-bar select{width:100%;min-width:0;max-width:100%}\n.inventory-copy-bar .action{margin:0}\n.inventory-editor-links p,.inventory-editor-links small{margin:0;overflow-wrap:anywhere}\n.inventory-copy-notice{border-left:2px solid var(--cyan);padding:8px 12px;color:var(--cyan)}\n";
 void initialize();
 
 
