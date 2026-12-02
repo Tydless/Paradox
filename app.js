@@ -528,7 +528,135 @@ function editAbilities(row,arc='1',form='normal'){
  draw()
 }
 
-function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId),backstoryBlocks:readBackstoryBlocks(row?.backstoryBlocks),abilityEntries:readAbilities(row?.abilityEntries)}}
+
+/* Phase 8.1: one grid-free inventory per character arc/form. Artwork is stored in
+   the existing private artwork bucket; only metadata and file IDs are serialized.
+   Coordinates and drop area use normalized canvas fractions, scale is a multiplier. */
+function readInventory(value){
+ if(value==null)return null;
+ if(typeof value!=='object'||Array.isArray(value)||!value.bag||typeof value.bag!=='object'||!Array.isArray(value.items))throw Error('Invalid inventory');
+ if(!Number.isSafeInteger(value.capacity)||value.capacity<0)throw Error('Invalid inventory capacity');
+ if(value.items.some(i=>!i||typeof i.id!=='string'||!i.id||i.id.length>36)||new Set(value.items.map(i=>i.id)).size!==value.items.length)throw Error('Invalid inventory item IDs');
+ const str=v=>typeof v==='string'?v:'',num=(v,d)=>typeof v==='number'&&Number.isFinite(v)?v:d;
+ const position=(p,x=.5,y=.5)=>({x:num(p?.x,x),y:num(p?.y,y)});
+ const layout=(p,i=0)=>({...position(p),scale:Math.max(.01,num(p?.scale,1)),rotation:num(p?.rotation,0),layer:Number.isSafeInteger(p?.layer)?p.layer:i});
+ const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:null;
+ const b=value.bag;
+ return {capacity:value.capacity,bag:{name:str(b.name),description:str(b.description),closedImageId:validEmotionSheetId(b.closedImageId),openImageId:validEmotionSheetId(b.openImageId),layout:layout(b.layout),glow:color(b.glow),dropArea:{...position(b.dropArea),width:Math.max(.01,num(b.dropArea?.width,.4)),height:Math.max(.01,num(b.dropArea?.height,.4))},infoPosition:position(b.infoPosition)},items:value.items.map((i,index)=>({id:i.id,name:str(i.name),description:str(i.description),imageId:validEmotionSheetId(i.imageId),stored:i.stored!==false,layout:layout(i.layout,index),infoPosition:position(i.infoPosition)}))};
+}
+function newInventory(){return readInventory({capacity:3,bag:{name:'Bag'},items:[]})}
+function inventoryCounter(inventory){
+ const count=inventory.items.filter(i=>i.stored).length,valid=Number.isSafeInteger(inventory.capacity)&&inventory.capacity>=0;
+ return {count,over:valid&&count>inventory.capacity,label:'Items stored: '+count+' / '+(valid?inventory.capacity:'—')};
+}
+function inventoryContent(row,edit){
+ const inventory=readInventory(row.inventory),content=el('div',undefined,'inventory-basic');
+ content.append(action(inventory?'Edit inventory':'+ Create inventory',edit));
+ if(!inventory){content.append(el('p','No inventory configured for this arc and form.'));return content}
+ const counter=inventoryCounter(inventory),heading=el('div',undefined,'inventory-basic-heading');
+ heading.append(el('h3',inventory.bag.name||'Bag'),el('strong',counter.label,counter.over?'inventory-count inventory-over':'inventory-count'));
+ content.append(heading);
+ if(inventory.bag.description.trim())content.append(el('p',inventory.bag.description));
+ function artTile(id,title){
+  const button=el('button',undefined,'profile-artwork-tile inventory-art-tile');button.type='button';button.setAttribute('aria-label','View '+title);button.append(profileArtworkImage(id,title));button.addEventListener('click',()=>openProfileArtworkLightbox(id,title,button));return button
+ }
+ const bagArt=el('div',undefined,'inventory-bag-art');
+ for(const [key,label] of [['closedImageId','Closed bag'],['openImageId','Open bag']])if(inventory.bag[key]){const card=el('div',undefined,'inventory-art-preview');card.append(artTile(inventory.bag[key],label),el('small',label));bagArt.append(card)}
+ if(bagArt.childElementCount)content.append(bagArt);
+ if(counter.over)content.append(el('p','Bag capacity exceeded. No items have been removed.','inventory-over'));
+ const list=el('div',undefined,'inventory-basic-list');
+ for(const i of inventory.items){
+  const card=el('article',undefined,'inventory-basic-item'),copy=el('div');
+  if(i.imageId)card.append(artTile(i.imageId,i.name||'Item'));
+  const name=el('div',undefined,'inventory-basic-heading');
+  name.append(el('strong',i.name||'Unnamed item'),el('small',i.stored?'Stored':'Unpacked',i.stored?'inventory-stored':'inventory-unpacked'));copy.append(name);
+  if(i.description.trim())copy.append(el('p',i.description));
+  card.append(copy);list.append(card)
+ }
+ if(!inventory.items.length)list.append(el('p','No items yet.'));
+ content.append(list);return content
+}
+function editInventory(row,arc='1',form='normal'){
+ if(!authorized)return;
+ const user=authorized.$id,view=++viewVersion,body=characterShell('Edit inventory'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
+ const back=()=>void openCharacter(row.$id,arc,form);
+ if(model.invalid||!target||!a?.enabled){body.append(el('p','Stored version data cannot be edited safely.'),action('Back to profile',back));return}
+ const existing=readInventory(target.inventory),draft=existing||newInventory(),pending=new Map();
+ let dirty=false,busy=false;
+ const top=flexBar(),bottom=flexBar(),status=el('p','','notice'),counter=el('p',undefined,'inventory-count'),list=el('div',undefined,'ability-editor-list'),bag=el('section',undefined,'ability-editor-card inventory-editor-bag'),bagImages=el('div',undefined,'inventory-editor-images');
+ status.hidden=true;status.setAttribute('role','status');counter.setAttribute('aria-live','polite');
+ const report=t=>{status.hidden=false;status.textContent=t};
+ function updateCounter(){const state=inventoryCounter(draft);counter.textContent=state.label+(state.over?' — capacity exceeded':'');counter.classList.toggle('inventory-over',state.over)}
+ const mark=()=>{dirty=true;status.hidden=true;updateCounter()};
+ const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved inventory changes?')))back()};
+ for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
+ body.append(el('h3',(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')),top,status,el('p','Configure the bag and individual items for this arc and form. The interactive bag and free-position layout will come later.'),counter);
+ function textField(obj,key,label,limit,multiline=false){
+  const control=el(multiline?'textarea':'input');control.maxLength=limit;control.value=obj[key];if(multiline)control.rows=3;
+  control.addEventListener('input',()=>{obj[key]=control.value;mark()});return workspaceField(label,control)
+ }
+ const capacity=el('input');capacity.type='number';capacity.min='0';capacity.step='1';capacity.value=String(draft.capacity);
+ capacity.addEventListener('input',()=>{draft.capacity=capacity.valueAsNumber;mark()});
+ bag.append(el('h3','Bag'),textField(draft.bag,'name','Bag name',150),workspaceField('Storage capacity (individual items)',capacity),textField(draft.bag,'description','Bag information (optional)',10000,true),bagImages);
+ body.append(bag,el('h3','Inventory items'));
+ const add=action('+ Add item',()=>{
+  if(busy)return;
+  const n=draft.items.length,id=crypto.randomUUID();
+  draft.items.push({id,name:'',description:'',imageId:null,stored:true,layout:{x:.5,y:.5,scale:1,rotation:0,layer:n},infoPosition:{x:.5,y:.5}});
+  mark();drawItems();list.lastElementChild?.querySelector('input')?.focus()
+ });
+ body.append(add,list,bottom);
+ function draftPreview(file,title){
+  const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=title;const url=URL.createObjectURL(file),release=()=>URL.revokeObjectURL(url);
+  img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame
+ }
+ function imageEditor(obj,key,mapKey,label,redraw){
+  const field=el('fieldset',undefined,'profile-points-fieldset ability-image-editor');field.append(el('legend',label));
+  const pendingFile=pending.get(mapKey),preview=pendingFile?draftPreview(pendingFile.file,label):obj[key]?profileArtworkImage(obj[key],label):null;
+  if(preview){preview.classList.add('ability-upload-preview');field.append(preview)}
+  const input=el('input');input.type='file';input.accept='.png,.jpg,.jpeg,.webp,.gif';
+  input.addEventListener('change',()=>{if(busy)return;const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a JPG, PNG, WebP or GIF up to 5 MB.');input.value='';return}pending.set(mapKey,{file,id:crypto.randomUUID()});mark();redraw()});
+  field.append(workspaceField(preview?'Replace image':'Choose image',input));
+  if(preview){const remove=action('Remove image',()=>{if(busy)return;pending.delete(mapKey);obj[key]=null;mark();redraw()});remove.classList.add('profile-delete');field.append(remove)}
+  return field
+ }
+ function drawBagImages(){bagImages.replaceChildren(imageEditor(draft.bag,'closedImageId','bag/closedImageId','Closed bag illustration (optional)',drawBagImages),imageEditor(draft.bag,'openImageId','bag/openImageId','Open bag illustration (optional)',drawBagImages))}
+ function drawItems(){
+  list.replaceChildren();if(!draft.items.length){list.append(el('p','No individual items yet.'));return}
+  draft.items.forEach((item,index)=>{
+   const card=el('section',undefined,'ability-editor-card inventory-editor-item'),bar=flexBar(),stored=el('input');stored.type='checkbox';stored.checked=item.stored;stored.addEventListener('change',()=>{item.stored=stored.checked;mark()});
+   const remove=action('Delete item',()=>{if(busy||!confirm('Delete this item from this version?'))return;pending.delete('item/'+item.id);draft.items.splice(index,1);mark();drawItems()});remove.classList.add('profile-delete');bar.append(remove);
+   const label=el('label',' Stored inside the bag');label.prepend(stored);
+   card.append(el('h3','Item '+(index+1)),textField(item,'name','Item name',150),textField(item,'description','Item information (optional)',10000,true),label,imageEditor(item,'imageId','item/'+item.id,'Item illustration (optional)',drawItems),bar);list.append(card)
+  })
+ }
+ async function persist(){
+  if(busy||!alive(view,user))return;if(!dirty&&existing){back();return}
+  if(!draft.bag.name.trim()){report('Please enter a bag name.');bag.querySelector('input')?.focus();return}
+  if(!Number.isSafeInteger(draft.capacity)||draft.capacity<0){report('Enter a non-negative whole number for storage capacity.');capacity.focus();return}
+  const missing=draft.items.findIndex(i=>!i.name.trim());if(missing>=0){report('Please enter a name for item '+(missing+1)+'.');list.children[missing]?.querySelector('input')?.focus();return}
+  busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving inventory…');
+  try{
+   const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
+   if(fresh.$updatedAt!==row.$updatedAt){report('This profile changed elsewhere. Your draft is retained; reopen before saving to avoid overwriting changes.');return}
+   if(!Object.hasOwn(fresh,'characterVersions')){report('The existing characterVersions column is missing.');return}
+   const value=readInventory(draft);value.bag.name=value.bag.name.trim();value.bag.description=value.bag.description.trim();
+   for(const key of ['closedImageId','openImageId']){const file=pending.get('bag/'+key);if(file)value.bag[key]=file.id}
+   for(const i of value.items){i.name=i.name.trim();i.description=i.description.trim();const file=pending.get('item/'+i.id);if(file)i.imageId=file.id}
+   target.inventory=value;
+   const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
+   for(const item of pending.values()){await uploadPlotImage(item.file,item.id);if(!alive(view,user))return}
+   const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
+   if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is retained; uploaded originals remain in private storage.');return}
+   await request(profilePath(row.$id),'PATCH',{data:{characterVersions:json}});
+   if(alive(view,user)){dirty=false;back()}
+  }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}
+  finally{busy=false;enabled.forEach(n=>n.disabled=false)}
+ }
+ drawBagImages();drawItems();updateCounter()
+}
+
+function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId),backstoryBlocks:readBackstoryBlocks(row?.backstoryBlocks),abilityEntries:readAbilities(row?.abilityEntries),inventory:readInventory(row?.inventory)}}
 function readCharacterVersions(row){
  const fallback={arcs:{'1':{enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'}},defaultArc:'1'};
  if(!row?.characterVersions)return fallback;
@@ -539,7 +667,7 @@ function readCharacterVersions(row){
    const a=p.arcs[id];if(!a)continue;
    if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
    const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data)}});
-   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks),abilityEntries:readAbilities(a.abilityEntries)}:{})}
+   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks),abilityEntries:readAbilities(a.abilityEntries),inventory:readInventory(a.inventory)}:{})}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
   return {arcs,defaultArc:arcs[p.defaultArc]?.enabled?p.defaultArc:first[0]}
@@ -547,7 +675,7 @@ function readCharacterVersions(row){
 }
 function resolveCharacterVariant(row,v,arc,form='normal'){
  const a=v.arcs[arc];if(!a?.enabled)return row;
- const data=a.forms.find(f=>f.id===form)?.data||a.normal||{};return {...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),backstoryBlocks:readBackstoryBlocks(arc==='1'&&form==='normal'?a.backstoryBlocks:data.backstoryBlocks),abilityEntries:readAbilities(arc==='1'&&form==='normal'?a.abilityEntries:data.abilityEntries),lifeStatus:validLifeStatus(a.lifeStatus)}
+ const data=a.forms.find(f=>f.id===form)?.data||a.normal||{};return {...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),backstoryBlocks:readBackstoryBlocks(arc==='1'&&form==='normal'?a.backstoryBlocks:data.backstoryBlocks),abilityEntries:readAbilities(arc==='1'&&form==='normal'?a.abilityEntries:data.abilityEntries),inventory:readInventory(arc==='1'&&form==='normal'?a.inventory:data.inventory),lifeStatus:validLifeStatus(a.lifeStatus)}
 }
 function characterArcButtons(selected,available,choose,filter=false){
  const group=el('div',undefined,'character-arc-buttons');group.setAttribute('role','group');group.setAttribute('aria-label',filter?'Filter by story arc':'Character story arc');
@@ -989,7 +1117,8 @@ async function openCharacter(id,requestedArc,requestedForm){
   for(const [key,label] of [['pronouns','Pronouns'],['age','Age']])if(row[key]){const fact=el('div',undefined,'profile-fact');fact.style.gridArea=key;fact.append(el('span',label),el('strong',row[key]));facts.append(fact)}
   const lifeBadge=lifeStatusBadge(row.lifeStatus);lifeBadge.style.gridArea='life';facts.append(lifeBadge);details.append(facts);
   const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);
-  for(const key of ['personality','backstory','abilities','notes']){
+  for(const key of ['personality','backstory','abilities','inventory','notes']){
+   if(key==='inventory'){const content=inventoryContent(row,()=>editInventory(original,arc,form));details.append(expandableProfileSection(key,'Inventory',content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));continue}
    const field=longFields.find(([id])=>id===key),content=key==='personality'?personalityContent(row):key==='backstory'?backstoryVisualContent(row):key==='abilities'?abilityContent(row):String(row[key]??'').trim()?el('p',row[key]):null;if(!field||!content)continue;
    details.append(expandableProfileSection(key,field[1],content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));
   }
@@ -2011,6 +2140,7 @@ neonTheme.textContent += "\n.profile-backstory-content{min-width:0}\n.backstory-
 neonTheme.textContent += "\n/* Phase 7.1: simple ability editor and readable temporary profile entries. */\n.ability-editor-list{display:grid;gap:14px;margin:14px 0}\n.ability-editor-card{display:grid;gap:12px;padding:16px;background:#26313b;border:1px solid #566a7d;min-width:0}\n.ability-editor-card h3{margin:0;color:var(--cyan)}\n.ability-editor-card :is(input,textarea,select){max-width:100%;min-width:0;box-sizing:border-box}\n.ability-editor-card textarea{width:100%;resize:vertical;font:16px/1.6 var(--body)}\n.ability-editor-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}\n.profile-abilities-content{min-width:0}\n.profile-ability-basic{margin:12px;padding:12px;border:1px solid #566a7d;min-width:0;overflow-wrap:anywhere}\n.profile-ability-basic h3{margin:0 0 6px;color:var(--cyan);font-family:var(--heading)}\n.section .profile-info-card .profile-ability-basic p{padding:0;margin:8px 0;white-space:pre-wrap;line-height:1.55}\n.profile-ability-basic strong,.ability-basic-meta{color:var(--light)}\n@media(max-width:480px){.ability-editor-options{grid-template-columns:1fr}}\n";
 neonTheme.textContent += "\n/* Phase 7.2 – neon ability cards, matching the original profile sketch. */\n.profile-abilities-content{display:grid;gap:12px;padding:12px;min-width:0}\n.section .profile-info-card .profile-ability-notes{padding:0;margin:0 0 3px}\n.profile-ability-card{--ability-accent:#25dde8;container-type:inline-size;margin:0;padding:14px;border:2px solid #aeb8bf;box-sizing:border-box;min-width:0;background:#26313b}\n.ability-card-header{display:grid;grid-template-columns:58px minmax(0,1fr) 52px;align-items:center;gap:14px;color:var(--ability-accent);min-width:0}\n.ability-card-icon{display:grid;place-items:center;box-sizing:border-box;width:58px;aspect-ratio:1;border:2px solid currentColor;background:color-mix(in srgb,var(--ability-accent) 15%,#202831);box-shadow:0 0 8px color-mix(in srgb,var(--ability-accent) 35%,transparent),inset 0 0 10px color-mix(in srgb,var(--ability-accent) 12%,transparent)}\n.ability-symbol{display:block;width:100%;height:auto;line-height:0}\n.ability-symbol svg{display:block;width:100%;height:auto}\n.ability-card-icon .ability-symbol{width:72%}\n.ability-card-identity{min-width:0;display:grid;gap:6px;align-content:center}\n.section .profile-ability-card .ability-card-identity h3{margin:0;color:var(--ability-accent);font:clamp(20px,5.6cqi,30px)/1.15 var(--heading);overflow-wrap:anywhere;letter-spacing:.025em}\n.ability-power-meter{display:block;width:142px;max-width:100%;color:var(--ability-accent);line-height:0}\n.ability-power-meter svg{width:100%;height:auto;display:block;overflow:visible}\n.ability-category-badge{display:grid;place-items:center;width:52px;aspect-ratio:1;box-sizing:border-box;border:1.5px solid currentColor;border-radius:50%;color:var(--ability-accent)}\n.ability-category-badge .ability-symbol{width:75%}\n.ability-card-copy{border-top:2px solid #aeb8bf;margin-top:14px;padding-top:10px;display:grid;gap:14px}\n.section .profile-info-card .profile-ability-card .ability-card-copy p{margin:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 var(--body);color:var(--ink)}\n.section .profile-ability-card .ability-card-copy strong{color:var(--ability-accent);font-weight:600}\n.ability-editor-indicators{display:flex;align-items:center;gap:14px;color:var(--ability-accent)}\n.ability-editor-indicators .ability-category-badge{width:38px}\n@container(max-width:350px){.ability-card-header{grid-template-columns:42px minmax(0,1fr) 36px;gap:9px}.ability-card-icon{width:42px}.ability-category-badge{width:36px}.section .profile-ability-card .ability-card-identity h3{font-size:20px}.ability-power-meter{width:118px}}\n@container(max-width:220px){.ability-card-header{grid-template-columns:32px minmax(0,1fr) 28px;gap:6px}.ability-card-icon{width:32px}.ability-category-badge{width:28px}.section .profile-ability-card .ability-card-identity h3{font-size:16px}}\n";
 neonTheme.textContent += "\n/* Phase 7.3: custom ability artwork and independent visual identity. */\n.ability-card-icon{overflow:hidden}\n.ability-card-icon>.profile-gallery-image{width:85%;height:85%;display:grid;place-items:center;min-height:0}\n.ability-card-icon>.profile-gallery-image img{width:100%;height:100%;max-height:100%;object-fit:contain}\n.ability-card-icon .profile-gallery-loading{font-size:0;padding:0}\n.ability-card-body{border-top:2px solid #aeb8bf;margin-top:14px;padding-top:12px;display:grid;gap:14px;min-width:0}\n.ability-card-body .ability-card-copy{border:0;margin:0;padding:0;align-content:start;min-width:0}\n.ability-card-body.with-illustration{grid-template-columns:minmax(0,1fr) minmax(0,38%);align-items:start}\n.ability-card-body.with-illustration:has(.ability-card-copy:empty){grid-template-columns:1fr}\n.ability-card-body .ability-card-copy:empty{display:none}\n.ability-card-body .ability-move-art{border:2px solid #aeb8bf;margin:0;min-width:0}\n.ability-move-art .profile-gallery-image img{display:block;width:100%;height:auto;object-fit:contain}\n.ability-icon-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:8px;min-width:0}\n.ability-icon-picker .ability-icon-choice{display:grid;place-items:center;aspect-ratio:1;width:100%;min-width:0;padding:8px;background:#202831;border:1px solid #566a7d;color:var(--ability-accent);box-sizing:border-box}\n.ability-icon-picker .ability-icon-choice.selected{border:2px solid currentColor;box-shadow:0 0 8px currentColor;background:#31414a}\n.ability-icon-choice .ability-symbol{width:100%;max-width:38px}\n.ability-color-picker{display:flex;align-items:end;gap:9px;flex-wrap:wrap}\n.ability-color-picker input[type=color]{width:64px;height:38px;cursor:pointer;padding:3px}\n.ability-color-value{align-self:center;font:14px var(--body)}\n.ability-color-picker .ability-color-swatch{display:block;width:28px;height:28px;min-width:28px;padding:0;border:1px solid #aeb8bf;align-self:end}\n.ability-image-editor{min-width:0;display:grid;gap:10px}\n.ability-upload-preview{max-width:220px;max-height:180px;overflow:hidden}\n.ability-upload-preview img{width:auto;max-width:100%;max-height:180px;object-fit:contain}\n.ability-editor-indicators{padding:10px;border:1px solid #566a7d;flex-wrap:wrap}\n@container(max-width:290px){.ability-card-body.with-illustration{grid-template-columns:1fr}.ability-move-art{max-width:100%}}\n";
+neonTheme.textContent += "\n/* Phase 8.1: compact inventory summary and basic editor; no slot grid. */\n.inventory-basic,.inventory-basic-list{display:grid;gap:12px;min-width:0}\n.inventory-basic>.action{justify-self:start}\n.inventory-basic-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}\n.inventory-basic-heading h3,.inventory-basic-item p,.inventory-basic>p{margin:0;overflow-wrap:anywhere}\n.inventory-count{font-family:var(--heading);color:var(--cyan);font-size:20px;overflow-wrap:anywhere}\n.inventory-over{color:#ffb166!important}\n.inventory-stored{color:var(--cyan)}\n.inventory-unpacked{color:#ff83e3}\n.inventory-bag-art,.inventory-editor-images{display:flex;gap:12px;flex-wrap:wrap;min-width:0}\n.inventory-editor-images>fieldset{flex:1 1 190px}\n.inventory-art-preview{display:grid;gap:4px;justify-items:center;max-width:140px}\n.inventory-art-tile{width:100%;max-width:140px;min-width:0;align-self:start;padding:0}\n.inventory-art-tile .profile-gallery-image img{display:block;width:100%;height:auto;max-height:140px;object-fit:contain}\n.inventory-basic-item{display:flex;gap:12px;align-items:flex-start;padding:12px;background:#26313b;border:1px solid #566a7d;min-width:0;overflow-wrap:anywhere}\n.inventory-basic-item>.inventory-art-tile{flex:0 1 80px}\n.inventory-basic-item>div{flex:1;min-width:0;display:grid;gap:8px}\n.inventory-basic-item small{font-size:14px}\n.inventory-editor-bag{margin:16px 0}\n.inventory-editor-item label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}\n.inventory-editor-item .workspace-field,.inventory-editor-bag .workspace-field{min-width:0}\n";
 void initialize();
 
 
