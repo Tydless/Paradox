@@ -1198,6 +1198,36 @@ function relationshipDragLayout(start,kind,dx,dy,width,height){
  if(kind==='art')return relationshipLayout({...start,artX:start.artX+dx/w*100,artY:start.artY+dy/h*100});
  return relationshipLayout({...start,artScale:start.artScale-dy/h*100})
 }
+/* Visual dialogue editing: local changes are committed only by Apply layout. */
+function relationshipCompositionSession(cfg,connections){
+ const changes=new Map(),byId=new Map(connections.map(e=>[e.targetId,e]));
+ function state(id){
+  const entry=id==null?null:byId.get(id),change=changes.get(id)||{};
+  const defaults=changes.get(null)||{};
+  const neutral=defaults.quote??cfg.neutralQuote;
+  const quote=change.quote??(entry?entry.quote:neutral);
+  const layout=relationshipLayout(change.layout||entry?.overviewLayout||defaults.layout||cfg.overviewLayout);
+  return {quote:quote||'',display:quote||neutral||'',layout}
+ }
+ function edit(id,patch){
+  if(id!==null&&!byId.has(id))return;
+  const prev=changes.get(id)||{},next={...prev};
+  if(Object.hasOwn(patch,'quote'))next.quote=String(patch.quote??'').slice(0,500);
+  if(patch.layout)next.layout=relationshipLayout(patch.layout);
+  changes.set(id,next)
+ }
+ function apply(){
+  for(const [id,c] of changes){
+   if(id===null){if(Object.hasOwn(c,'quote'))cfg.neutralQuote=c.quote;if(c.layout)cfg.overviewLayout=c.layout;continue}
+   let entry=cfg.entries.find(e=>e.targetId===id);
+   if(!entry){const source=byId.get(id);if(!source)continue;const {incoming,...own}=source;entry=own;cfg.entries.push(entry)}
+   if(Object.hasOwn(c,'quote'))entry.quote=c.quote;
+   if(c.layout)entry.overviewLayout=c.layout
+  }
+  return changes.size>0
+ }
+ return {state,edit,apply}
+}
 function relationshipOverviewListRow(entry,resolved){
  const b=el('button',undefined,'relationship-list-row');b.type='button';b.style.setProperty('--relationship-color',entry.color);
  const info=el('div',undefined,'relationship-list-copy');info.append(el('strong',resolved?.name||'Unavailable character'),el('span',entry.status||(entry.incoming?'Perspective not specified':'Relationship not specified')));
@@ -1735,7 +1765,7 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
   const wrap=el('section',undefined,'relationship-layout-editor'),label=el('h4',entry?'Reaction artwork & bubble layout':'Default artwork & bubble layout');
   wrap.append(label);
   const summary=el('small'),open=action('Open visual layout editor',show);
-  function refresh(){summary.textContent=entry&&!entry.overviewLayout?'Uses the default layout. Applying a visual edit creates an independent layout.':'Custom layout saved in this draft.';if(!entry)summary.textContent='Position the default artwork and speech bubble in the full-size overview.'}
+  function refresh(){summary.textContent=entry&&!entry.overviewLayout?'Uses the default layout. Applying a visual edit creates an independent layout.':'Custom layout saved in this draft.';if(!entry)summary.textContent='Edit dialogue and compose reactions in the full-size overview.'}
   if(entry){
    const use=el('input');use.type='checkbox';use.checked=!!entry.overviewLayout;
    const line=el('label',' Customize this reaction separately');line.prepend(use);wrap.append(line);
@@ -1745,13 +1775,19 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
   wrap.append(summary,open);refresh();return wrap;
   function show(){
    if(busy||!alive(view,user)||document.querySelector('.relationship-layout-dialog'))return;
-   let layout=relationshipEffectiveLayout(draft,entry),clean=false,showBubbles=true,drag=null,observer=null;
+   const connections=relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true).filter(e=>e.targetId!==row.$id&&relationshipPresent(characters.find(c=>c.$id===e.targetId),arc));
+   const session=relationshipCompositionSession(draft,connections);
+   let selectedId=entry&&connections.some(e=>e.targetId===entry.targetId)?entry.targetId:null,layout=session.state(selectedId).layout,clean=false,writing=false,showBubbles=true,drag=null,observer=null,applied=false;
    const modal=el('dialog',undefined,'relationship-overview-dialog relationship-layout-dialog'),scene=el('div',undefined,'relationship-overview-shell'),stage=el('div',undefined,'relationship-reaction-stage'),bg=el('div',undefined,'relationship-reaction-backdrop'),art=el('div',undefined,'relationship-reaction-art'),bubble=el('div',undefined,'relationship-speech'),copy=el('div',undefined,'relationship-speech-text'),right=el('div',undefined,'relationship-overview-right'),title=el('h2','Relationships:'),list=el('div',undefined,'relationship-overview-list'),footer=el('div',undefined,'relationship-overview-footer'),search=el('input');
    modal.setAttribute('aria-label','Visual relationship layout editor — '+relationshipArcLabel(arc));
    title.append(el('span',relationshipArcLabel(arc),'relationship-overview-arc-label'));title.style.setProperty('--relationship-arc-color',characterArcs.find(([id])=>id===arc)?.[2]||'#25dde8');
   bg.style.background='linear-gradient(180deg,'+draft.backgroundTop+','+draft.backgroundBottom+')';
   function pendingFrame(file,alt){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=alt;const url=URL.createObjectURL(file.file);const release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
   const background=pending.get('background');if(background)bg.append(pendingFrame(background,'Background preview'));else if(draft.backgroundId)bg.append(profileArtworkImage(draft.backgroundId,'Background preview'));
+  const frames=new Map();
+  function showArt(){
+  const entry=connections.find(e=>e.targetId===selectedId)||null;
+  if(frames.has(selectedId)){for(const [id,frame] of frames)frame.hidden=id!==selectedId;return}
   const selected=relationshipLibraryAsset(draft,entry?.reactionLibraryId,'art'),defaultSelected=relationshipLibraryAsset(draft,draft.defaultReactionLibraryId,'art');
   const selectedPending=selected&&pending.get('library/'+selected.id),defaultPending=defaultSelected&&pending.get('library/'+defaultSelected.id);
   let frame;
@@ -1761,38 +1797,59 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
   else if(pending.has('neutral'))frame=pendingFrame(pending.get('neutral'),'Default reaction preview');
   else if(draft.artId)frame=profileArtworkImage(draft.artId,'Default reaction preview');
   else frame=fullBodyFrame(resolveCharacterVariant(row,model,arc,form));
-  frame.classList.add('relationship-reaction-image');art.append(frame);
-
-   const quote=entry?.quote||draft.neutralQuote||'';
-   copy.textContent=quote||'Speech bubble preview';
+  frame.classList.add('relationship-reaction-image');art.append(frame);frames.set(selectedId,frame);
+  for(const [id,node] of frames)node.hidden=id!==selectedId
+  }
+   showArt();
+   const writer=el('textarea',undefined,'relationship-bubble-writer');writer.maxLength=500;writer.rows=1;writer.hidden=true;writer.setAttribute('aria-label','Write speech bubble dialogue');
    const dismiss=action('×',()=>{showBubbles=false;paint()});dismiss.className='relationship-speech-dismiss';dismiss.setAttribute('aria-label','Dismiss preview speech bubble');
-   bubble.append(copy,dismiss);stage.append(bg,art,bubble);
+   bubble.append(copy,writer,dismiss);const dragSurface=el('div',undefined,'relationship-art-drag-surface');dragSurface.tabIndex=0;dragSurface.setAttribute('aria-label','Drag artwork or move with arrow keys');stage.append(bg,art,dragSurface,bubble);
    const handle=action('↗',()=>{});handle.className='relationship-art-resize';handle.title='Drag up or down to resize artwork';handle.setAttribute('aria-label','Resize artwork, use up and down arrow keys');stage.append(handle);
-   art.tabIndex=0;art.setAttribute('aria-label','Move artwork with arrow keys');bubble.tabIndex=0;bubble.setAttribute('aria-label','Move speech bubble with arrow keys');
+   bubble.tabIndex=0;bubble.setAttribute('aria-label','Move speech bubble with arrow keys');
    search.type='search';search.placeholder='Search…';search.setAttribute('aria-label','Search preview relationships');
-   const connections=relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true).filter(e=>e.targetId!==row.$id&&relationshipPresent(characters.find(c=>c.$id===e.targetId),arc));
    function drawList(){
     list.replaceChildren();const matches=connections.filter(e=>relationshipMatches(e,relationshipPortraitRow(characters.find(c=>c.$id===e.targetId),arc),search.value));
     for(const e of matches){
-     const b=relationshipOverviewListRow(e,relationshipPortraitRow(characters.find(c=>c.$id===e.targetId),arc));b.classList.toggle('selected',e.targetId===entry?.targetId);b.setAttribute('aria-disabled','true');b.tabIndex=-1;list.append(b)
+     const b=relationshipOverviewListRow(e,relationshipPortraitRow(characters.find(c=>c.$id===e.targetId),arc));b.classList.toggle('selected',e.targetId===selectedId);b.setAttribute('aria-current',String(e.targetId===selectedId));b.addEventListener('click',()=>selectReaction(e.targetId));list.append(b)
     }
     if(!matches.length)list.append(el('p',connections.length?'No matching characters.':'No relationships configured for '+relationshipArcLabel(arc)+'.','relationship-overview-status'))
    }
    search.addEventListener('input',drawList);drawList();
    const toggle=relationshipReaderSwitch('Enable Bubbles',true,on=>{showBubbles=on;paint()});
    footer.append(toggle,search,action('Close',()=>modal.close()));right.append(title,list,footer);scene.append(stage,right);
-   const tools=el('div',undefined,'relationship-layout-tools'),styleSelect=el('select'),help=el('small','Drag artwork or bubble · drag ↗ to resize'),buttons=el('div',undefined,'relationship-layout-tool-buttons');
+   const tools=el('div',undefined,'relationship-layout-tools'),styleSelect=el('select'),help=el('small','Drag artwork or bubble · drag ↗ to resize'),buttons=el('div',undefined,'relationship-layout-tool-buttons'),context=el('small',undefined,'relationship-layout-context');
+   const neutral=action('Default reaction',()=>selectReaction(null)),write=action('Write',()=>setWriting(!writing));
+   write.setAttribute('aria-pressed','false');
+   function setWriting(on){
+    writing=on;modal.classList.toggle('is-writing-dialogue',on);write.setAttribute('aria-pressed',String(on));write.textContent=on?'Done writing':'Write';
+    if(on){showBubbles=true;loadWriter();paint();writer.focus();writer.setSelectionRange(writer.value.length,writer.value.length)}else{paint()}
+   }
+   function loadWriter(){
+    const state=session.state(selectedId);writer.value=state.quote;writer.placeholder=selectedId!==null?(session.state(null).quote||'Write your dialogue…'):'Write your default dialogue…'
+   }
+   function selectReaction(id){
+    if(drag||id===selectedId)return;
+    const scroll=list.scrollTop;selectedId=id;layout=session.state(id).layout;styleSelect.value=layout.bubbleStyle;showBubbles=true;showArt();loadWriter();drawList();list.scrollTop=scroll;paint();
+    if(writing)writer.focus({preventScroll:true})
+   }
+   function changeLayout(value){layout=relationshipLayout(value);session.edit(selectedId,{layout});paint()}
+   writer.addEventListener('input',()=>{session.edit(selectedId,{quote:writer.value});paint()});
    styleSelect.setAttribute('aria-label','Speech bubble style');
    for(const style of relationshipBubbleStyles){const o=el('option',style[0].toUpperCase()+style.slice(1));o.value=style;styleSelect.append(o)}
-   styleSelect.value=layout.bubbleStyle;styleSelect.addEventListener('change',()=>{layout=relationshipLayout({...layout,bubbleStyle:styleSelect.value});paint()});
-   const cleanButton=action('Clean preview',()=>{clean=!clean;modal.classList.toggle('clean-layout-preview',clean);cleanButton.textContent=clean?'Edit layout':'Clean preview';paint()});
-   const reset=action('Reset layout',()=>{layout=relationshipLayout();styleSelect.value=layout.bubbleStyle;showBubbles=true;paint()});
-   const apply=action('Apply layout',()=>{if(busy||!alive(view,user))return;(entry||draft).overviewLayout=relationshipLayout(layout);mark();refresh();open.dispatchEvent(new Event('layoutapplied'));modal.close()});
-   buttons.append(reset,apply,action('Cancel',()=>modal.close()));tools.append(styleSelect,help,buttons,cleanButton);
+   styleSelect.value=layout.bubbleStyle;styleSelect.addEventListener('change',()=>changeLayout({...layout,bubbleStyle:styleSelect.value}));
+   const cleanButton=action('Clean preview',()=>{if(writing)setWriting(false);clean=!clean;modal.classList.toggle('clean-layout-preview',clean);cleanButton.textContent=clean?'Edit layout':'Clean preview';paint()});
+   const reset=action('Reset layout',()=>{showBubbles=true;changeLayout(relationshipLayout());styleSelect.value=layout.bubbleStyle});
+   const apply=action('Apply layout',()=>{if(busy||!alive(view,user))return;applied=session.apply();if(applied)mark();modal.close()});
+   buttons.append(reset,apply,action('Cancel',()=>modal.close()));tools.append(styleSelect,write,neutral,context,help,buttons,cleanButton);
    modal.append(scene,tools);body.append(modal);
    function paint(){
     relationshipApplyLayout(stage,bubble,layout);
-    bubble.hidden=!showBubbles||(clean&&!quote);copy.textContent=quote||'Speech bubble preview';
+    const state=session.state(selectedId);
+    bubble.hidden=!showBubbles||(clean&&!state.display);copy.hidden=writing;writer.hidden=!writing;
+    copy.textContent=state.display||'Speech bubble preview';
+    context.textContent=selectedId===null?'Editing: Default reaction':'Editing: '+(relationshipPortraitRow(characters.find(c=>c.$id===selectedId),arc).name||'Character');
+    neutral.classList.toggle('selected',selectedId===null);
+    if(writing&&!bubble.hidden){writer.style.height='auto';writer.style.height=Math.max(24,Math.min(writer.scrollHeight,Math.max(24,stage.clientHeight*.55)))+'px'}
     // The resize grip follows the rendered artwork box, but remains within reach.
     const sr=stage.getBoundingClientRect(),ar=art.getBoundingClientRect();
     const x=Math.max(12,Math.min(sr.width-16,ar.right-sr.left-10)),y=Math.max(12,Math.min(sr.height-16,ar.top-sr.top+12));
@@ -1801,7 +1858,7 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
    }
    function bindDrag(node,kind){
     node.addEventListener('pointerdown',e=>{
-     if(clean||busy||e.button!==0||e.target.closest('.relationship-speech-dismiss'))return;
+     if(clean||busy||e.button!==0||e.target.closest('.relationship-speech-dismiss,.relationship-bubble-writer')||(writing&&kind==='bubble'))return;
      if(drag)return;e.preventDefault();e.stopPropagation();
      const dims=kind==='bubble'?stage:art;
      const start={...layout};
@@ -1811,25 +1868,25 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
      }
      drag={id:e.pointerId,x:e.clientX,y:e.clientY,start,width:dims.offsetWidth,height:dims.offsetHeight,node};node.setPointerCapture(e.pointerId);modal.classList.add('is-layout-dragging')
     });
-    node.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId||drag.node!==node)return;layout=relationshipDragLayout(drag.start,kind,e.clientX-drag.x,e.clientY-drag.y,drag.width,drag.height);paint()});
+    node.addEventListener('pointermove',e=>{if(!drag||drag.id!==e.pointerId||drag.node!==node)return;changeLayout(relationshipDragLayout(drag.start,kind,e.clientX-drag.x,e.clientY-drag.y,drag.width,drag.height))});
     const end=e=>{if(drag?.id===e.pointerId&&drag.node===node){drag=null;modal.classList.remove('is-layout-dragging')}};
     for(const event of ['pointerup','pointercancel','lostpointercapture'])node.addEventListener(event,end);
     node.addEventListener('keydown',e=>{
-     if(clean||busy||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();
+     if(clean||busy||e.target===writer||(writing&&kind==='bubble')||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();
      const step=e.shiftKey?5:1,dx=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0,dy=e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0;
      if(kind==='resize')layout=relationshipLayout({...layout,artScale:layout.artScale+(dx||-dy)});
      else if(kind==='bubble')layout=relationshipLayout({...layout,bubbleX:layout.bubbleX+dx,bubbleY:layout.bubbleY+dy});
-     else layout=relationshipLayout({...layout,artX:layout.artX+dx,artY:layout.artY+dy});paint()
+     else layout=relationshipLayout({...layout,artX:layout.artX+dx,artY:layout.artY+dy});changeLayout(layout)
     })
    }
-   bindDrag(art,'art');bindDrag(bubble,'bubble');bindDrag(handle,'resize');
-   modal.addEventListener('close',()=>{observer?.disconnect();modal.remove();if(open.isConnected)open.focus({preventScroll:true})},{once:true});
-   modal.showModal();paint();observer=new ResizeObserver(paint);observer.observe(stage);cleanButton.focus({preventScroll:true})
+   bindDrag(dragSurface,'art');bindDrag(bubble,'bubble');bindDrag(handle,'resize');
+   modal.addEventListener('close',()=>{observer?.disconnect();modal.remove();if(applied&&alive(view,user)){drawSettings();drawEntries();drawLibrary();const target=entry?entries:settings;target.querySelector('.relationship-layout-editor>.action')?.focus({preventScroll:true})}else if(open.isConnected)open.focus({preventScroll:true})},{once:true});
+   modal.showModal();loadWriter();paint();observer=new ResizeObserver(paint);observer.observe(stage);cleanButton.focus({preventScroll:true})
   }
  }
 
  function drawSettings(){
-  settings.replaceChildren(el('h3','Overview appearance'),field(draft,'neutralQuote','Default speech bubble (optional)',500,true));
+  settings.replaceChildren(el('h3','Overview appearance'));
   const typing=el('input');typing.type='checkbox';typing.checked=draft.typing;typing.addEventListener('change',()=>{draft.typing=typing.checked;mark()});const label=el('label',' Animate speech bubble text');label.prepend(typing);
   const colors=el('div',undefined,'relationship-editor-colors');colors.append(color(draft,'backgroundTop','Gradient top'),color(draft,'backgroundBottom','Gradient bottom'));
   const images=el('div',undefined,'relationship-editor-images');images.append(imageField(draft,'artId','neutral','Default reaction illustration',()=>{drawSettings();drawLibrary()}),imageField(draft,'backgroundId','background','Optional background image',drawSettings));
@@ -1934,7 +1991,7 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
     }));card.append(line)
    }
    const shared=action('Edit shared description & artwork',()=>{if(busy||!target)return;if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)});shared.disabled=!target||!relationshipPresent(target,arc);
-   card.append(head,field(entry,'status','Relationship status',120),field(entry,'quote','Speech bubble dialogue',500,true),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),overviewLayoutEditor(entry),perspective,shared,bar);
+   card.append(head,field(entry,'status','Relationship status',120),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),overviewLayoutEditor(entry),perspective,shared,bar);
    entries.append(card)
   }
   if(!draft.entries.length)entries.append(el('p','Add a character to begin building the relationship list.'))
@@ -3537,6 +3594,7 @@ neonTheme.textContent += "\n/* Relationship timelines: compact version of the ex
 neonTheme.textContent += "\n/* 9.5.4: explicit arc context in the relationship overview. */\n.relationship-overview-right>h2{display:grid;justify-items:center;gap:3px}\n.relationship-overview-arc-label{font:14px var(--heading);color:var(--relationship-arc-color,#39b9ff)}\n@media(max-width:680px){.relationship-overview-arc-label{font-size:12px}}\n";
 neonTheme.textContent += "\n/* 9.6 reader switches and speech bubble styling */\n.relationship-reaction-art{transform:scale(var(--reaction-scale,1));transform-origin:center bottom}\n.relationship-speech{top:var(--bubble-y,3%);left:var(--bubble-x,65%);background:transparent;background-repeat:no-repeat;background-size:100% 100%;border:0;border-radius:0;box-shadow:none;filter:drop-shadow(2px 3px 1px #0005);padding:19px 24px 29px;pointer-events:auto;display:flex;flex-direction:column;max-height:min(65%,calc(100% - var(--bubble-y,3%) - 3px));min-height:74px;overflow:visible}\n.relationship-speech::after{display:none}\n.relationship-speech[hidden]{display:none!important}\n.relationship-speech-text{min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}\n.relationship-speech-dismiss{position:absolute;top:8px;right:13px;width:21px;height:21px;display:grid;place-items:center;padding:0;line-height:1;font-size:19px;color:#403747;background:transparent;border:0;cursor:pointer;opacity:.65}\n.relationship-speech-dismiss:hover,.relationship-speech-dismiss:focus-visible{opacity:1;color:#a52d55}\n.relationship-speech[data-bubble-style=\"neutral\"]{background-image:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20200%20112%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M20%205%20Q5%205%205%2020%20V79%20Q5%2094%2022%2094%20H35%20L26%20109%20L51%2094%20H180%20Q195%2094%20195%2079%20V20%20Q195%205%20180%205%20Z%22%20fill%3D%22white%22%20stroke%3D%22%2317171b%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20vector-effect%3D%22non-scaling-stroke%22%2F%3E%3C%2Fsvg%3E\")}\n.relationship-speech[data-bubble-style=\"happy\"]{background-image:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20200%20112%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M17%2025%20Q0%2016%2015%209%20Q23%200%2034%208%20Q45%20-2%2057%208%20Q66%200%2078%209%20H132%20Q143%20-2%20154%209%20Q171%200%20181%2012%20Q204%2012%20193%2028%20Q207%2039%20194%2051%20Q207%2068%20191%2080%20Q198%2092%20178%2094%20L190%20109%20L166%2096%20Q151%20106%20139%2096%20H69%20Q54%20108%2041%2096%20Q23%20104%2017%2093%20Q0%2088%208%2073%20L7%2038%20Q0%2030%2017%2025%20Z%22%20fill%3D%22white%22%20stroke%3D%22%2317171b%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20vector-effect%3D%22non-scaling-stroke%22%2F%3E%3C%2Fsvg%3E\")}\n.relationship-speech[data-bubble-style=\"angry\"]{background-image:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20200%20112%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M5%2022%20L24%2014%20L19%202%20L42%2012%20H159%20L173%202%20L173%2012%20L197%2018%20L184%2027%20L193%2033%20L184%2076%20L198%20101%20L165%2091%20L55%2099%20L56%20106%20L43%20100%20L32%20110%20L27%2098%20L6%20102%20L22%2086%20L14%2040%20L4%2035%20L13%2029%20Z%22%20fill%3D%22white%22%20stroke%3D%22%2317171b%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20vector-effect%3D%22non-scaling-stroke%22%2F%3E%3C%2Fsvg%3E\")}\n.relationship-speech[data-bubble-style=\"sad\"]{background-image:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20200%20112%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M23%205%20Q5%205%205%2025%20V62%20Q5%2083%2021%2086%20L23%2099%20Q28%20119%2035%20103%20L43%2088%20Q48%2096%2053%2089%20L60%2085%20Q82%2091%20104%2087%20Q114%20100%20124%2090%20Q131%2096%20137%2089%20L150%2095%20L158%2088%20L194%20105%20Q178%2092%20185%2072%20Q195%2056%20195%2024%20Q195%205%20176%205%20Z%22%20fill%3D%22white%22%20stroke%3D%22%2317171b%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20vector-effect%3D%22non-scaling-stroke%22%2F%3E%3C%2Fsvg%3E\")}\n.relationship-reader-switch{position:relative;display:inline-flex;align-items:center;width:36px;height:19px;min-width:36px;padding:2px;box-sizing:border-box;border:1px solid #6b7981;border-radius:20px;background:#30343b;cursor:pointer;align-self:center;transition:background .18s,border-color .18s}\n.relationship-switch-knob{display:block;width:13px;height:13px;border-radius:50%;background:#a5afb8;transform:translateX(0);transition:transform .18s,background .18s}\n.relationship-reader-switch.is-on{border-color:var(--cyan);background:#23525a}\n.relationship-reader-switch.is-on .relationship-switch-knob{transform:translateX(16px);background:#28e4ef;box-shadow:0 0 5px #25dde888}\n.relationship-reader-switch:focus-visible{outline:2px solid #e1f9ff;outline-offset:3px}\n.relationship-switch-tooltip{position:absolute;bottom:calc(100% + 7px);left:50%;transform:translateX(-50%);white-space:nowrap;pointer-events:none;opacity:0;background:#19232c;border:1px solid #536c79;color:var(--cyan);padding:4px 7px;font:12px var(--body);z-index:10}\n.relationship-reader-switch:hover .relationship-switch-tooltip,.relationship-reader-switch:focus-visible .relationship-switch-tooltip{opacity:1}\n.relationship-detail-shell.reader-motion-off .relationship-portrait-sway,.relationship-detail-shell.reader-motion-off .relationship-mood-symbol{animation:none!important}\n.relationship-layout-editor{display:grid;gap:10px;border:1px solid #465762;padding:12px;min-width:0}\n.relationship-layout-editor h4{margin:0;color:var(--cyan)}\n.relationship-layout-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px;align-items:end}\n.relationship-layout-range{display:flex;gap:8px;align-items:end;min-width:0}\n.relationship-layout-range .workspace-field{flex:1;min-width:0}\n.relationship-layout-range input{width:100%;min-width:0}\n.relationship-layout-range output{color:var(--cyan);padding-bottom:6px;min-width:40px}\n.relationship-layout-preview{position:relative;display:grid;grid-template-columns:46% minmax(0,1fr);height:clamp(170px,35vw,340px);overflow:hidden;background:#242628;border:1px solid #55626e;isolation:isolate}\n.relationship-layout-preview .relationship-reaction-stage{overflow:visible}\n.relationship-layout-preview .relationship-speech{width:clamp(82px,20vw,180px);font-size:clamp(9px,1.4vw,14px);padding:12px 14px 20px;min-height:48px}\n.relationship-layout-preview-list{padding:10px 8px;display:flex;flex-direction:column;gap:5px;text-align:center;color:#e3d8f1;min-width:0}\n.relationship-layout-preview-list span{font-size:11px;color:#aab8c5}\n@media(max-width:680px){.relationship-overview-shell .relationship-speech{width:46%;left:min(var(--bubble-x,65%),54%);top:var(--bubble-y,3%);font-size:13px;padding:15px 19px 24px;min-height:64px}.relationship-overview-footer{gap:6px}.relationship-overview-footer input{flex:1;min-width:0}.relationship-speech-dismiss{right:10px;top:5px}}\n@media(prefers-reduced-motion:reduce){.relationship-reader-switch,.relationship-switch-knob{transition:none}}\n";
 neonTheme.textContent += "\n/* Direct-manipulation relationship composition editor. Uses the viewer shell at its native dimensions. */\n.relationship-reaction-art{translate:var(--reaction-x,0%) var(--reaction-y,0%)}\n.relationship-layout-editor>small{color:#b7c5d0}\n.relationship-layout-editor>.action{justify-self:start;margin:0}\n.relationship-layout-dialog .relationship-reaction-art{pointer-events:auto;cursor:grab;touch-action:none}\n.relationship-layout-dialog .relationship-reaction-art img{user-select:none;-webkit-user-drag:none;pointer-events:none}\n.relationship-layout-dialog .relationship-speech{cursor:grab;touch-action:none;user-select:none}\n.relationship-layout-dialog .relationship-reaction-art:focus-visible,.relationship-layout-dialog .relationship-speech:focus-visible{outline:2px dashed var(--cyan);outline-offset:2px}\n.relationship-layout-dialog.is-layout-dragging .relationship-reaction-art,.relationship-layout-dialog.is-layout-dragging .relationship-speech{cursor:grabbing}\n.relationship-layout-dialog .relationship-art-resize{position:absolute;z-index:5;transform:translate(-50%,-50%);pointer-events:auto;touch-action:none;width:30px;height:30px;display:grid;place-items:center;border:1px solid var(--cyan);background:#19363e;color:var(--cyan);cursor:nesw-resize;padding:0;font:22px var(--heading);box-shadow:0 0 5px #0008}\n.relationship-layout-tools{position:absolute;left:12px;bottom:12px;z-index:10;max-width:calc(100% - 24px);width:max-content;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;background:#1a222bf5;border:1px solid #5b7782;box-shadow:0 2px 8px #0008}\n.relationship-layout-tools small{color:#d5e0e7;font-size:12px;flex-basis:100%}\n.relationship-layout-tools select{max-width:100%;background:#22313a;color:var(--ink);border:1px solid #56747f;padding:5px;font:16px var(--heading)}\n.relationship-layout-tool-buttons{display:flex;flex-wrap:wrap;gap:6px}\n.relationship-layout-tools .action{margin:0;padding:5px 8px;font-size:15px;white-space:nowrap}\n.relationship-layout-dialog.clean-layout-preview .relationship-layout-tools{background:transparent;border:0;box-shadow:none;padding:0}\n.relationship-layout-dialog.clean-layout-preview .relationship-layout-tools> :not(:last-child),.relationship-layout-dialog.clean-layout-preview .relationship-art-resize{display:none!important}\n.relationship-layout-dialog.clean-layout-preview .relationship-reaction-art{pointer-events:none;cursor:default}\n.relationship-layout-dialog.clean-layout-preview .relationship-speech{cursor:default;touch-action:auto;user-select:text}\n.relationship-layout-dialog .relationship-list-row[aria-disabled=true]{cursor:default}\n@media(max-width:680px){.relationship-layout-tools{bottom:auto;top:6px;left:6px;max-width:calc(100% - 12px);padding:4px;gap:4px}.relationship-layout-tools .action{font-size:12px;padding:4px 5px}.relationship-layout-tools small{font-size:10px}.relationship-layout-tools select{font-size:13px}}\n";
+neonTheme.textContent += "\n/* Unified visual dialogue and composition editor. */\n.relationship-layout-dialog .relationship-reaction-art{pointer-events:none}\n.relationship-art-drag-surface{position:absolute;inset:0;pointer-events:auto;touch-action:none;cursor:grab;outline-offset:-3px}\n.relationship-layout-dialog.is-layout-dragging .relationship-art-drag-surface{cursor:grabbing}\n.relationship-layout-dialog.clean-layout-preview .relationship-art-drag-surface{pointer-events:none}\n.relationship-layout-dialog .relationship-list-row{cursor:pointer}\n.relationship-layout-dialog .relationship-bubble-writer{box-sizing:border-box;width:100%;min-height:24px;min-width:0;max-height:100%;padding:0;margin:0;border:0;border-radius:0;background:transparent;color:#1b1720;resize:none;font:inherit;line-height:inherit;outline:none;overflow:auto;user-select:text;touch-action:auto}\n.relationship-bubble-writer::placeholder{color:#736b78;opacity:1}\n.relationship-bubble-writer[hidden],.relationship-speech-text[hidden]{display:none!important}\n.relationship-layout-dialog.is-writing-dialogue .relationship-speech{cursor:text;user-select:text}\n.relationship-layout-dialog.is-writing-dialogue .relationship-speech:focus-within{filter:drop-shadow(0 0 3px #25dde8)}\n.relationship-layout-tools .action[aria-pressed=true],.relationship-layout-tools .action.selected{border-color:var(--cyan);background:#23525a;color:var(--cyan)}\n.relationship-layout-tools .relationship-layout-context{color:#25dde8;font-size:13px;font-weight:600;flex-basis:100%}\n.relationship-layout-dialog .relationship-art-drag-surface:focus-visible{outline:2px dashed var(--cyan)}\n";
 void initialize();
 
 
