@@ -418,13 +418,6 @@ function adaptiveArtworkPrefix(available,heights,gap=18){
  }
  return count
 }
-function adaptiveSectionSplit(tops,leftBottom,remainingArtwork=0){
- // The art column is still conceptually occupied while artwork remains in the lower gallery.
- // Do not widen information bars prematurely just because the next image did not fit beside them.
- if(remainingArtwork>0)return tops.length;
- const first=tops.findIndex(top=>top>=leftBottom+0.5);
- return first<0?tops.length:first
-}
 function mountAdaptiveProfile(body,layout,details,viewer,gallery){
  const host=el('div',undefined,'profile-adaptive-flow');
  const sections=[...details.children].filter(n=>n.classList.contains('profile-expandable'));

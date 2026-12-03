@@ -61,9 +61,6 @@ function plotDecoration(kind){
    for(let i=0;i<13;i++){const s=el('span',i%3===0?'✦':'·');s.style.cssText='left:'+((i*37)%94)+'%;top:'+((i*23)%85)+'%;font-size:'+(i%3===0?20:13)+'px';d.append(s)}
  }return d
 }
-function plotMessage(title,message){
- document.querySelector('#dialog-title').textContent=title;document.querySelector('#dialog-text').textContent=message;if(!dialog.open)dialog.showModal()
-}
 
 const plotPath='/tablesdb/6b0d445d000f2de8cecf/tables/6b0d4ee00037d8491381/rows';
 const plotSettingsId='plotsettings';
