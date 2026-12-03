@@ -226,7 +226,7 @@ function characterDeleteButton(row,view,user){
  const del=action('Delete character',async()=>{
   if(deleting||!alive(view,user)||!confirm('Permanently delete this character? This cannot be undone.'))return;
   deleting=true;del.disabled=true;
-  try{const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){alert('This profile changed. Reopen it before deleting.');void openCharacter(row.$id);return}await request(profilePath(row.$id),'DELETE');if(alive(view,user))show('characters')}
+  try{const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){alert('This profile changed. Reopen it before deleting.');void openCharacter(row.$id);return}await request(profilePath(row.$id),'DELETE');if(alive(view,user)){history.replaceState(null,'','#characters');show('characters')}}
   catch(e){if(alive(view,user))alert(charsError(e))}
   finally{deleting=false;del.disabled=false}
  });del.classList.add('profile-delete');return del

@@ -493,7 +493,11 @@ function expandableProfileSection(key,label,content,expanded,onToggle){
 }
 
 async function openCharacter(id,requestedArc,requestedForm){
- if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Character profile');
+ if(!authorized)return;
+ const route='characters/profile/'+encodeURIComponent(id),hash='#'+route;
+ if(location.hash!==hash)history.pushState(null,'',hash);
+ main.dataset.section=route;
+ const user=authorized.$id,view=++viewVersion,body=characterShell('Character profile');
  body.classList.add('profile-view');
  const back=action('← Back to characters',()=>{if(location.hash==='#characters')show('characters');else location.hash='characters'}),status=el('p','Loading profile…','notice');body.append(back,status);
  try{
