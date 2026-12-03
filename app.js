@@ -1176,10 +1176,31 @@ function relationshipLibraryFrame(asset,pending=null){
  img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame
 }
 
+
+/* 9.6: overview presentation settings and temporary reader controls. */
+const relationshipBubbleStyles=['neutral','happy','angry','sad'];
+function relationshipLayout(value={}){
+ const number=(v,f,min,max)=>typeof v==='number'&&Number.isFinite(v)?Math.max(min,Math.min(max,Math.round(v))):f;
+ return {bubbleStyle:relationshipBubbleStyles.includes(value?.bubbleStyle)?value.bubbleStyle:'neutral',bubbleX:number(value?.bubbleX,65,0,95),bubbleY:number(value?.bubbleY,3,0,85),artScale:number(value?.artScale,100,50,175)}
+}
+function relationshipEffectiveLayout(cfg,entry){return relationshipLayout(entry?.overviewLayout||cfg.overviewLayout)}
+function relationshipApplyLayout(stage,bubble,layout){
+ const v=relationshipLayout(layout);
+ stage.style.setProperty('--reaction-scale',String(v.artScale/100));
+ stage.style.setProperty('--bubble-x',v.bubbleX+'%');stage.style.setProperty('--bubble-y',v.bubbleY+'%');
+ bubble.dataset.bubbleStyle=v.bubbleStyle
+}
+function relationshipReaderSwitch(label,checked,change){
+ const b=el('button',undefined,'relationship-reader-switch'),knob=el('span',undefined,'relationship-switch-knob'),tip=el('span',label,'relationship-switch-tooltip');
+ b.type='button';b.setAttribute('role','switch');b.setAttribute('aria-label',label);
+ function update(on){b.setAttribute('aria-checked',String(on));b.classList.toggle('is-on',on)}
+ update(checked);b.append(knob,tip);b.addEventListener('click',()=>{checked=!checked;update(checked);change(checked)});return b
+}
+
 function relationshipPerspective(value={}){
  const mood=relationshipMoods.find(m=>m[0]===value.mood)||relationshipMoods[0];
  return {meters:Array.isArray(value.meters)?value.meters.filter(m=>m&&typeof m==='object').slice(0,30).map(relationshipReadMeter):[],
- hidden:relationshipText(value.hidden,10000),mood:mood[0],moodColor:relationshipColor(value.moodColor,mood[3]),motion:value.motion!==false,reactionLibraryId:validEmotionSheetId(value.reactionLibraryId),portraitLibraryId:validEmotionSheetId(value.portraitLibraryId),symbolLibraryId:validEmotionSheetId(value.symbolLibraryId)}
+ hidden:relationshipText(value.hidden,10000),mood:mood[0],moodColor:relationshipColor(value.moodColor,mood[3]),motion:value.motion!==false,reactionLibraryId:validEmotionSheetId(value.reactionLibraryId),portraitLibraryId:validEmotionSheetId(value.portraitLibraryId),symbolLibraryId:validEmotionSheetId(value.symbolLibraryId),overviewLayout:value.overviewLayout?relationshipLayout(value.overviewLayout):null}
 }
 function relationshipSelectMood(entry,id){
  const mood=relationshipMoods.find(m=>m[0]===id);if(!mood)return false;
@@ -1380,7 +1401,7 @@ function relationshipTimelineContent(shared,arc){
  section.append(title,content);return section
 }
 
-function renderRelationshipDetail(row,target,entry,arc,modal,onBack,onPage){
+function renderRelationshipDetail(row,target,entry,arc,modal,onBack,onPage,reader={animation:true}){
  const reverse=relationshipReverse(target,row.$id,arc),shared=relationshipShared(row,target,arc),leftColor=reverse?.color||'#ed52e4',rightColor=entry.color||'#f4ac52';
  const leftName=relationshipPortraitRow(row,arc).name||'Unnamed character',rightName=target?relationshipPortraitRow(target,arc).name||'Unnamed character':'Unavailable character';
  const shell=el('div',undefined,'relationship-detail-shell'),title=el('h2','Details'),body=el('div',undefined,'relationship-detail-scroll'),header=el('div',undefined,'relationship-detail-header'),arrows=el('div',undefined,'relationship-detail-arrows');
@@ -1402,7 +1423,7 @@ function renderRelationshipDetail(row,target,entry,arc,modal,onBack,onPage){
  }
  const timeline=relationshipTimelineContent(shared,arc);if(timeline)body.append(timeline);
  const nav=relationshipPageNavigation(row,target,arc,onPage);if(nav)body.append(nav);
- const footer=el('div',undefined,'relationship-detail-footer'),back=action('← Relationships',onBack),close=action('Close',()=>modal.close());footer.append(back,close);shell.append(title,body,footer);return {shell,back,title}
+ const footer=el('div',undefined,'relationship-detail-footer'),back=action('← Relationships',onBack),close=action('Close',()=>modal.close());const motion=relationshipReaderSwitch('Enable Animation',reader.animation,on=>{reader.animation=on;shell.classList.toggle('reader-motion-off',!on)});shell.classList.toggle('reader-motion-off',!reader.animation);footer.append(back,motion,close);shell.append(title,body,footer);return {shell,back,title}
 }
 async function editRelationshipShared(row,target,arc,form){
  if(!authorized||!target||row.$id===target.$id)return;
@@ -1481,7 +1502,7 @@ function readRelationshipOverview(value){
   seen.add(e.targetId);
   return {targetId:e.targetId,status:str(e.status,120),quote:str(e.quote,500),color:color(e.color,'#ff83ef'),reactionId:validEmotionSheetId(e.reactionId),...relationshipPerspective(e)}
  });
- return {artId:validEmotionSheetId(value.artId),backgroundId:validEmotionSheetId(value.backgroundId),backgroundTop:color(value.backgroundTop,'#360d46'),backgroundBottom:color(value.backgroundBottom,'#b52da9'),neutralQuote:str(value.neutralQuote,500),typing:value.typing!==false,library:readRelationshipLibrary(value.library),defaultReactionLibraryId:validEmotionSheetId(value.defaultReactionLibraryId),entries}
+ return {artId:validEmotionSheetId(value.artId),backgroundId:validEmotionSheetId(value.backgroundId),backgroundTop:color(value.backgroundTop,'#360d46'),backgroundBottom:color(value.backgroundBottom,'#b52da9'),neutralQuote:str(value.neutralQuote,500),typing:value.typing!==false,overviewLayout:relationshipLayout(value.overviewLayout),library:readRelationshipLibrary(value.library),defaultReactionLibraryId:validEmotionSheetId(value.defaultReactionLibraryId),entries}
 }
 function newRelationshipOverview(){return readRelationshipOverview({entries:[]})}
 function relationshipMove(entries,index,delta){
@@ -1513,10 +1534,13 @@ function openRelationshipOverview(row,arc,form,host,view,user,trigger){
  search.type='search';search.placeholder='Search…';search.setAttribute('aria-label','Search relationships in '+relationshipArcLabel(arc));status.setAttribute('role','status');
  backdrop.style.background='linear-gradient(180deg,'+cfg.backgroundTop+','+cfg.backgroundBottom+')';
  if(cfg.backgroundId)backdrop.append(profileArtworkImage(cfg.backgroundId,'Relationship background'));
+ const bubbleText=el('div',undefined,'relationship-speech-text'),dismiss=action('×',()=>{dismissed=true;stopTyping();bubble.hidden=true;spoken.textContent=''});dismiss.className='relationship-speech-dismiss';dismiss.setAttribute('aria-label','Dismiss speech bubble');bubble.append(bubbleText,dismiss);
  bubble.setAttribute('aria-live','off');const spoken=el('span','','sr');spoken.setAttribute('aria-live','polite');
  stage.append(backdrop,art,bubble,spoken);right.append(title,list,footer);list.append(status);
- const close=action('Close',()=>modal.close());footer.append(search,close);shell.append(stage,right);modal.append(shell);host.append(modal);
- let timer=null,active=null,lastQuote=null,lastArt=undefined,rows=new Map(),mode='list',closed=false,detailShell=null;
+ const reader={bubbles:true,animation:true};
+ const bubbleSwitch=relationshipReaderSwitch('Enable Bubbles',true,on=>{reader.bubbles=on;dismissed=false;lastQuote=null;typeQuote(currentQuote)});
+ const close=action('Close',()=>modal.close());footer.append(bubbleSwitch,search,close);shell.append(stage,right);modal.append(shell);host.append(modal);
+ let timer=null,active=null,lastQuote=null,lastArt=undefined,rows=new Map(),mode='list',closed=false,detailShell=null,dismissed=false,currentQuote='';
  const frames=new Map(),buttons=new Map();
  function stopTyping(){if(timer!==null){clearTimeout(timer);timer=null}}
  function dispose(){if(closed)return;closed=true;stopTyping();modal.remove();if(alive(view,user)&&trigger.isConnected)trigger.focus({preventScroll:true})}
@@ -1532,15 +1556,16 @@ function openRelationshipOverview(row,arc,form,host,view,user,trigger){
   for(const [k,frame] of frames)frame.hidden=k!==key
  }
  function typeQuote(quote){
-  if(quote===lastQuote)return;lastQuote=quote;stopTyping();bubble.hidden=!quote;spoken.textContent=quote;
-  if(!quote){bubble.textContent='';return}
-  if(!cfg.typing||matchMedia('(prefers-reduced-motion: reduce)').matches){bubble.textContent=quote;return}
-  const chars=Array.from(quote);let n=0;bubble.textContent='';
-  const tick=()=>{if(closed||!modal.isConnected)return;n=Math.min(chars.length,n+(chars.length>160?3:1));bubble.textContent=chars.slice(0,n).join('');if(n<chars.length)timer=setTimeout(tick,18);else timer=null};
+  currentQuote=quote;if(quote===lastQuote)return;lastQuote=quote;stopTyping();bubble.hidden=!quote||!reader.bubbles||dismissed;spoken.textContent=bubble.hidden?'':quote;
+  if(bubble.hidden){bubbleText.textContent='';return}
+  if(!cfg.typing||matchMedia('(prefers-reduced-motion: reduce)').matches){bubbleText.textContent=quote;return}
+  const chars=Array.from(quote);let n=0;bubbleText.textContent='';
+  const tick=()=>{if(closed||!modal.isConnected||bubble.hidden)return;n=Math.min(chars.length,n+(chars.length>160?3:1));bubbleText.textContent=chars.slice(0,n).join('');if(n<chars.length)timer=setTimeout(tick,18);else timer=null};
   tick()
  }
  function react(entry){
-  active=entry?.targetId||null;
+  const next=entry?.targetId||null;if(active!==next){dismissed=false;lastQuote=null}active=next;
+  relationshipApplyLayout(stage,bubble,relationshipEffectiveLayout(cfg,entry));
   showArt(relationshipReactionArt(cfg,entry));typeQuote(entry?.quote||cfg.neutralQuote);
   for(const [id,b] of buttons){b.classList.toggle('selected',id===active);b.setAttribute('aria-current',id===active?'true':'false')}
  }
@@ -1561,7 +1586,7 @@ function openRelationshipOverview(row,arc,form,host,view,user,trigger){
    const pageEntry=relationshipPageEntry(row,target,id);
    if(!pageEntry)return;
    if(!initial){const {previous,next}=relationshipPageNeighbors(row,target,pageArc);if(id!==previous&&id!==next)return}
-   const rendered=renderRelationshipDetail(row,target,pageEntry,id,modal,returnToOverview,showPage);
+   const rendered=renderRelationshipDetail(row,target,pageEntry,id,modal,returnToOverview,showPage,reader);
    detailShell?.remove();detailShell=rendered.shell;pageArc=id;modal.setAttribute('aria-label','Relationship details — '+relationshipArcLabel(id));
    modal.append(detailShell);rendered.title.focus({preventScroll:true})
   }
@@ -1582,7 +1607,7 @@ function openRelationshipOverview(row,arc,form,host,view,user,trigger){
   react(matches.find(e=>e.targetId===active)||matches[0]||null)
  }
  search.addEventListener('input',draw);
- showArt(relationshipReactionArt(cfg,null));typeQuote(cfg.neutralQuote);modal.showModal();close.focus();
+ react(null);modal.showModal();close.focus();
  void listCharacters().then(data=>{if(closed||!alive(view,user))return;rows=new Map(data.map(r=>[r.$id,r]));draw()}).catch(e=>{if(!closed&&alive(view,user)){status.textContent=charsError(e);list.replaceChildren(status)}})
 }
 function relationshipEditorLink(row,arc,form,canLeave){
@@ -1693,12 +1718,48 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
   }
  }
 
+
+ function overviewLayoutEditor(entry=null){
+  const wrap=el('section',undefined,'relationship-layout-editor'),controls=el('div',undefined,'relationship-layout-controls'),scene=el('div',undefined,'relationship-layout-preview'),stage=el('div',undefined,'relationship-reaction-stage'),bg=el('div',undefined,'relationship-reaction-backdrop'),art=el('div',undefined,'relationship-reaction-art'),bubble=el('div',undefined,'relationship-speech'),copy=el('div',undefined,'relationship-speech-text'),mockList=el('div',undefined,'relationship-layout-preview-list');
+  const label=el('h4',entry?'Reaction artwork & bubble layout':'Default artwork & bubble layout');wrap.append(label);
+  if(entry){
+   const use=el('input');use.type='checkbox';use.checked=!!entry.overviewLayout;
+   const line=el('label',' Customize this reaction separately');line.prepend(use);wrap.append(line);
+   use.addEventListener('change',()=>{entry.overviewLayout=use.checked?relationshipEffectiveLayout(draft,entry):null;mark();renderControls()})
+  }
+  bg.style.background='linear-gradient(180deg,'+draft.backgroundTop+','+draft.backgroundBottom+')';
+  function pendingFrame(file,alt){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=alt;const url=URL.createObjectURL(file.file);const release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
+  const background=pending.get('background');if(background)bg.append(pendingFrame(background,'Background preview'));else if(draft.backgroundId)bg.append(profileArtworkImage(draft.backgroundId,'Background preview'));
+  const selected=relationshipLibraryAsset(draft,entry?.reactionLibraryId,'art'),defaultSelected=relationshipLibraryAsset(draft,draft.defaultReactionLibraryId,'art');
+  const selectedPending=selected&&pending.get('library/'+selected.id),defaultPending=defaultSelected&&pending.get('library/'+defaultSelected.id);
+  let frame;
+  if(selected&&(selected.fileId||selectedPending))frame=relationshipLibraryFrame(selected,pending);
+  else if(entry&&(pending.has('entry/'+entry.targetId)||entry.reactionId))frame=pending.has('entry/'+entry.targetId)?pendingFrame(pending.get('entry/'+entry.targetId),'Reaction preview'):profileArtworkImage(entry.reactionId,'Reaction preview');
+  else if(defaultSelected&&(defaultSelected.fileId||defaultPending))frame=relationshipLibraryFrame(defaultSelected,pending);
+  else if(pending.has('neutral'))frame=pendingFrame(pending.get('neutral'),'Default reaction preview');
+  else if(draft.artId)frame=profileArtworkImage(draft.artId,'Default reaction preview');
+  else frame=fullBodyFrame(resolveCharacterVariant(row,model,arc,form));
+  frame.classList.add('relationship-reaction-image');art.append(frame);
+  copy.textContent=entry?.quote||draft.neutralQuote||'Speech bubble preview';bubble.append(copy);stage.append(bg,art,bubble);
+  mockList.append(el('strong','Relationships:'),el('span','Preview · '+relationshipArcLabel(arc)));scene.append(stage,mockList);wrap.append(controls,scene);
+  function renderControls(){
+   controls.replaceChildren();const layout=relationshipEffectiveLayout(draft,entry),editable=!entry||!!entry.overviewLayout;
+   const set=(key,v)=>{if(!editable||busy)return;const obj=entry||draft;obj.overviewLayout=relationshipLayout({...obj.overviewLayout,[key]:v});mark();relationshipApplyLayout(stage,bubble,obj.overviewLayout)};
+   const styles=el('select');for(const style of relationshipBubbleStyles){const o=el('option',style[0].toUpperCase()+style.slice(1));o.value=style;styles.append(o)}styles.value=layout.bubbleStyle;styles.disabled=!editable;styles.addEventListener('change',()=>set('bubbleStyle',styles.value));controls.append(workspaceField('Speech bubble style',styles));
+   for(const [key,name,min,max] of [['artScale','Artwork size',50,175],['bubbleX','Bubble horizontal position',0,95],['bubbleY','Bubble vertical position',0,85]]){
+    const range=el('input'),out=el('output',layout[key]+'%'),field=el('div',undefined,'relationship-layout-range');range.type='range';range.min=String(min);range.max=String(max);range.value=String(layout[key]);range.disabled=!editable;range.setAttribute('aria-label',name);range.addEventListener('input',()=>{out.textContent=range.value+'%';set(key,Number(range.value))});field.append(workspaceField(name,range),out);controls.append(field)
+   }
+   relationshipApplyLayout(stage,bubble,layout)
+  }
+  renderControls();return wrap
+ }
+
  function drawSettings(){
   settings.replaceChildren(el('h3','Overview appearance'),field(draft,'neutralQuote','Default speech bubble (optional)',500,true));
   const typing=el('input');typing.type='checkbox';typing.checked=draft.typing;typing.addEventListener('change',()=>{draft.typing=typing.checked;mark()});const label=el('label',' Animate speech bubble text');label.prepend(typing);
   const colors=el('div',undefined,'relationship-editor-colors');colors.append(color(draft,'backgroundTop','Gradient top'),color(draft,'backgroundBottom','Gradient bottom'));
   const images=el('div',undefined,'relationship-editor-images');images.append(imageField(draft,'artId','neutral','Default reaction illustration',()=>{drawSettings();drawLibrary()}),imageField(draft,'backgroundId','background','Optional background image',drawSettings));
-  settings.append(label,colors,images,libraryPicker(draft,'defaultReactionLibraryId','art','Default reaction from library','Use uploaded default / full-body artwork',()=>drawLibrary()))
+  settings.append(label,colors,images,libraryPicker(draft,'defaultReactionLibraryId','art','Default reaction from library','Use uploaded default / full-body artwork',()=>{drawSettings();drawEntries();drawLibrary()}),overviewLayoutEditor())
  }
  const add=action('+ Add connection',()=>{
   if(busy||!choose.value||draft.entries.some(e=>e.targetId===choose.value)||!characters.some(c=>c.$id===choose.value))return;
@@ -1742,7 +1803,7 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
    colorInput.addEventListener('change',drawAnimationPreview);drawAnimationPreview();
    const customDecoration=libraryPicker(entry,'symbolLibraryId','symbol','Custom decoration from library','Use standard emotional symbols',()=>{entry.motion=true;motion.checked=true;drawAnimationPreview();drawLibrary()});
    const portraitPicker=libraryPicker(entry,'portraitLibraryId','art','Detail portrait / chibi from library','Use regular character portrait',()=>{drawAnimationPreview();drawLibrary()});
-   const reactionPicker=libraryPicker(entry,'reactionLibraryId','art','Overview reaction from library','Use individual upload / default',()=>drawLibrary());
+   const reactionPicker=libraryPicker(entry,'reactionLibraryId','art','Overview reaction from library','Use individual upload / default',()=>{drawEntries();drawLibrary()});
 
 
    const meterList=el('div',undefined,'relationship-meter-editor-list'),meterAddBar=el('div',undefined,'relationship-meter-add-bar'),presetSelect=el('select');
@@ -1799,7 +1860,7 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
     }));card.append(line)
    }
    const shared=action('Edit shared description & artwork',()=>{if(busy||!target)return;if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)});shared.disabled=!target||!relationshipPresent(target,arc);
-   card.append(head,field(entry,'status','Relationship status',120),field(entry,'quote','Speech bubble dialogue',500,true),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),perspective,shared,bar);
+   card.append(head,field(entry,'status','Relationship status',120),field(entry,'quote','Speech bubble dialogue',500,true),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),overviewLayoutEditor(entry),perspective,shared,bar);
    entries.append(card)
   }
   if(!draft.entries.length)entries.append(el('p','Add a character to begin building the relationship list.'))
@@ -3400,6 +3461,7 @@ neonTheme.textContent += "\n/* 9.5.1: arc-specific relationship editing, shared 
 neonTheme.textContent += "\n/* 9.5.2: relationship pages and explicit spoiler transitions. */\n.relationship-detail-shell>h2{display:grid;justify-items:center;gap:3px;outline:none}\n.relationship-detail-arc-label{font:14px var(--heading);color:var(--relationship-arc-color,#39b9ff)}\n.relationship-page-navigation{margin-top:20px;padding:12px 0 4px;border-top:1px solid #4a4b4d}\n.relationship-page-controls{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px;min-height:44px}\n.relationship-page-controls[hidden],.relationship-page-warning[hidden]{display:none!important}\n.relationship-page-side{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0}\n.relationship-page-side.next{align-items:flex-end}\n.relationship-page-current{align-self:end;color:#aeb8c2;font:13px var(--heading);padding-bottom:7px;white-space:nowrap}\n.relationship-page-navigation .relationship-page-button{margin:0;padding:6px 12px;color:var(--relationship-arc-color);border:1px solid var(--relationship-arc-color);background:color-mix(in srgb,var(--relationship-arc-color) 10%,#242628);font:16px var(--heading);white-space:nowrap}\n.relationship-page-navigation .relationship-page-button:hover,.relationship-page-navigation .relationship-page-button:focus-visible{background:color-mix(in srgb,var(--relationship-arc-color) 20%,#242628);box-shadow:0 0 7px color-mix(in srgb,var(--relationship-arc-color) 45%,transparent)}\n.relationship-page-spoiler{color:#ddb77e;font:13px var(--heading)}\n.relationship-page-warning{border:1px solid #b68b53;background:#302a28;padding:13px;display:grid;gap:10px}\n.relationship-page-warning h3{margin:0;font:18px var(--heading);color:#ddb77e}\n.relationship-page-warning p{margin:0;font-size:14px;line-height:1.5;color:#e3ddd7}\n.relationship-page-warning-actions{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}\n.relationship-page-warning-actions .action{margin:0;padding:6px 10px;font-size:15px}\n.relationship-page-warning-actions .relationship-spoiler-continue{color:#f0c992;border-color:#b68b53;background:#493829}\n@media(max-width:480px){.relationship-page-navigation .relationship-page-button{font-size:13px;padding:6px 7px}.relationship-page-current,.relationship-page-spoiler{font-size:11px}}\n";
 neonTheme.textContent += "\n/* Relationship timelines: compact version of the existing illustrated Backstory. */\n.relationship-timeline-section{margin-top:16px;padding-top:12px;border-top:1px solid #4a4b4d;min-width:0}\n.relationship-timeline-section>h3{font:20px var(--heading);margin:0 0 10px}\n.relationship-timeline-section .profile-backstory-content{display:grid;gap:8px;min-width:0}\n.relationship-timeline-section .backstory-chapter{background:#242d36;border:1px solid #465762;padding:12px 10px;min-width:0}\n.relationship-timeline-section .backstory-chapter+.backstory-chapter{margin-top:0}\n.relationship-timeline-section .backstory-chapter-title{font-size:19px;margin:0 0 10px}\n.relationship-timeline-section .backstory-chapter-layout{gap:10px}\n.relationship-timeline-section .backstory-chapter-text{font:14px/1.6 var(--body);margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}\n.relationship-timeline-section .backstory-inline-art{width:100%;padding:0;border:0;background:transparent;cursor:zoom-in}\n.relationship-timeline-section .backstory-inline-art img{width:100%;max-height:300px;object-fit:contain}\n.relationship-timeline-section .backstory-background-art{border:0;padding:0;background:transparent}\n.relationship-timeline-editor-link{display:grid;gap:8px;margin:16px 0}\n.relationship-timeline-editor-link h3,.relationship-timeline-editor-link p{margin:0}\n.relationship-timeline-editor-link .action{justify-self:start;margin:0}\n";
 neonTheme.textContent += "\n/* 9.5.4: explicit arc context in the relationship overview. */\n.relationship-overview-right>h2{display:grid;justify-items:center;gap:3px}\n.relationship-overview-arc-label{font:14px var(--heading);color:var(--relationship-arc-color,#39b9ff)}\n@media(max-width:680px){.relationship-overview-arc-label{font-size:12px}}\n";
+neonTheme.textContent += "\n/* 9.6 reader switches and speech bubble styling */\n.relationship-reaction-art{transform:scale(var(--reaction-scale,1));transform-origin:center bottom}\n.relationship-speech{top:var(--bubble-y,3%);left:var(--bubble-x,65%);background:transparent;background-repeat:no-repeat;background-size:100% 100%;border:0;border-radius:0;box-shadow:none;filter:drop-shadow(2px 3px 1px #0005);padding:19px 24px 29px;pointer-events:auto;display:flex;flex-direction:column;max-height:min(65%,calc(100% - var(--bubble-y,3%) - 3px));min-height:74px;overflow:visible}\n.relationship-speech::after{display:none}\n.relationship-speech[hidden]{display:none!important}\n.relationship-speech-text{min-height:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;scrollbar-width:thin}\n.relationship-speech-dismiss{position:absolute;top:8px;right:13px;width:21px;height:21px;display:grid;place-items:center;padding:0;line-height:1;font-size:19px;color:#403747;background:transparent;border:0;cursor:pointer;opacity:.65}\n.relationship-speech-dismiss:hover,.relationship-speech-dismiss:focus-visible{opacity:1;color:#a52d55}\n.relationship-speech[data-bubble-style=\"neutral\"]{background-image:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20200%20112%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M20%205%20Q5%205%205%2020%20V79%20Q5%2094%2022%2094%20H35%20L26%20109%20L51%2094%20H180%20Q195%2094%20195%2079%20V20%20Q195%205%20180%205%20Z%22%20fill%3D%22white%22%20stroke%3D%22%2317171b%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20vector-effect%3D%22non-scaling-stroke%22%2F%3E%3C%2Fsvg%3E\")}\n.relationship-speech[data-bubble-style=\"happy\"]{background-image:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20200%20112%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M17%2025%20Q0%2016%2015%209%20Q23%200%2034%208%20Q45%20-2%2057%208%20Q66%200%2078%209%20H132%20Q143%20-2%20154%209%20Q171%200%20181%2012%20Q204%2012%20193%2028%20Q207%2039%20194%2051%20Q207%2068%20191%2080%20Q198%2092%20178%2094%20L190%20109%20L166%2096%20Q151%20106%20139%2096%20H69%20Q54%20108%2041%2096%20Q23%20104%2017%2093%20Q0%2088%208%2073%20L7%2038%20Q0%2030%2017%2025%20Z%22%20fill%3D%22white%22%20stroke%3D%22%2317171b%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20vector-effect%3D%22non-scaling-stroke%22%2F%3E%3C%2Fsvg%3E\")}\n.relationship-speech[data-bubble-style=\"angry\"]{background-image:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20200%20112%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M5%2022%20L24%2014%20L19%202%20L42%2012%20H159%20L173%202%20L173%2012%20L197%2018%20L184%2027%20L193%2033%20L184%2076%20L198%20101%20L165%2091%20L55%2099%20L56%20106%20L43%20100%20L32%20110%20L27%2098%20L6%20102%20L22%2086%20L14%2040%20L4%2035%20L13%2029%20Z%22%20fill%3D%22white%22%20stroke%3D%22%2317171b%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20vector-effect%3D%22non-scaling-stroke%22%2F%3E%3C%2Fsvg%3E\")}\n.relationship-speech[data-bubble-style=\"sad\"]{background-image:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20200%20112%22%20preserveAspectRatio%3D%22none%22%3E%3Cpath%20d%3D%22M23%205%20Q5%205%205%2025%20V62%20Q5%2083%2021%2086%20L23%2099%20Q28%20119%2035%20103%20L43%2088%20Q48%2096%2053%2089%20L60%2085%20Q82%2091%20104%2087%20Q114%20100%20124%2090%20Q131%2096%20137%2089%20L150%2095%20L158%2088%20L194%20105%20Q178%2092%20185%2072%20Q195%2056%20195%2024%20Q195%205%20176%205%20Z%22%20fill%3D%22white%22%20stroke%3D%22%2317171b%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22%20vector-effect%3D%22non-scaling-stroke%22%2F%3E%3C%2Fsvg%3E\")}\n.relationship-reader-switch{position:relative;display:inline-flex;align-items:center;width:36px;height:19px;min-width:36px;padding:2px;box-sizing:border-box;border:1px solid #6b7981;border-radius:20px;background:#30343b;cursor:pointer;align-self:center;transition:background .18s,border-color .18s}\n.relationship-switch-knob{display:block;width:13px;height:13px;border-radius:50%;background:#a5afb8;transform:translateX(0);transition:transform .18s,background .18s}\n.relationship-reader-switch.is-on{border-color:var(--cyan);background:#23525a}\n.relationship-reader-switch.is-on .relationship-switch-knob{transform:translateX(16px);background:#28e4ef;box-shadow:0 0 5px #25dde888}\n.relationship-reader-switch:focus-visible{outline:2px solid #e1f9ff;outline-offset:3px}\n.relationship-switch-tooltip{position:absolute;bottom:calc(100% + 7px);left:50%;transform:translateX(-50%);white-space:nowrap;pointer-events:none;opacity:0;background:#19232c;border:1px solid #536c79;color:var(--cyan);padding:4px 7px;font:12px var(--body);z-index:10}\n.relationship-reader-switch:hover .relationship-switch-tooltip,.relationship-reader-switch:focus-visible .relationship-switch-tooltip{opacity:1}\n.relationship-detail-shell.reader-motion-off .relationship-portrait-sway,.relationship-detail-shell.reader-motion-off .relationship-mood-symbol{animation:none!important}\n.relationship-layout-editor{display:grid;gap:10px;border:1px solid #465762;padding:12px;min-width:0}\n.relationship-layout-editor h4{margin:0;color:var(--cyan)}\n.relationship-layout-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:10px;align-items:end}\n.relationship-layout-range{display:flex;gap:8px;align-items:end;min-width:0}\n.relationship-layout-range .workspace-field{flex:1;min-width:0}\n.relationship-layout-range input{width:100%;min-width:0}\n.relationship-layout-range output{color:var(--cyan);padding-bottom:6px;min-width:40px}\n.relationship-layout-preview{position:relative;display:grid;grid-template-columns:46% minmax(0,1fr);height:clamp(170px,35vw,340px);overflow:hidden;background:#242628;border:1px solid #55626e;isolation:isolate}\n.relationship-layout-preview .relationship-reaction-stage{overflow:visible}\n.relationship-layout-preview .relationship-speech{width:clamp(82px,20vw,180px);font-size:clamp(9px,1.4vw,14px);padding:12px 14px 20px;min-height:48px}\n.relationship-layout-preview-list{padding:10px 8px;display:flex;flex-direction:column;gap:5px;text-align:center;color:#e3d8f1;min-width:0}\n.relationship-layout-preview-list span{font-size:11px;color:#aab8c5}\n@media(max-width:680px){.relationship-overview-shell .relationship-speech{width:46%;left:min(var(--bubble-x,65%),54%);top:var(--bubble-y,3%);font-size:13px;padding:15px 19px 24px;min-height:64px}.relationship-overview-footer{gap:6px}.relationship-overview-footer input{flex:1;min-width:0}.relationship-speech-dismiss{right:10px;top:5px}}\n@media(prefers-reduced-motion:reduce){.relationship-reader-switch,.relationship-switch-knob{transition:none}}\n";
 void initialize();
 
 
