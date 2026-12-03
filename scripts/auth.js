@@ -40,7 +40,7 @@ async function logout(){
   finally{setBusy(false)}
 }
 async function initialize(){
-  lock();setBusy(true);
+  setBusy(true);
   request('/ping').then(()=>{connection.textContent='Appwrite connection available.'}).catch(()=>{connection.textContent='Connection check not confirmed. Sign-in may still work.'});
-  try{await accept(await request('/account'))}catch(e){if(e.status!==401)notice.textContent=errorMessage(e)}finally{setBusy(false)}
+  try{await accept(await request('/account'))}catch(e){lock(e.status===401?'':errorMessage(e))}finally{setBusy(false)}
 }

@@ -490,9 +490,13 @@ async function openCharacter(id,requestedArc,requestedForm){
  const route='characters/profile/'+encodeURIComponent(id),hash='#'+route;
  if(location.hash!==hash)history.pushState(null,'',hash);
  main.dataset.section=route;
- const user=authorized.$id,view=++viewVersion,body=characterShell('Character profile');
+ const user=authorized.$id,view=++viewVersion,body=characterShell('Character profile',false);
+ const shell=body.parentElement.parentElement;
+ main.replaceChildren();
+ const mount=()=>{if(alive(view,user)&&!shell.isConnected)main.replaceChildren(shell)};
  body.classList.add('profile-view');
  const back=action('← Back to characters',()=>{if(location.hash==='#characters')show('characters');else location.hash='characters'}),status=el('p','Loading profile…','notice');body.append(back,status);
+ const loadingTimer=setTimeout(mount,200);
  try{
   const original=await request(profilePath(id));if(!alive(view,user))return;const versions=readCharacterVersions(original);let arc=versions.arcs[requestedArc]?.enabled?requestedArc:versions.defaultArc,form=versions.arcs[arc].forms.some(f=>f.id===requestedForm)?requestedForm:(requestedArc?'normal':versions.arcs[arc].showcase);status.remove();
   let tags=[],tagFailed=false;const openSections=new Set();let disposeAdaptive=()=>{};
@@ -523,8 +527,8 @@ async function openCharacter(id,requestedArc,requestedForm){
   const gallery=profileArtworkGallery(row);if(!hasArtwork)body.append(characterCreatorCredit(row));
   disposeAdaptive=mountAdaptiveProfile(body,layout,details,viewer,gallery);
   }
-  draw();void listTags().then(result=>{if(alive(view,user)){tags=result;body.querySelector('.profile-tags')?.replaceWith(profileTags(original,tags))}}).catch(()=>{if(alive(view,user)){tagFailed=true;body.querySelector('.profile-tags')?.replaceWith(profileTags(original,[],true))}});
- }catch(e){if(alive(view,user)){status.textContent=charsError(e);if(!status.isConnected)body.append(status)}}
+  mount();draw();void listTags().then(result=>{if(alive(view,user)){tags=result;body.querySelector('.profile-tags')?.replaceWith(profileTags(original,tags))}}).catch(()=>{if(alive(view,user)){tagFailed=true;body.querySelector('.profile-tags')?.replaceWith(profileTags(original,[],true))}});
+ }catch(e){if(alive(view,user)){mount();status.textContent=charsError(e);if(!body.contains(status))body.append(status)}}finally{clearTimeout(loadingTimer)}
 }
 
 async function renderRecent(view){
