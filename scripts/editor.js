@@ -1,12 +1,12 @@
 'use strict';
-function editCharacterVersions(row,initialArc='1',initialForm='normal'){
- if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit story arcs & forms'),model=readCharacterVersions(row);
+function editCharacterVersions(row,initialArc='1',initialForm='normal',embedded=null){
+ if(!authorized)return;const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit story arcs & forms'),model=embedded?embedded.model:readCharacterVersions(row);
  const status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
  const report=t=>{status.hidden=false;status.textContent=t};
- if(model.invalid){body.append(el('p','Stored arc data could not be read. It has not been overwritten.'),action('← Back to profile',()=>void openCharacter(row.$id)));return}
+ if(model.invalid){body.append(el('p','Stored arc data could not be read. It has not been overwritten.'));if(!embedded)body.append(action('← Back to profile',()=>void openCharacter(row.$id)));return}
  let active=initialArc,formId=initialForm,busy=false,dirty=false;
  const pending=new Map(),urls=new Set(),top=flexBar(),content=el('div',undefined,'version-editor-content'),bottom=flexBar();
- const save=()=>action('Save',()=>void persist()),cancel=()=>action('Cancel',leave);top.append(save(),cancel());bottom.append(save(),cancel());body.append(el('h3',row.name||'Unnamed'),top,status,content,bottom);
+ const save=()=>action('Save',()=>void persist()),cancel=()=>action('Cancel',leave);if(!embedded){top.append(save(),cancel());bottom.append(save(),cancel())}body.append(el('h3',row.name||'Unnamed'),top,status,content,bottom);if(embedded)body.prepend(el('p','Manage story arcs and forms here. Closing this window keeps your changes in the character draft. The main tabs currently edit Arc I — Normal form. Copies of the original use its last saved details; other pending feature changes are not copied yet.','notice'));
  function release(){for(const url of urls)URL.revokeObjectURL(url);urls.clear()}
  function leave(){if(busy||dirty&&!confirm('Discard unsaved arc and form changes?'))return;release();void openCharacter(row.$id,initialArc,initialForm)}
  function previousArc(){return [...characterArcs].reverse().find(([id])=>Number(id)<Number(active)&&model.arcs[id]?.enabled)}
@@ -21,10 +21,10 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
   if(!a){section.append(el('p','This character does not appear in this arc.'),action(prev?'Add arc — copy '+prev[1]:'Add arc — copy original profile',()=>{
    model.arcs[active]={enabled:true,normal:active==='1'?null:variantData(prev?resolveCharacterVariant(row,model,prev[0]):{...row,inventory:inventoryVersionTarget(model,'1','normal')?.inventory}),forms:[],showcase:'normal',lifeStatus:prev?validLifeStatus(model.arcs[prev[0]].lifeStatus):'alive'};if(prev&&active!=='1')copyPending(prev[0],'normal',active,'normal');formId='normal';mark();draw()
   }));return}
-  const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=a.enabled;const label=el('label',' Appears in this arc');label.prepend(checkbox);
+  const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=a.enabled;if(embedded&&active==='1')checkbox.disabled=true;const label=el('label',' Appears in this arc');label.prepend(checkbox);
   checkbox.addEventListener('change',()=>{if(!checkbox.checked&&Object.values(model.arcs).filter(x=>x.enabled).length===1){checkbox.checked=true;report('Keep at least one arc enabled.');return}a.enabled=checkbox.checked;if(!a.enabled&&model.defaultArc===active)model.defaultArc=characterArcs.find(([id])=>model.arcs[id]?.enabled)[0];mark();draw()});section.append(label);
   if(!a.enabled){section.append(el('p','Hidden from this arc. Saved artwork and details are retained.'));return}
-  section.append(lifeStatusPicker(a.lifeStatus,value=>{a.lifeStatus=value;mark()}));
+  if(!embedded||active!=='1')section.append(lifeStatusPicker(a.lifeStatus,value=>{a.lifeStatus=value;mark()}));else section.append(el('p','Edit the original arc’s life status in Core Info.'));
   const def=action(model.defaultArc===active?'Default arc ✓':'Set as default arc',()=>{model.defaultArc=active;mark();draw()});def.disabled=model.defaultArc===active;section.append(def);
   const select=el('select');select.setAttribute('aria-label','Form to edit');for(const f of [{id:'normal',name:'Normal form',symbol:'⊙'},...a.forms]){const opt=el('option',(f.symbol||'✦')+' '+f.name);opt.value=f.id;select.append(opt)}
   if(formId!=='normal'&&!a.forms.some(f=>f.id===formId))formId='normal';select.value=formId;select.addEventListener('change',()=>{formId=select.value;draw()});
@@ -48,18 +48,18 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
    for(const [key,title,limit] of [['name','Form name',80],['symbol','Symbol (e.g. ✦, ☾, ⚡)',12]]){const input=el('input');input.maxLength=limit;input.value=alt[key];input.addEventListener('input',()=>{alt[key]=input.value;mark()});section.append(workspaceField(title,input))}
    const del=action('Delete form',()=>{if(!confirm('Remove this form? Original artwork files will be kept.'))return;a.forms=a.forms.filter(f=>f.id!==formId);removePending(active,formId);if(a.showcase===formId)a.showcase='normal';formId='normal';mark();draw()});del.classList.add('profile-delete');section.append(del)
   }
-  section.append(inventoryEditorLinks(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening inventory management?'))return false;release();return true}),relationshipEditorLink(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening relationship management?'))return false;release();return true}));
-  if(!data){section.append(el('p','Arc I normal form uses your original character profile.'),action('Edit original profile',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row)}));return}
-  const savedModel=readCharacterVersions(row);const savedArc=savedModel.arcs[active];if(savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit artwork',()=>{if(busy||dirty&&!confirm('Discard unsaved version changes before opening artwork management?'))return;release();editProfileArtwork(row,active,formId)}));else section.append(el('p','Save this arc or form before adding additional artwork.'));
+  if(!embedded)section.append(inventoryEditorLinks(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening inventory management?'))return false;release();return true}),relationshipEditorLink(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening relationship management?'))return false;release();return true}));
+  if(!data){section.append(el('p','Arc I normal form uses your original character profile.'));if(embedded)section.append(action('Return to Core Info',()=>embedded.closeToCore()));else section.append(action('Edit original profile',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row)}));return}
+  const savedModel=readCharacterVersions(row);const savedArc=savedModel.arcs[active];if(!embedded&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit artwork',()=>{if(busy||dirty&&!confirm('Discard unsaved version changes before opening artwork management?'))return;release();editProfileArtwork(row,active,formId)}));else if(!embedded)section.append(el('p','Save this arc or form before adding additional artwork.'));else section.append(el('p','Version-specific artwork, abilities, inventory and relationship editing will move into the main tabs in the next integration step. Existing content is retained.'));
   if(formId==='normal'&&prev)section.append(action('Copy '+prev[1]+' normal form',()=>{if(!confirm('Replace these normal-form details and artwork references with the previous arc?'))return;removePending(active,formId);a.normal=variantData(resolveCharacterVariant(row,model,prev[0]));copyPending(prev[0],'normal',active,'normal');mark();draw()}));
   const pointsEditor=profilePointsEditor(data),personalityEditor=profilePointsEditor(data,['personality']);
   function syncPoints(){const p=readProfilePoints(pointsEditor.value());p.personality=readProfilePoints(personalityEditor.value()).personality;data.profilePoints=JSON.stringify(p);mark()}
   for(const ed of [pointsEditor,personalityEditor]){ed.wrap.addEventListener('input',syncPoints);ed.wrap.addEventListener('click',()=>{if(ed.changed)syncPoints()})}
   const emotionKey=active+'/'+formId+'/emotionSheetId',emotion=emotionSheetEditor(data.emotionSheetId,()=>{if(emotion.pending)pending.set(emotionKey,emotion.pending);else{pending.delete(emotionKey);data.emotionSheetId=emotion.id}mark()});
   if(pending.has(emotionKey)){const draft=pending.get(emotionKey),img=el('img');const url=URL.createObjectURL(draft.file);urls.add(url);img.src=url;img.alt='Unsaved emotion sheet';emotion.wrap.querySelector('.profile-emotion-preview').replaceChildren(img);emotion.wrap.querySelector('.profile-emotion-editor > .action')?.removeAttribute('disabled')}
-  for(const [key,title,limit] of fields.filter(([k])=>k!=='name')){
+  for(const [key,title,limit] of fields.filter(([k])=>k!=='name'&&(!embedded||k!=='abilities'))){
    const long=longFields.some(([k])=>k===key),input=el(long?'textarea':'input');input.maxLength=limit;input.value=data[key]||'';if(long)input.rows=4;
-   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap);if(key==='personality')section.append(personalityEditor.wrap,emotion.wrap);if(key==='abilities'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit abilities',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening the ability editor?'))return;release();editAbilities(row,active,formId)}));if(key==='backstory'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit illustrated Backstory',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes?'))return;release();editIllustratedBackstory(row,active,formId)}))
+   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap);if(key==='personality')section.append(personalityEditor.wrap,emotion.wrap);if(!embedded&&key==='abilities'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit abilities',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening the ability editor?'))return;release();editAbilities(row,active,formId)}));if(!embedded&&key==='backstory'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit illustrated Backstory',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes?'))return;release();editIllustratedBackstory(row,active,formId)}))
   }
   const g=el('select');for(const [key,title] of [['','Not specified'],...genderOptions]){const opt=el('option',title);opt.value=key;g.append(opt)}g.value=data.gender||'';g.addEventListener('change',()=>{data.gender=g.value||null;mark()});section.append(workspaceField('Gender',g));
   const images=el('div',undefined,'version-image-grid');section.append(el('h3','Form artwork'),images);
@@ -72,8 +72,18 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal'){
    const remove=action('Remove',()=>{pending.delete(k);data[key]=null;mark();draw()});remove.disabled=!file&&!data[key];card.append(upload,remove);if(turnaroundGroup(key)==='sideViewId'){if(!sideGroup.parentElement)images.append(sideGroup);sideGrid.append(card)}else images.append(card)
   }
  }
+ if(embedded){
+  embedded.register({changed:()=>dirty,validate(){for(const a of Object.values(model.arcs))for(const f of a.forms)if(!f.name.trim())return 'Every alternative form needs a name. Open Arcs & forms to correct it.';return ''},collect(destination,uploads){
+   // The main editor cloned the shared metadata model; only apply pending version image references here.
+   for(const [k,item] of pending){const [arc,form,key]=k.split('/'),a=destination.arcs[arc],data=a&&dataFor(a,form);if(!data)continue;data[key]=item.id;uploads.set(item.id,item)}
+  }});
+  embedded.select=(arc,form='normal')=>{active=arc;formId=form;draw()};
+  embedded.refresh=()=>draw();
+  const observer=new MutationObserver(()=>{if(!body.isConnected){release();observer.disconnect()}});
+  observer.observe(main,{childList:true,subtree:true});
+ }
  async function persist(){
-  if(busy||!alive(view,user))return;
+  if(embedded||busy||!alive(view,user))return;
   for(const a of Object.values(model.arcs))for(const f of a.forms)if(!f.name.trim()){report('Every alternative form needs a name.');return}
   busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving arc versions…');
   try{
@@ -233,11 +243,11 @@ function characterDeleteButton(row,view,user){
 }
 function editor(row){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
-  const embeddedEditors=new Map();let artworkDialog=null;
+  const embeddedEditors=new Map();let artworkDialog=null,versionDialog=null,versionContext=null;
   const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';
   const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null;
   const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
-  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton,id=>{if(!lifeModel.invalid&&lifeModel.arcs['1'])lifeModel.arcs['1'].rightSideViewId=id})});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton,action('Edit artwork',()=>{if(!saving&&artworkDialog&&!artworkDialog.open)artworkDialog.showModal()}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
+  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton,id=>{if(!lifeModel.invalid&&lifeModel.arcs['1'])lifeModel.arcs['1'].rightSideViewId=id})});imageBar.append(action('Arcs & forms',()=>{if(saving)return;openVersions()}),imageButton,action('Edit artwork',()=>{if(!saving&&artworkDialog&&!artworkDialog.open)artworkDialog.showModal()}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
   const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row),personalityEditor=profilePointsEditor(row,['personality']);const lifeModel=readCharacterVersions(row);const emotion=emotionSheetEditor(lifeModel.arcs['1']?.emotionSheetId,()=>{});let lifeChanged=false;const lifePicker=lifeStatusPicker(lifeModel.arcs['1']?.lifeStatus,value=>{if(lifeModel.invalid)return;lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal'};lifeModel.arcs['1'].lifeStatus=value;lifeChanged=true});if(lifeModel.invalid)lifePicker.disabled=true;
   // Keep the original controls mounted so tabs retain input and pending uploads.
   const sections=[['core','Core Info','#65c99d'],['personality','Personality','#36b9bb'],['backstory','Backstory','#7699e0'],['abilities','Abilities','#aa91db'],['inventory','Inventory','#c28bd5'],['relationships','Relationships','#e19bbd'],['misc','Misc.','#d6bb65']];
@@ -258,6 +268,17 @@ function editor(row){
   panels.backstory.append(labels.backstory);labels.backstory.firstChild.textContent='Backstory notes';
   // Preserve old ability notes without displaying them in the new workspace.
   labels.abilities.hidden=true;panels.abilities.append(labels.abilities);
+  function openVersions(){
+    if(!row||saving)return;
+    if(!versionDialog){
+      versionDialog=el('dialog',undefined,'unified-editor-versions-dialog');versionDialog.setAttribute('aria-label','Arcs and forms');
+      const host=el('div',undefined,'unified-editor-versions-content'),done=action('Done — return to editor',()=>versionDialog.close());
+      versionDialog.append(done,host);versionDialog.addEventListener('cancel',e=>{e.preventDefault();versionDialog.close()});f.append(versionDialog);
+      versionContext={view,host,model:lifeModel,register:entry=>embeddedEditors.set('versions',entry),closeToCore:()=>{versionDialog.close();selectTab('core')}};
+      editCharacterVersions(row,'1','normal',versionContext);
+    }else versionContext.refresh?.();
+    if(!versionDialog.open)versionDialog.showModal();
+  }
   if(row){
     const mount=(key,host)=>({view,host,register:entry=>embeddedEditors.set(key,entry),intro:()=>controls.backstory.value});
     editAbilities(row,'1','normal',mount('abilities',panels.abilities));
@@ -306,7 +327,7 @@ function editor(row){
     if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
     const externalPending=[...embeddedEditors.values()].some(entry=>entry.externalDirty?.());if(externalPending){selectTab('relationships');status.hidden=false;status.textContent='Save the pending shared record stored on the other character’s row before saving this character.';return}
     const changedEditors=[...embeddedEditors.entries()].filter(([,entry])=>entry.changed());
-    for(const [key,entry] of changedEditors){const error=entry.validate?.();if(error){selectTab(key.startsWith('relationship')?'relationships':key);status.hidden=false;status.textContent=error;return}}
+    for(const [key,entry] of changedEditors){const error=entry.validate?.();if(error){if(key==='versions')openVersions();else if(key==='artwork'){if(artworkDialog&&!artworkDialog.open)artworkDialog.showModal()}else selectTab(key.startsWith('relationship')?'relationships':key);status.hidden=false;status.textContent=error;return}}
     if((emotion.changed||changedEditors.length)&&lifeModel.invalid){status.hidden=false;status.textContent='Stored arc data is invalid. No changes were saved.';return}
     saving=true;const locked=[...f.querySelectorAll('input,textarea,select,button')].filter(n=>!n.disabled);locked.forEach(n=>n.disabled=true);save.disabled=topSave.disabled=true;cancel.disabled=topCancel.disabled=true;if(imageButton)imageButton.disabled=true;status.hidden=false;status.textContent='Saving…';
     try{
