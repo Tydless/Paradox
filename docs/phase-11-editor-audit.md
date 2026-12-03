@@ -15,3 +15,5 @@ Deferred: dynamic relationship timeline states, configurable world eras, profile
 11.2b: embed original-form ability cards, illustrated chapters and artwork manager with a shared pending upload map and one character-row save. Retain independent editors for other versions, inventory, relationships and image slots. Main cancellation checks embedded drafts. No schema change.
 
 11.2c: embed existing inventory and layout in one section with a shared draft and upload map. Existing rotation, size, layers and drop area preserved. Direct resize handles, mirroring, copy-from-version integration and all-version support remain pending.
+
+11.2d: embed current-character relationships, reusable expression library and visual portrait/bubble editor. Shared content and illustrated timeline stay in the same workspace; pair records on current row join global save. Other-row pair records use explicit separate save with conflict checks and existing permissions; main save blocks while an external draft is dirty. No other-character perspective is edited. Preset types, merged directional arrows and final layout still pending.

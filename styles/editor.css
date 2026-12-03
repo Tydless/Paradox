@@ -24,3 +24,6 @@
 .unified-editor-artwork-dialog{width:min(1100px,94vw);max-height:88dvh;overflow:auto;background:var(--panel,#25262c);color:var(--ink,#e8e8ed);border:1px solid var(--cyan,#32dce7);padding:16px}
 .unified-editor-artwork-dialog::backdrop{background:#000a}
 .unified-editor-artwork-content{display:grid;gap:12px;margin-top:12px;min-width:0}
+
+.unified-relationship-shared-content,.unified-relationship-timeline{display:grid;gap:12px;min-width:0}
+.unified-relationship-shared-content[hidden],.unified-relationship-timeline[hidden]{display:none!important}

@@ -362,19 +362,19 @@ function renderRelationshipDetail(row,target,entry,arc,modal,onBack,onPage,reade
  const nav=relationshipPageNavigation(row,target,arc,onPage);if(nav)body.append(nav);
  const footer=el('div',undefined,'relationship-detail-footer'),back=action('← Relationships',onBack),close=action('Close',()=>modal.close());const motion=relationshipReaderSwitch('Enable Animation',reader.animation,on=>{reader.animation=on;shell.classList.toggle('reader-motion-off',!on)});shell.classList.toggle('reader-motion-off',!reader.animation);footer.append(back,motion,close);shell.append(title,body,footer);return {shell,back,title}
 }
-async function editRelationshipShared(row,target,arc,form){
+async function editRelationshipShared(row,target,arc,form,embedded=null){
  if(!authorized||!target||row.$id===target.$id)return;
- const user=authorized.$id,view=++viewVersion,body=characterShell('Edit shared relationship'),ownerId=relationshipPairOwner(row.$id,target.$id),otherId=ownerId===row.$id?target.$id:row.$id;
+ const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit shared relationship'),ownerId=relationshipPairOwner(row.$id,target.$id),otherId=ownerId===row.$id?target.$id:row.$id;
  const back=async()=>{try{const fresh=await request(profilePath(row.$id));if(alive(view,user))void editRelationshipOverview(fresh,arc,form)}catch{if(alive(view,user))status.textContent='Unable to reload the profile. Please reopen it.'}},status=el('p','Loading shared relationship…','notice');status.setAttribute('role','status');body.append(status);
  let owner,model;
- try{owner=await request(profilePath(ownerId));if(!alive(view,user))return;model=readCharacterVersions(owner);if(model.invalid||!Object.hasOwn(owner,'characterVersions'))throw Error('Invalid owner data')}
- catch(e){if(alive(view,user)){status.textContent='Shared relationship data could not be loaded safely.';body.append(action('Back',back))}return}
+ try{owner=embedded&&ownerId===row.$id?row:await request(profilePath(ownerId));if(!alive(view,user))return;model=readCharacterVersions(owner);if(model.invalid||!Object.hasOwn(owner,'characterVersions'))throw Error('Invalid owner data')}
+ catch(e){if(alive(view,user)){status.textContent='Shared relationship data could not be loaded safely.';if(!embedded)body.append(action('Back',back))}return}
  let draft=relationshipArcPairList(model,arc).find(p=>p.targetId===otherId)||{targetId:otherId,dynamic:'',artwork:[],spoiler:arc!=='1',timeline:[]};const pending=new Map();
  let busy=false,dirty=false;
  const top=flexBar(),bottom=flexBar(),list=el('div',undefined,'ability-editor-list'),text=el('textarea');text.rows=5;text.maxLength=10000;text.value=draft.dynamic;
  const report=t=>{status.hidden=false;status.textContent=t},mark=()=>{dirty=true;status.hidden=true};
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved shared relationship changes?')))back()};
- for(const bar of [top,bottom])bar.append(action('Save shared relationship',()=>void persist()),action('Cancel',leave));
+ if(!embedded)for(const bar of [top,bottom])bar.append(action('Save shared relationship',()=>void persist()),action('Cancel',leave));
  text.addEventListener('input',()=>{draft.dynamic=text.value;mark()});
  const upload=el('input');upload.type='file';upload.multiple=true;upload.accept='.jpg,.jpeg,.png,.webp,.gif';upload.setAttribute('aria-label','Add relationship artwork');
  upload.addEventListener('change',()=>{if(busy)return;const files=[...upload.files];if(files.some(f=>!validPlotImage(f))){report('Choose images up to 5 MB each.');upload.value='';return}
@@ -392,13 +392,24 @@ async function editRelationshipShared(row,target,arc,form){
   }))
  }
  
+ const sharedHost=el('div',undefined,'unified-relationship-shared-content');
+ let timelineEntry=null,timelineHost=null;
  const timelineEditor=el('section',undefined,'ability-editor-card relationship-timeline-editor-link'),timelineCount=draft.timeline.length;
- timelineEditor.append(el('h3','Relationship timeline'),el('p',timelineCount+' '+(timelineCount===1?'event':'events')+' · '+relationshipArcLabel(arc)+' · Shared by both characters'),action('Edit illustrated timeline',()=>{
+ if(!embedded)timelineEditor.append(el('h3','Relationship timeline'),el('p',timelineCount+' '+(timelineCount===1?'event':'events')+' · '+relationshipArcLabel(arc)+' · Shared by both characters'),action('Edit illustrated timeline',()=>{
   if(busy)return;
   if(dirty){report('Save or cancel your shared description and artwork changes before editing the timeline.');status.scrollIntoView({block:'nearest'});return}
   editIllustratedBackstory(owner,arc,'normal',{source:row,target,otherId,form})
  }));
- body.append(el('h3',(relationshipPortraitRow(row,arc).name||'Character')+' & '+(relationshipPortraitRow(target,arc).name||'Character')+' · '+relationshipArcLabel(arc)),top,arcCopy,spoilerLabel,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles in this arc only.'),workspaceField('Add illustrations',upload),list,timelineEditor,bottom);status.hidden=true;
+ if(embedded){
+  const nav=flexBar();timelineHost=el('div',undefined,'unified-relationship-timeline');
+  const showTimeline=action('Timeline',()=>{sharedHost.hidden=true;timelineHost.hidden=false;showTimeline.disabled=true;showShared.disabled=false});
+  const showShared=action('Shared Content',()=>{sharedHost.hidden=false;timelineHost.hidden=true;showShared.disabled=true;showTimeline.disabled=false});nav.append(showShared,showTimeline);showShared.disabled=true;timelineHost.hidden=true;
+  timelineEditor.append(nav,timelineHost);
+  editIllustratedBackstory(owner,arc,'normal',{source:row,target,otherId,form},{view,host:timelineHost,register:entry=>{timelineEntry=entry}});
+ }
+ body.append(el('h3',(relationshipPortraitRow(row,arc).name||'Character')+' & '+(relationshipPortraitRow(target,arc).name||'Character')+' · '+relationshipArcLabel(arc)),top);
+ sharedHost.append(arcCopy,spoilerLabel,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles in this arc only.'),workspaceField('Add illustrations',upload),list);
+ if(embedded)body.append(timelineEditor,sharedHost,bottom);else body.append(sharedHost,timelineEditor,bottom);status.hidden=true;
  function draw(){
   list.replaceChildren();
   draft.artwork.forEach((item,index)=>{
@@ -411,19 +422,33 @@ async function editRelationshipShared(row,target,arc,form){
    bar.append(up,down,action('Remove artwork',()=>{if(!busy&&confirm('Remove this artwork from the shared gallery? The uploaded file is retained.')){pending.delete(item.id);draft.artwork.splice(index,1);mark();draw()}}));card.append(workspaceField('Caption (optional)',name),bar);list.append(card)
   })
  }
+ function collectShared(destination,uploads){
+  if(dirty){relationshipSaveArcPair(destination,arc,draft);for(const file of pending.values())uploads.set(file.id,file)}
+  if(timelineEntry?.changed())timelineEntry.collect(destination,uploads);
+ }
+ const changed=()=>dirty||!!timelineEntry?.changed();
+ if(embedded){
+  if(ownerId===row.$id)embedded.register({changed,collect:collectShared});
+  else{
+   const externalSave=action('Save shared record',()=>void persist());
+   body.prepend(el('p','This shared record is stored on the other character’s row. Save it here separately; the main character draft stays open. Existing database permissions still apply.','notice'),externalSave);
+   embedded.register({changed:()=>false,externalDirty:()=>busy||changed()});
+  }
+ }
  async function persist(){
-  if(busy||!alive(view,user))return;
+  if(busy||!alive(view,user)||embedded?.isSaving?.())return;
+  if(embedded&&!changed())return;
   busy=true;const enabled=[...body.querySelectorAll('button,input,textarea')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving shared relationship…');
   try{
    const fresh=await request(profilePath(ownerId));if(!alive(view,user))return;
    if(fresh.$updatedAt!==owner.$updatedAt){report('The shared record’s profile changed elsewhere. Reopen before saving. Your draft is retained.');return}
-   relationshipSaveArcPair(model,arc,draft);
+   const uploads=new Map();if(embedded)collectShared(model,uploads);else{relationshipSaveArcPair(model,arc,draft);for(const file of pending.values())uploads.set(file.id,file)}
    const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
-   for(const file of pending.values()){await uploadPlotImage(file.file,file.id);if(!alive(view,user))return}
+   for(const file of uploads.values()){await uploadPlotImage(file.file,file.id);if(!alive(view,user))return}
    const latest=await request(profilePath(ownerId));if(!alive(view,user))return;
    if(latest.$updatedAt!==owner.$updatedAt){report('Shared record changed during upload. Your draft is retained.');return}
    await request(profilePath(ownerId),'PATCH',{data:{characterVersions:json}});
-   if(alive(view,user)){dirty=false;const refreshed=await request(profilePath(row.$id));if(alive(view,user))void editRelationshipOverview(refreshed,arc,form)}
+   if(alive(view,user)){dirty=false;if(embedded){pending.clear();embedded.reload();return}const refreshed=await request(profilePath(row.$id));if(alive(view,user))void editRelationshipOverview(refreshed,arc,form)}
   }catch(e){if(alive(view,user))report(charsError(e))}
   finally{busy=false;enabled.forEach(n=>n.disabled=false)}
  }
@@ -548,8 +573,8 @@ function relationshipEditorLink(row,arc,form,canLeave){
  const group=el('section',undefined,'inventory-editor-links'),cfg=relationshipArcOverview(readCharacterVersions(row),arc);
  group.append(el('h3','Relationships'),el('p',cfg?.entries.length?cfg.entries.length+' connection'+(cfg.entries.length===1?'':'s'):'No connections configured yet.'),action('Edit relationships',()=>{if(canLeave())void editRelationshipOverview(row,arc,form)}));return group
 }
-async function editRelationshipOverview(row,arc='1',form='normal'){
- if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit relationships'),model=readCharacterVersions(row),back=()=>void openCharacter(row.$id,arc,form);
+async function editRelationshipOverview(row,arc='1',form='normal',embedded=null){
+ if(!authorized)return;const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit relationships'),model=readCharacterVersions(row),back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid){body.append(el('p','Stored character version data could not be read safely.'),action('Back',back));return}
  let draft=relationshipArcOverview(model,arc);const pending=new Map();
  let dirty=false,busy=false,characters=[];
@@ -558,14 +583,14 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
  const report=t=>{status.hidden=false;status.textContent=t};
  const mark=()=>{dirty=true;status.hidden=true};
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved relationship changes?')))back()};
- for(const bar of [top,bottom])bar.append(action('Save relationships',()=>void persist()),action('Cancel',leave));
+ if(!embedded)for(const bar of [top,bottom])bar.append(action('Save relationships',()=>void persist()),action('Cancel',leave));
  
  const arcPanel=el('section',undefined,'ability-editor-card relationship-arc-editor'),copyPanel=el('div',undefined,'relationship-arc-copy');
  const arcTabs=characterArcButtons(arc,id=>!!model.arcs[id]?.enabled,id=>{
   if(busy||id===arc||dirty&&!confirm('Discard unsaved relationship changes before changing arcs?'))return;
   void editRelationshipOverview(row,id,'normal')
  });
- arcPanel.append(el('h3','Relationship story arc'),arcTabs,el('p',relationshipArcLabel(arc)+' · '+(relationshipArcConfigured(model,arc)?'Saved state':'No saved state yet')),copyPanel);
+ arcPanel.append(el('h3','Relationship story arc'),...(embedded?[]:[arcTabs]),el('p',relationshipArcLabel(arc)+' · '+(relationshipArcConfigured(model,arc)?'Saved state':'No saved state yet')),copyPanel);
  const sources=characterArcs.filter(([id])=>Number(id)<Number(arc)&&relationshipArcConfigured(model,id));
  if(sources.length){
   const select=el('select');for(const [id,label] of sources){const o=el('option',label);o.value=id;select.append(o)}select.value=sources.at(-1)[0];
@@ -813,7 +838,7 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
   entries.replaceChildren();populate();
   for(const incoming of relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true).filter(e=>e.incoming)){
    const target=characters.find(c=>c.$id===incoming.targetId),card=el('section',undefined,'ability-editor-card');
-   card.append(el('h3',target?.name||'Character'),el('p','This character already has a connection to yours. Your perspective is not yet configured.'),action('Set your perspective',()=>{if(busy)return;const {incoming:unused,...entry}=incoming;draft.entries.push(entry);mark();drawEntries()}),action('Edit shared description & artwork',()=>{if(!busy&&target){if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)}}));entries.append(card)
+   card.append(el('h3',target?.name||'Character'),el('p','This character already has a connection to yours. Your perspective is not yet configured.'),action('Set your perspective',()=>{if(busy)return;const {incoming:unused,...entry}=incoming;draft.entries.push(entry);mark();drawEntries()}),action('Edit shared description & artwork',()=>{if(!busy&&target){if(embedded){embedded.openShared(target);return}if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)}}));entries.append(card)
   }
   for(const [index,entry] of draft.entries.entries()){
    const target=characters.find(c=>c.$id===entry.targetId),card=el('section',undefined,'ability-editor-card relationship-entry-editor'),head=el('div',undefined,'relationship-entry-head'),bar=flexBar();
@@ -895,12 +920,20 @@ async function editRelationshipOverview(row,arc='1',form='normal'){
      pending.delete('entry/'+entry.targetId);draft.entries[index]=copied;mark();drawEntries();drawLibrary()
     }));card.append(line)
    }
-   const shared=action('Edit shared description & artwork',()=>{if(busy||!target)return;if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)});shared.disabled=!target||!relationshipPresent(target,arc);
+   const shared=action('Edit shared description & artwork',()=>{if(busy||!target)return;if(embedded){embedded.openShared(target);return}if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)});shared.disabled=!target||!relationshipPresent(target,arc);
    card.append(head,field(entry,'status','Relationship status',120),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),overviewLayoutEditor(entry),perspective,shared,bar);
    entries.append(card)
   }
   if(!draft.entries.length)entries.append(el('p','Add a character to begin building the relationship list.'))
  }
+ if(embedded)embedded.register({changed:()=>dirty,validate(){return draft.library.some(a=>!a.name.trim()||(!a.fileId&&!pending.has('library/'+a.id)))?'Give every library entry a name and an image, or remove unfinished entries before saving.':''},collect(destination,uploads){
+  const value=readRelationshipOverview(draft),oldLibrary=relationshipArcOverview(destination,arc).library;
+  for(const old of oldLibrary)if(!value.library.some(a=>a.id===old.id))relationshipClearLibraryAcrossArcs(destination,value,arc,old.id);
+  for(const a of value.library){a.name=a.name.trim();const file=pending.get('library/'+a.id);if(file){a.fileId=file.id;uploads.set(file.id,file)}}
+  for(const [slot,key] of [['neutral','artId'],['background','backgroundId']]){const file=pending.get(slot);if(file){value[key]=file.id;uploads.set(file.id,file)}}
+  for(const e of value.entries){const file=pending.get('entry/'+e.targetId);if(file){e.reactionId=file.id;uploads.set(file.id,file)}}
+  relationshipSaveArcOverview(destination,arc,value);
+ }});
  async function persist(){
   if(busy||!alive(view,user))return;
   if(draft.library.some(a=>!a.name.trim()||(!a.fileId&&!pending.has('library/'+a.id)))){report('Give every library entry a name and an image, or remove unfinished entries before saving.');return}
