@@ -74,3 +74,11 @@ async function loadPortrait(node){
   }catch{if(node.isConnected){node.title='Portrait unavailable. Check artwork permissions and try refreshing.';const label=node.querySelector('.profile-gallery-loading');if(label)label.textContent='Artwork unavailable'}}
 }
 const workspaceBase=characterPath.slice(0,characterPath.indexOf('/tables/',10))+'/tables/';
+
+/* Mount a complete view, showing only a neutral status if loading is slow. */
+function beginPageLoad(view,user,message){
+ main.replaceChildren();
+ const pending=el('p',message,'notice');pending.setAttribute('role','status');
+ const timer=setTimeout(()=>{if(alive(view,user))main.replaceChildren(pending)},200);
+ return {finish(wrap){clearTimeout(timer);if(alive(view,user))main.replaceChildren(wrap)},cancel(){clearTimeout(timer)}}
+}

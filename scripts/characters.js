@@ -296,7 +296,7 @@ async function renderCharacters(view){
  const bottom=el('div',undefined,'showcase-bottom'),paging=el('div',undefined,'showcase-paging'),actions=el('div',undefined,'showcase-actions');
  const next=action('↓',()=>{showcasePage++;draw()}),prev=action('↑',()=>{showcasePage--;draw()});next.className='showcase-arrow showcase-next';prev.className='showcase-arrow showcase-prev';next.innerHTML='<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13 3h14v18h9L20 38 4 21h9z"/></svg>';prev.innerHTML='<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20 2 36 19h-9v18H13V19H4z"/></svg>';next.setAttribute('aria-label','Next characters');prev.setAttribute('aria-label','Previous characters');next.title='Next characters';prev.title='Previous characters';next.disabled=prev.disabled=true;
  const page=el('span','','showcase-page');paging.append(next,prev,page);
- actions.append(action('+ Add character',()=>editor(null)),action('Refresh',()=>show('characters')));bottom.append(paging,actions);wrap.append(bottom);main.replaceChildren(wrap);
+ actions.append(action('+ Add character',()=>editor(null)),action('Refresh',()=>show('characters')));bottom.append(paging,actions);wrap.append(bottom);const loading=beginPageLoad(view,user,'Loading characters…');
  let rows=[],tags=[];let loaded=false;
  function draw(){
   if(!loaded||!alive(view,user))return;
@@ -326,8 +326,8 @@ async function renderCharacters(view){
    refreshChips()
   }else filters.append(el('p','No active tags yet. Create your own in Settings → Character tags.','tag-helper'))
  }catch(e){if(!alive(view,user))return;showcaseTags.clear();filters.append(el('p',tagError(e),'tag-helper'))}
- loaded=true;draw()
- }catch(e){if(alive(view,user))status.textContent=charsError(e)}
+ loaded=true;draw();loading.finish(wrap)
+ }catch(e){if(alive(view,user)){status.textContent=charsError(e);loading.finish(wrap)}}finally{loading.cancel()}
 }
 
 

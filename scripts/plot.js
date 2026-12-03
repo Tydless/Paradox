@@ -193,7 +193,7 @@ async function togglePlotArchive(row,view,user,status,button){
  finally{button.disabled=false}
 }
 async function renderPlotHub(route){
- if(!authorized)return;const view=viewVersion,user=authorized.$id,wrap=plotWrap(),heading=plotHeader(wrap,route.startsWith('plot/')),status=plotStatus('Loading shared categories…');wrap.append(status);main.replaceChildren(wrap);
+ if(!authorized)return;const view=viewVersion,user=authorized.$id,wrap=plotWrap(),heading=plotHeader(wrap,route.startsWith('plot/')),status=plotStatus('Loading shared categories…');wrap.append(status);const loading=beginPageLoad(view,user,'Loading Plot…');
  try{
   const rows=await loadPlotRows(view,user);if(!rows||!alive(view,user))return;
   const settings=rows.find(r=>r.$id===plotSettingsId);const categories=rows.filter(r=>r.$id!==plotSettingsId).map(r=>({...r,name:r.$id==='mainstory'&&r.name==='Main Story'?'Story':r.$id==='worldbuilding'&&r.name==='Worldbuilding'?'World':r.name})).sort(plotSort);plotBackground(wrap,settings);status.remove();
@@ -221,5 +221,5 @@ async function renderPlotHub(route){
   const archived=categories.filter(r=>r.isArchived);
   if(archived.length){const details=el('details',undefined,'plot-archived');details.append(el('summary','Archived categories ('+archived.length+')'));for(const c of archived){const line=el('div',undefined,'plot-archived-row'),link=el('a',c.name);link.href='#plot/'+encodeURIComponent(c.$id);line.append(link,plotButton('Edit',()=>plotEditor(c,categories,settings)));const restore=plotButton('Restore',()=>void togglePlotArchive(c,view,user,status,restore));line.append(restore);details.append(line)}status.hidden=true;wrap.append(details,status)}
   wrap.append(el('p','Categories and appearance are shared. Story plotlines have their own workspace; other categories and discussions are pending.','plot-note'));
- }catch(e){if(alive(view,user))status.textContent=plotError(e)}
+ }catch(e){if(alive(view,user)){status.hidden=false;status.textContent=plotError(e);if(!wrap.contains(status))wrap.append(status)}}finally{loading.cancel();if(alive(view,user))loading.finish(wrap)}
 }
