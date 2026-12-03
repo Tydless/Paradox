@@ -178,7 +178,7 @@ function lifeStatusPicker(value,onChange){
  let selected=validLifeStatus(value);const buttons=[];
  function paint(){for(const [key,b] of buttons){b.classList.toggle('selected',key===selected);b.setAttribute('aria-pressed',String(key===selected))}}
  for(const [key,label] of lifeStatuses){const b=action('',()=>{selected=key;paint();onChange(key)});b.className='life-status-choice';b.append(lifeStatusBadge(key),el('span',label));b.querySelector('.life-status-badge').removeAttribute('tabindex');buttons.push([key,b]);group.append(b)}
- wrap.append(group);paint();return wrap
+ wrap.append(group);paint();wrap.setLifeStatus=value=>{selected=validLifeStatus(value);paint()};return wrap
 }
 
 
@@ -220,6 +220,8 @@ function emotionSheetEditor(value,onChange){
 
 const formContentSections=['personality','backstory','abilities','inventory'];
 function readFormContentModes(value){const out={};for(const key of formContentSections){if(['inherit','custom','empty'].includes(value?.[key]))out[key]=value[key]}return out}
+const formCoreFields=['nickname','pronouns','age','description','appearance','notes','gender','appearancePoints','basicPoints'];
+function readFormCoreModes(value){const out={};for(const key of formCoreFields){if(['inherit','custom','empty'].includes(value?.[key]))out[key]=value[key]}return out}
 function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundImageViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId),backstoryBlocks:readBackstoryBlocks(row?.backstoryBlocks),abilityEntries:readAbilities(row?.abilityEntries),inventory:readInventory(row?.inventory)}}
 
 function readCharacterVersions(row){
@@ -231,7 +233,7 @@ function readCharacterVersions(row){
   for(const [id] of characterArcs){
    const a=p.arcs[id];if(!a)continue;
    if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
-   const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data),contentModes:readFormContentModes(f.contentModes)}});
+   const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data),contentModes:readFormContentModes(f.contentModes),coreModes:readFormCoreModes(f.coreModes)}});
    arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks),abilityEntries:readAbilities(a.abilityEntries),inventory:readInventory(a.inventory),rightSideViewId:validEmotionSheetId(a.rightSideViewId)}:{})}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
@@ -242,6 +244,11 @@ function resolveCharacterVariant(row,v,arc,form='normal'){
  const a=v.arcs[arc];if(!a?.enabled)return row;
  const selected=a.forms.find(f=>f.id===form),data=selected?.data||a.normal||{};const resolved={...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),backstoryBlocks:readBackstoryBlocks(arc==='1'&&form==='normal'?a.backstoryBlocks:data.backstoryBlocks),abilityEntries:readAbilities(arc==='1'&&form==='normal'?a.abilityEntries:data.abilityEntries),inventory:readInventory(arc==='1'&&form==='normal'?a.inventory:data.inventory),rightSideViewId:validEmotionSheetId(arc==='1'&&form==='normal'?a.rightSideViewId:data.rightSideViewId),lifeStatus:validLifeStatus(a.lifeStatus)};
  if(selected){const modes=readFormContentModes(selected.contentModes),normal=resolveCharacterVariant(row,v,arc,'normal');
+  const core=readFormCoreModes(selected.coreModes);
+  for(const key of formCoreFields.filter(k=>!k.endsWith('Points'))){if(core[key]==='inherit')resolved[key]=normal[key]??null;else if(core[key]==='empty')resolved[key]=null}
+  const points=readProfilePoints(resolved.profilePoints),normalPoints=readProfilePoints(normal.profilePoints);
+  for(const [key,group] of [['appearancePoints','appearance'],['basicPoints','basic']]){if(core[key]==='inherit')points[group]=normalPoints[group];else if(core[key]==='empty')points[group]=[]}
+  resolved.profilePoints=JSON.stringify(points);
   if(modes.personality==='inherit'||modes.personality==='empty'){const p=readProfilePoints(resolved.profilePoints);p.personality=modes.personality==='inherit'?readProfilePoints(normal.profilePoints).personality:[];resolved.profilePoints=JSON.stringify(p);resolved.personality=modes.personality==='inherit'?normal.personality:null;resolved.emotionSheetId=modes.personality==='inherit'?normal.emotionSheetId:null}
   if(modes.backstory==='inherit'||modes.backstory==='empty'){resolved.backstory=modes.backstory==='inherit'?normal.backstory:null;resolved.backstoryBlocks=modes.backstory==='inherit'?normal.backstoryBlocks:[]}
   if(modes.abilities==='inherit'||modes.abilities==='empty'){resolved.abilities=modes.abilities==='inherit'?normal.abilities:null;resolved.abilityEntries=modes.abilities==='inherit'?normal.abilityEntries:[]}
@@ -274,7 +281,7 @@ function duplicateCharacterForm(model,sourceArc,sourceForm,targetArc,id){
  const original=(source.name.trim()||'New form').slice(0,80);
  let name=original,n=1;
  while(names.has(name.toLowerCase())){const suffix=n===1?' (copy)':' (copy '+n+')';name=original.slice(0,80-suffix.length)+suffix;n++}
- const form={id,name,symbol:source.symbol,data:variantData(source.data),contentModes:readFormContentModes(source.contentModes)};
+ const form={id,name,symbol:source.symbol,data:variantData(source.data),contentModes:readFormContentModes(source.contentModes),coreModes:readFormCoreModes(source.coreModes)};
  target.forms.push(form);return form
 }
 
@@ -401,9 +408,9 @@ function genderPicker(row){
  const stripe=el('div',undefined,'gender-stripe'),knob=el('div',undefined,'gender-knob');
  for(let i=0;i<2;i++){const rail=el('div',undefined,'gender-rail gender-rail-'+i);track.append(rail)}
  for(let i=0;i<3;i++){const stop=el('span',undefined,'gender-stop');stop.style.setProperty('--stop',String(i));track.append(stop)}track.append(stripe,knob);
- const choices=el('div',undefined,'gender-choices'),inputs=[];
+ const choices=el('div',undefined,'gender-choices'),inputs=[],radioGroup='character-gender-'+crypto.randomUUID();
  for(const [key,label] of genderOptions){
-  const item=el('label',undefined,'gender-choice gender-'+key),radio=el('input');radio.type='radio';radio.name='character-gender';radio.value=key;radio.setAttribute('aria-label',label);
+  const item=el('label',undefined,'gender-choice gender-'+key),radio=el('input');radio.type='radio';radio.name=radioGroup;radio.value=key;radio.setAttribute('aria-label',label);
   item.append(radio,genderSymbol(key),el('span',label,'gender-choice-label'));choices.append(item);inputs.push(radio);
   radio.addEventListener('change',()=>{selected=key;changed=true;draw()})
  }
