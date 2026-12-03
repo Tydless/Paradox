@@ -13,3 +13,5 @@ Next: shared session and version selection, embedded feature editors, safe inher
 Deferred: dynamic relationship timeline states, configurable world eras, profile theme and layout designer, expanded gender identities/flag customization.
 
 11.2b: embed original-form ability cards, illustrated chapters and artwork manager with a shared pending upload map and one character-row save. Retain independent editors for other versions, inventory, relationships and image slots. Main cancellation checks embedded drafts. No schema change.
+
+11.2c: embed existing inventory and layout in one section with a shared draft and upload map. Existing rotation, size, layers and drop area preserved. Direct resize handles, mirroring, copy-from-version integration and all-version support remain pending.

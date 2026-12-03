@@ -265,7 +265,15 @@ function editor(row){
     artworkDialog=el('dialog',undefined,'unified-editor-artwork-dialog');artworkDialog.setAttribute('aria-label','Edit artwork');
     const artworkHost=el('div',undefined,'unified-editor-artwork-content');artworkDialog.append(action('Done — return to editor',()=>artworkDialog.close()),artworkHost);artworkDialog.addEventListener('cancel',e=>{e.preventDefault();artworkDialog.close()});f.append(artworkDialog);
     editProfileArtwork(row,'1','normal',mount('artwork',artworkHost));
-    panels.inventory.append(inventoryEditorLinks(row,'1','normal',()=>!saving&&confirm('Open inventory management? Unsaved profile changes will be discarded.')));
+    const inventoryHost=el('div'),layoutHost=el('div'),inventoryNav=flexBar(),inventoryEmpty=el('p','No inventory in this version. Create one to begin.'),inventoryMount=mount('inventory',inventoryHost);
+    const itemsButton=action('Bag & items',()=>{layoutHost.replaceChildren();layoutHost.hidden=true;inventoryHost.hidden=false;inventoryMount.refresh();itemsButton.disabled=true;layoutButton.disabled=false});
+    const layoutButton=action('Layout & preview',()=>{if(saving)return;try{layoutHost.replaceChildren();inventoryMount.layout(layoutHost);inventoryHost.hidden=true;layoutHost.hidden=false;layoutButton.disabled=true;itemsButton.disabled=false}catch(e){layoutHost.replaceChildren(el('p','Check the inventory fields before opening layout: '+String(e.message||e)));layoutHost.hidden=false}});
+    const createButton=action('Create / restore inventory',()=>{inventoryMount.restore();inventoryEmpty.hidden=true;createButton.hidden=true;inventoryNav.hidden=false;itemsButton.click()});
+    inventoryMount.removed=()=>{inventoryEmpty.hidden=false;createButton.hidden=false;inventoryNav.hidden=true;layoutHost.replaceChildren();layoutHost.hidden=true};
+    inventoryNav.append(itemsButton,layoutButton);panels.inventory.append(inventoryEmpty,createButton,inventoryNav,inventoryHost,layoutHost);layoutHost.hidden=true;itemsButton.disabled=true;
+    editInventory(row,'1','normal',null,inventoryMount);
+    if(!inventoryMount.hasInventory?.()){inventoryHost.hidden=true;inventoryNav.hidden=true}else{inventoryEmpty.hidden=true;createButton.hidden=true}
+
     panels.relationships.append(relationshipEditorLink(row,'1','normal',()=>!saving&&confirm('Open relationship management? Unsaved profile changes will be discarded.')));
   }else{for(const key of ['abilities','inventory','relationships'])panels[key].append(el('p','Save the character before configuring this section.'))}
   panels.misc.append(el('p','Additional character modules will be available here.'));
