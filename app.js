@@ -1271,23 +1271,25 @@ function relationshipReverse(target,ownerId,arc='1'){
  return relationshipPresent(target,arc)?relationshipArcOverview(readCharacterVersions(target),arc).entries.find(e=>e.targetId===ownerId)||null:null
 }
 function relationshipListEntries(owner,cfg,rows,arc='1',editing=false){
- const result=cfg.entries.filter(e=>editing||relationshipPresent(rows.get(e.targetId),arc)),seen=new Set(result.map(e=>e.targetId));
+ const result=cfg.entries.filter(e=>editing||!!relationshipPageEntry(owner,rows.get(e.targetId),arc)),seen=new Set(result.map(e=>e.targetId));
+ if(!editing&&!relationshipPresent(owner,arc))return [];
  for(const target of rows.values()){
   if(target.$id===owner.$id||seen.has(target.$id))continue;
   const reverse=relationshipReverse(target,owner.$id,arc);
-  if(reverse){result.push({targetId:target.$id,status:'',quote:'',color:'#ff83ef',reactionId:null,...relationshipPerspective(),incoming:true});seen.add(target.$id)}
+  if(reverse&&(editing||relationshipPageEntry(owner,target,arc))){result.push(relationshipIncomingEntry(target.$id));seen.add(target.$id)}
  }
  return result
 }
 
 /* 9.5.2: only explicit relationship pages, and no future content mounted
    until the reader deliberately chooses the next page. */
+function relationshipIncomingEntry(targetId){return {targetId,status:'',quote:'',color:'#ff83ef',reactionId:null,...relationshipPerspective(),incoming:true}}
 function relationshipPageEntry(row,target,arc){
  if(!relationshipPresent(row,arc)||!relationshipPresent(target,arc)||row.$id===target.$id)return null;
  const own=relationshipReverse(row,target.$id,arc);
  if(own)return own;
  if(!relationshipReverse(target,row.$id,arc))return null;
- return {targetId:target.$id,status:'',quote:'',color:'#ff83ef',reactionId:null,...relationshipPerspective(),incoming:true}
+ return relationshipIncomingEntry(target.$id)
 }
 function relationshipPageArcs(row,target){
  return characterArcs.map(([id])=>id).filter(id=>!!relationshipPageEntry(row,target,id))
@@ -1494,18 +1496,21 @@ function relationshipMatches(entry,row,term){
  return [row?.name,row?.nickname,entry.status].some(v=>String(v||'').toLowerCase().includes(term.trim().toLowerCase()))
 }
 function relationshipOverviewSection(original,arc,form,model,host,view,user){
- const cfg=relationshipArcOverview(model,arc),section=el('details',undefined,'profile-info-card profile-expandable relationship-launch-section');
+ const section=el('details',undefined,'profile-info-card profile-expandable relationship-launch-section');
  section.dataset.section='relationships';const heading=el('summary',undefined,'profile-section-summary');
  heading.append(el('span','Relationships'),el('span','↗','relationship-launch-icon'));
- heading.setAttribute('aria-haspopup','dialog');heading.addEventListener('click',e=>{e.preventDefault();openRelationshipOverview(original,arc,form,cfg,host,view,user,heading)});
+ heading.setAttribute('aria-haspopup','dialog');heading.addEventListener('click',e=>{e.preventDefault();openRelationshipOverview(original,arc,form,host,view,user,heading)});
  section.append(heading);return section
 }
-function openRelationshipOverview(row,arc,form,value,host,view,user,trigger){
+function openRelationshipOverview(row,arc,form,host,view,user,trigger){
  if(!alive(view,user)||host.querySelector('.relationship-overview-dialog'))return;
- const cfg=readRelationshipOverview(value)||newRelationshipOverview(),model=readCharacterVersions(row),owner=resolveCharacterVariant(row,model,arc,form);
- const modal=el('dialog',undefined,'relationship-overview-dialog');modal.setAttribute('aria-label',(row.name||'Character')+' relationships');
+ const model=readCharacterVersions(row),cfg=relationshipArcOverview(model,arc),owner=resolveCharacterVariant(row,model,arc,form);
+ const overviewLabel=(owner.name||'Character')+' relationships — '+relationshipArcLabel(arc);
+ const modal=el('dialog',undefined,'relationship-overview-dialog');modal.setAttribute('aria-label',overviewLabel);
  const shell=el('div',undefined,'relationship-overview-shell'),stage=el('div',undefined,'relationship-reaction-stage'),backdrop=el('div',undefined,'relationship-reaction-backdrop'),art=el('div',undefined,'relationship-reaction-art'),bubble=el('div',undefined,'relationship-speech'),right=el('div',undefined,'relationship-overview-right'),title=el('h2','Relationships:'),list=el('div',undefined,'relationship-overview-list'),footer=el('div',undefined,'relationship-overview-footer'),search=el('input'),status=el('p','Loading connections…','relationship-overview-status');
- search.type='search';search.placeholder='Search…';search.setAttribute('aria-label','Search relationships');status.setAttribute('role','status');
+ title.append(el('span',relationshipArcLabel(arc),'relationship-overview-arc-label'));
+ title.style.setProperty('--relationship-arc-color',characterArcs.find(([id])=>id===arc)?.[2]||'#25dde8');
+ search.type='search';search.placeholder='Search…';search.setAttribute('aria-label','Search relationships in '+relationshipArcLabel(arc));status.setAttribute('role','status');
  backdrop.style.background='linear-gradient(180deg,'+cfg.backgroundTop+','+cfg.backgroundBottom+')';
  if(cfg.backgroundId)backdrop.append(profileArtworkImage(cfg.backgroundId,'Relationship background'));
  bubble.setAttribute('aria-live','off');const spoken=el('span','','sr');spoken.setAttribute('aria-live','polite');
@@ -1521,7 +1526,7 @@ function openRelationshipOverview(row,arc,form,value,host,view,user,trigger){
  function showArt(id){
   const key=id||'fallback';if(lastArt===key)return;lastArt=key;
   if(!frames.has(key)){
-   const frame=id?profileArtworkImage(id,(row.name||'Character')+' reaction'):fullBodyFrame(owner);
+   const frame=id?profileArtworkImage(id,(owner.name||'Character')+' reaction'):fullBodyFrame(owner);
    frame.classList.add('relationship-reaction-image');art.append(frame);frames.set(key,frame)
   }
   for(const [k,frame] of frames)frame.hidden=k!==key
@@ -1542,12 +1547,14 @@ function openRelationshipOverview(row,arc,form,value,host,view,user,trigger){
 
 
  function detail(entry){
-  mode='detail';react(entry);stopTyping();shell.hidden=true;modal.classList.add('relationship-detail-mode');
   const target=rows.get(entry.targetId);
+  if(!relationshipPageEntry(row,target,arc))return;
+  const originalScroll=list.scrollTop;
+  mode='detail';react(entry);stopTyping();shell.hidden=true;modal.classList.add('relationship-detail-mode');
   let pageArc=arc;
   function returnToOverview(){
-   detailShell?.remove();detailShell=null;shell.hidden=false;modal.classList.remove('relationship-detail-mode');modal.setAttribute('aria-label',(row.name||'Character')+' relationships');
-   mode='list';lastQuote=null;draw();buttons.get(entry.targetId)?.focus()
+   detailShell?.remove();detailShell=null;shell.hidden=false;modal.classList.remove('relationship-detail-mode');modal.setAttribute('aria-label',overviewLabel);
+   mode='list';lastQuote=null;active=entry.targetId;draw();list.scrollTop=originalScroll;buttons.get(entry.targetId)?.focus({preventScroll:true})
   }
   function showPage(id,initial=false){
    if(closed||!alive(view,user)||mode!=='detail')return;
@@ -1571,7 +1578,7 @@ function openRelationshipOverview(row,arc,form,value,host,view,user,trigger){
    const face=portraitImage(resolved||{name:'?'},'profile');face.classList.add('relationship-list-portrait');
    b.append(info,face);b.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')react(entry)});b.addEventListener('focus',()=>react(entry));b.addEventListener('click',()=>detail(entry));list.append(b);buttons.set(entry.targetId,b)
   }
-  if(!matches.length)list.append(el('p',connections.length?'No matching characters.':'No relationships yet.','relationship-overview-status'));
+  if(!matches.length)list.append(el('p',connections.length?'No matching characters.':'No relationships configured for '+relationshipArcLabel(arc)+'.','relationship-overview-status'));
   react(matches.find(e=>e.targetId===active)||matches[0]||null)
  }
  search.addEventListener('input',draw);
@@ -3392,6 +3399,7 @@ neonTheme.textContent += "\n/* Phase 9.4: reusable expressions and transparent c
 neonTheme.textContent += "\n/* 9.5.1: arc-specific relationship editing, shared artwork library. */\n.relationship-arc-editor{display:grid;gap:10px;min-width:0}\n.relationship-arc-editor h3,.relationship-arc-editor p{margin:0}\n.relationship-arc-copy{display:flex;flex-wrap:wrap;gap:8px;align-items:end;min-width:0}\n.relationship-arc-copy:empty{display:none}\n.relationship-arc-copy .workspace-field{flex:1 1 190px;min-width:0}\n.relationship-arc-copy select{width:100%;max-width:100%}\n.relationship-arc-copy .action{margin:0}\n";
 neonTheme.textContent += "\n/* 9.5.2: relationship pages and explicit spoiler transitions. */\n.relationship-detail-shell>h2{display:grid;justify-items:center;gap:3px;outline:none}\n.relationship-detail-arc-label{font:14px var(--heading);color:var(--relationship-arc-color,#39b9ff)}\n.relationship-page-navigation{margin-top:20px;padding:12px 0 4px;border-top:1px solid #4a4b4d}\n.relationship-page-controls{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:8px;min-height:44px}\n.relationship-page-controls[hidden],.relationship-page-warning[hidden]{display:none!important}\n.relationship-page-side{display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0}\n.relationship-page-side.next{align-items:flex-end}\n.relationship-page-current{align-self:end;color:#aeb8c2;font:13px var(--heading);padding-bottom:7px;white-space:nowrap}\n.relationship-page-navigation .relationship-page-button{margin:0;padding:6px 12px;color:var(--relationship-arc-color);border:1px solid var(--relationship-arc-color);background:color-mix(in srgb,var(--relationship-arc-color) 10%,#242628);font:16px var(--heading);white-space:nowrap}\n.relationship-page-navigation .relationship-page-button:hover,.relationship-page-navigation .relationship-page-button:focus-visible{background:color-mix(in srgb,var(--relationship-arc-color) 20%,#242628);box-shadow:0 0 7px color-mix(in srgb,var(--relationship-arc-color) 45%,transparent)}\n.relationship-page-spoiler{color:#ddb77e;font:13px var(--heading)}\n.relationship-page-warning{border:1px solid #b68b53;background:#302a28;padding:13px;display:grid;gap:10px}\n.relationship-page-warning h3{margin:0;font:18px var(--heading);color:#ddb77e}\n.relationship-page-warning p{margin:0;font-size:14px;line-height:1.5;color:#e3ddd7}\n.relationship-page-warning-actions{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}\n.relationship-page-warning-actions .action{margin:0;padding:6px 10px;font-size:15px}\n.relationship-page-warning-actions .relationship-spoiler-continue{color:#f0c992;border-color:#b68b53;background:#493829}\n@media(max-width:480px){.relationship-page-navigation .relationship-page-button{font-size:13px;padding:6px 7px}.relationship-page-current,.relationship-page-spoiler{font-size:11px}}\n";
 neonTheme.textContent += "\n/* Relationship timelines: compact version of the existing illustrated Backstory. */\n.relationship-timeline-section{margin-top:16px;padding-top:12px;border-top:1px solid #4a4b4d;min-width:0}\n.relationship-timeline-section>h3{font:20px var(--heading);margin:0 0 10px}\n.relationship-timeline-section .profile-backstory-content{display:grid;gap:8px;min-width:0}\n.relationship-timeline-section .backstory-chapter{background:#242d36;border:1px solid #465762;padding:12px 10px;min-width:0}\n.relationship-timeline-section .backstory-chapter+.backstory-chapter{margin-top:0}\n.relationship-timeline-section .backstory-chapter-title{font-size:19px;margin:0 0 10px}\n.relationship-timeline-section .backstory-chapter-layout{gap:10px}\n.relationship-timeline-section .backstory-chapter-text{font:14px/1.6 var(--body);margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}\n.relationship-timeline-section .backstory-inline-art{width:100%;padding:0;border:0;background:transparent;cursor:zoom-in}\n.relationship-timeline-section .backstory-inline-art img{width:100%;max-height:300px;object-fit:contain}\n.relationship-timeline-section .backstory-background-art{border:0;padding:0;background:transparent}\n.relationship-timeline-editor-link{display:grid;gap:8px;margin:16px 0}\n.relationship-timeline-editor-link h3,.relationship-timeline-editor-link p{margin:0}\n.relationship-timeline-editor-link .action{justify-self:start;margin:0}\n";
+neonTheme.textContent += "\n/* 9.5.4: explicit arc context in the relationship overview. */\n.relationship-overview-right>h2{display:grid;justify-items:center;gap:3px}\n.relationship-overview-arc-label{font:14px var(--heading);color:var(--relationship-arc-color,#39b9ff)}\n@media(max-width:680px){.relationship-overview-arc-label{font-size:12px}}\n";
 void initialize();
 
 
