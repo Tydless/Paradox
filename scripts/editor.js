@@ -1,0 +1,267 @@
+'use strict';
+function editCharacterVersions(row,initialArc='1',initialForm='normal'){
+ if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit story arcs & forms'),model=readCharacterVersions(row);
+ const status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
+ const report=t=>{status.hidden=false;status.textContent=t};
+ if(model.invalid){body.append(el('p','Stored arc data could not be read. It has not been overwritten.'),action('← Back to profile',()=>void openCharacter(row.$id)));return}
+ let active=initialArc,formId=initialForm,busy=false,dirty=false;
+ const pending=new Map(),urls=new Set(),top=flexBar(),content=el('div',undefined,'version-editor-content'),bottom=flexBar();
+ const save=()=>action('Save',()=>void persist()),cancel=()=>action('Cancel',leave);top.append(save(),cancel());bottom.append(save(),cancel());body.append(el('h3',row.name||'Unnamed'),top,status,content,bottom);
+ function release(){for(const url of urls)URL.revokeObjectURL(url);urls.clear()}
+ function leave(){if(busy||dirty&&!confirm('Discard unsaved arc and form changes?'))return;release();void openCharacter(row.$id,initialArc,initialForm)}
+ function previousArc(){return [...characterArcs].reverse().find(([id])=>Number(id)<Number(active)&&model.arcs[id]?.enabled)}
+ function dataFor(a,form){return form==='normal'?a.normal:a.forms.find(f=>f.id===form)?.data}
+ function mark(){dirty=true;status.hidden=true}
+ function removePending(arc,form){for(const k of pending.keys())if(k.startsWith(arc+'/'+form+'/'))pending.delete(k)}
+ function copyPending(from,fromForm,to,toForm){for(const [k,v] of [...pending])if(k.startsWith(from+'/'+fromForm+'/'))pending.set(to+'/'+toForm+'/'+k.split('/')[2],v)}
+ function draw(){
+  release();content.replaceChildren(characterArcButtons(active,()=>true,id=>{active=id;formId='normal';draw()}));
+  let a=model.arcs[active];const section=el('section',undefined,'version-editor-section');content.append(section);section.append(el('h3',characterArcs.find(([id])=>id===active)[1]));
+  const prev=previousArc();
+  if(!a){section.append(el('p','This character does not appear in this arc.'),action(prev?'Add arc — copy '+prev[1]:'Add arc — copy original profile',()=>{
+   model.arcs[active]={enabled:true,normal:active==='1'?null:variantData(prev?resolveCharacterVariant(row,model,prev[0]):{...row,inventory:inventoryVersionTarget(model,'1','normal')?.inventory}),forms:[],showcase:'normal',lifeStatus:prev?validLifeStatus(model.arcs[prev[0]].lifeStatus):'alive'};if(prev&&active!=='1')copyPending(prev[0],'normal',active,'normal');formId='normal';mark();draw()
+  }));return}
+  const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=a.enabled;const label=el('label',' Appears in this arc');label.prepend(checkbox);
+  checkbox.addEventListener('change',()=>{if(!checkbox.checked&&Object.values(model.arcs).filter(x=>x.enabled).length===1){checkbox.checked=true;report('Keep at least one arc enabled.');return}a.enabled=checkbox.checked;if(!a.enabled&&model.defaultArc===active)model.defaultArc=characterArcs.find(([id])=>model.arcs[id]?.enabled)[0];mark();draw()});section.append(label);
+  if(!a.enabled){section.append(el('p','Hidden from this arc. Saved artwork and details are retained.'));return}
+  section.append(lifeStatusPicker(a.lifeStatus,value=>{a.lifeStatus=value;mark()}));
+  const def=action(model.defaultArc===active?'Default arc ✓':'Set as default arc',()=>{model.defaultArc=active;mark();draw()});def.disabled=model.defaultArc===active;section.append(def);
+  const select=el('select');select.setAttribute('aria-label','Form to edit');for(const f of [{id:'normal',name:'Normal form',symbol:'⊙'},...a.forms]){const opt=el('option',(f.symbol||'✦')+' '+f.name);opt.value=f.id;select.append(opt)}
+  if(formId!=='normal'&&!a.forms.some(f=>f.id===formId))formId='normal';select.value=formId;select.addEventListener('change',()=>{formId=select.value;draw()});
+  const bar=el('div',undefined,'version-form-bar');bar.append(select,action('+ Add form',()=>{const id=crypto.randomUUID();a.forms.push({id,name:'New form',symbol:'✦',data:variantData(resolveCharacterVariant(row,model,active))});copyPending(active,'normal',active,id);formId=id;mark();draw()}));section.append(bar);
+  const sources=characterArcs.flatMap(([arcId,arcLabel])=>(model.arcs[arcId]?.forms||[]).map(f=>({arcId,arcLabel,form:f})));
+  if(sources.length){
+   const copyBar=el('div',undefined,'version-copy-form'),sourceSelect=el('select');sourceSelect.setAttribute('aria-label','Transformation to copy');
+   const ordered=[...sources].sort((x,y)=>Number(y.arcId===active&&y.form.id===formId)-Number(x.arcId===active&&x.form.id===formId));
+   ordered.forEach((source,index)=>{const opt=el('option',source.arcLabel+' — '+(source.form.symbol||'✦')+' '+source.form.name);opt.value=String(index);sourceSelect.append(opt)});
+   const copy=action('Copy form',()=>{
+    if(busy)return;const source=ordered[Number(sourceSelect.value)];if(!source)return;
+    const id=crypto.randomUUID(),duplicate=duplicateCharacterForm(model,source.arcId,source.form.id,active,id);
+    if(!duplicate){report('Could not copy this form.');return}
+    copyPending(source.arcId,source.form.id,active,id);formId=id;mark();draw();report('Form copied into '+characterArcs.find(([arcId])=>arcId===active)[1]+'. Save to keep the new form.')
+   });
+   copyBar.append(workspaceField('Copy existing transformation into this arc',sourceSelect),copy);section.append(copyBar)
+  }
+  const showcase=el('input');showcase.type='checkbox';showcase.checked=a.showcase===formId;const sl=el('label',' Use this form in the Character Showcase');sl.prepend(showcase);showcase.addEventListener('change',()=>{a.showcase=showcase.checked?formId:'normal';mark();draw()});section.append(sl);
+  const alt=a.forms.find(f=>f.id===formId),data=dataFor(a,formId);
+  if(alt){
+   for(const [key,title,limit] of [['name','Form name',80],['symbol','Symbol (e.g. ✦, ☾, ⚡)',12]]){const input=el('input');input.maxLength=limit;input.value=alt[key];input.addEventListener('input',()=>{alt[key]=input.value;mark()});section.append(workspaceField(title,input))}
+   const del=action('Delete form',()=>{if(!confirm('Remove this form? Original artwork files will be kept.'))return;a.forms=a.forms.filter(f=>f.id!==formId);removePending(active,formId);if(a.showcase===formId)a.showcase='normal';formId='normal';mark();draw()});del.classList.add('profile-delete');section.append(del)
+  }
+  section.append(inventoryEditorLinks(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening inventory management?'))return false;release();return true}),relationshipEditorLink(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening relationship management?'))return false;release();return true}));
+  if(!data){section.append(el('p','Arc I normal form uses your original character profile.'),action('Edit original profile',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row)}));return}
+  const savedModel=readCharacterVersions(row);const savedArc=savedModel.arcs[active];if(savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit artwork',()=>{if(busy||dirty&&!confirm('Discard unsaved version changes before opening artwork management?'))return;release();editProfileArtwork(row,active,formId)}));else section.append(el('p','Save this arc or form before adding additional artwork.'));
+  if(formId==='normal'&&prev)section.append(action('Copy '+prev[1]+' normal form',()=>{if(!confirm('Replace these normal-form details and artwork references with the previous arc?'))return;removePending(active,formId);a.normal=variantData(resolveCharacterVariant(row,model,prev[0]));copyPending(prev[0],'normal',active,'normal');mark();draw()}));
+  const pointsEditor=profilePointsEditor(data),personalityEditor=profilePointsEditor(data,['personality']);
+  function syncPoints(){const p=readProfilePoints(pointsEditor.value());p.personality=readProfilePoints(personalityEditor.value()).personality;data.profilePoints=JSON.stringify(p);mark()}
+  for(const ed of [pointsEditor,personalityEditor]){ed.wrap.addEventListener('input',syncPoints);ed.wrap.addEventListener('click',()=>{if(ed.changed)syncPoints()})}
+  const emotionKey=active+'/'+formId+'/emotionSheetId',emotion=emotionSheetEditor(data.emotionSheetId,()=>{if(emotion.pending)pending.set(emotionKey,emotion.pending);else{pending.delete(emotionKey);data.emotionSheetId=emotion.id}mark()});
+  if(pending.has(emotionKey)){const draft=pending.get(emotionKey),img=el('img');const url=URL.createObjectURL(draft.file);urls.add(url);img.src=url;img.alt='Unsaved emotion sheet';emotion.wrap.querySelector('.profile-emotion-preview').replaceChildren(img);emotion.wrap.querySelector('.profile-emotion-editor > .action')?.removeAttribute('disabled')}
+  for(const [key,title,limit] of fields.filter(([k])=>k!=='name')){
+   const long=longFields.some(([k])=>k===key),input=el(long?'textarea':'input');input.maxLength=limit;input.value=data[key]||'';if(long)input.rows=4;
+   input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap);if(key==='personality')section.append(personalityEditor.wrap,emotion.wrap);if(key==='abilities'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit abilities',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening the ability editor?'))return;release();editAbilities(row,active,formId)}));if(key==='backstory'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit illustrated Backstory',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes?'))return;release();editIllustratedBackstory(row,active,formId)}))
+  }
+  const g=el('select');for(const [key,title] of [['','Not specified'],...genderOptions]){const opt=el('option',title);opt.value=key;g.append(opt)}g.value=data.gender||'';g.addEventListener('change',()=>{data.gender=g.value||null;mark()});section.append(workspaceField('Gender',g));
+  const images=el('div',undefined,'version-image-grid');section.append(el('h3','Form artwork'),images);
+  const sideGroup=el('section',undefined,'version-side-group'),sideGrid=el('div',undefined,'version-side-grid');sideGroup.append(el('h3','Side'),sideGrid);
+  for(const [key,title] of [['portraitId','Portrait'],...turnaroundImageViews]){
+   const k=active+'/'+formId+'/'+key,card=el('div',undefined,'version-image-slot'),file=pending.get(k),upload=el('input');upload.type='file';upload.accept='.jpg,.jpeg,.png,.webp,.gif';upload.setAttribute('aria-label','Upload '+title);card.append(el('strong',title));
+   if(file){const url=URL.createObjectURL(file.file);urls.add(url);const img=el('img');img.src=url;img.alt=title+' preview';card.append(img,el('small',file.file.name))}
+   else card.append(key==='portraitId'?portraitImage({...row,...data},'profile'):fullBodyFrame({...row,...data},key));
+   upload.addEventListener('change',()=>{const file=upload.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a JPG, PNG, WebP or GIF up to 5 MB.');upload.value='';return}pending.set(k,{file,id:crypto.randomUUID()});mark();draw()});
+   const remove=action('Remove',()=>{pending.delete(k);data[key]=null;mark();draw()});remove.disabled=!file&&!data[key];card.append(upload,remove);if(turnaroundGroup(key)==='sideViewId'){if(!sideGroup.parentElement)images.append(sideGroup);sideGrid.append(card)}else images.append(card)
+  }
+ }
+ async function persist(){
+  if(busy||!alive(view,user))return;
+  for(const a of Object.values(model.arcs))for(const f of a.forms)if(!f.name.trim()){report('Every alternative form needs a name.');return}
+  busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving arc versions…');
+  try{
+   const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
+   if(fresh.$updatedAt!==row.$updatedAt){report('This profile changed elsewhere. Your draft is still here; reopen the profile before saving to avoid overwriting changes.');return}
+   if(!Object.hasOwn(fresh,'characterVersions')){report('Add the optional characterVersions column in the Characters table before saving arc versions.');return}
+   const draft=JSON.parse(JSON.stringify(model)),uploaded=new Map();
+   for(const [k,v] of pending){const [arc,form,key]=k.split('/'),data=dataFor(draft.arcs[arc],form);if(!data)continue;if(!uploaded.has(v.id))uploaded.set(v.id,await uploadPlotImage(v.file,v.id));data[key]=uploaded.get(v.id);if(!alive(view,user))return}
+   const json=JSON.stringify(draft);if(new TextEncoder().encode(json).length>1000000){report('Arc data exceeds the 1 MB editor limit. Shorten descriptions before saving.');return}
+   const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
+   if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is still here; uploaded originals remain in private storage.');return}
+   await request(profilePath(row.$id),'PATCH',{data:{characterVersions:json}});
+   if(alive(view,user)){dirty=false;release();void openCharacter(row.$id,model.arcs[active]?.enabled?active:model.defaultArc,formId)}
+  }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}
+  finally{busy=false;enabled.forEach(n=>n.disabled=false)}
+ }
+ draw()
+}
+
+function openImageDialog(row,view,user,host,trigger,onRightSaved=()=>{}){
+ if(!row||!alive(view,user)||host.querySelector('.image-edit-dialog'))return;
+ const slots=[['portraitId','Portrait'],...turnaroundViews];
+ const modal=el('dialog',undefined,'image-edit-dialog');modal.setAttribute('aria-label','Edit character images');
+ const tabs=el('div',undefined,'image-dialog-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Image view');
+ const content=el('div',undefined,'image-dialog-content'),buttons=[];
+ let current='portraitId',busy=false,file=null,pending=null,sideDraft=new Map();
+ const cancel=action('Cancel',()=>close());cancel.classList.add('image-dialog-cancel');
+ function discardOkay(){return (!file?.files?.length&&!sideDraft.size)||confirm('Discard the selected image changes without saving them?')}
+ function close(){if(busy||!discardOkay())return;modal.close()}
+ modal.addEventListener('cancel',e=>{e.preventDefault();close()});
+ modal.addEventListener('close',()=>{modal.remove();if(alive(view,user))trigger.focus()},{once:true});
+ for(const [key,label] of slots){
+  const button=action(label,()=>{if(busy||current===key||!discardOkay())return;current=key;pending=null;sideDraft.clear();render()});
+  button.classList.add('image-dialog-tab');buttons.push([key,button]);tabs.append(button)
+ }
+ modal.append(tabs,content);host.append(modal);
+ function render(message=''){
+  if(!alive(view,user)||!modal.isConnected)return;
+  for(const [key,button] of buttons){button.classList.toggle('selected',key===current);button.setAttribute('aria-pressed',String(key===current));button.disabled=busy}
+  if(current==='sideViewId'){file=null;renderSides(message);return}
+  const key=current,portrait=key==='portraitId',kind=portrait?'portrait':slots.find(([k])=>k===key)[1].toLowerCase()+' view',ready=portrait||Object.hasOwn(row,key);
+  const title=el('h3',(row[key]?'Replace ':'Upload ')+kind,'image-dialog-heading');
+  const grid=el('div',undefined,'image-dialog-grid'),preview=el('div',undefined,'image-dialog-preview '+(portrait?'image-dialog-portrait':'image-dialog-full'));
+  preview.append(portrait?portraitImage(row,'profile'):fullBodyFrame(row,key));
+  const controls=el('div',undefined,'image-dialog-inputs');
+  file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';file.setAttribute('aria-label','Choose '+kind+' image');file.disabled=!ready;
+  const help=el('p','JPG, PNG, WebP or GIF · Up to 5 MB · Original file is uploaded without AI or compression.','image-dialog-help');
+  const status=el('p',message,'image-dialog-status');status.setAttribute('role','status');status.hidden=!message;
+  controls.append(file,help,status);
+  if(!ready){status.hidden=false;status.textContent='The corresponding image column is not available in Appwrite yet.'}
+  grid.append(preview,controls);
+  const footer=el('div',undefined,'image-dialog-footer'),save=action('Save',()=>void change(false)),remove=action('Remove',()=>void change(true));
+  save.disabled=true;remove.disabled=!ready||!row[key];
+  file.addEventListener('change',()=>{pending=null;save.disabled=!ready||!file.files?.length;status.hidden=true});
+  footer.append(save,remove,cancel);content.replaceChildren(title,grid,footer);
+  function setStatus(message){status.hidden=false;status.textContent=message}
+  function setBusy(value){busy=value;for(const [,button] of buttons)button.disabled=value;cancel.disabled=value;file.disabled=value||!ready;save.disabled=value||!ready||!file.files?.length;remove.disabled=value||!ready||!row[key]}
+  async function change(removing){
+   if(busy||!ready||!alive(view,user))return;
+   const selected=file.files?.[0];
+   if(!removing&&(!selected||!imageTypes.has(selected.type)||!/\.(jpe?g|png|webp|gif)$/i.test(selected.name)||!selected.size||selected.size>5000000)){setStatus('Choose a JPG, PNG, WebP or GIF image no larger than 5 MB.');return}
+   if(removing&&!confirm('Remove this '+kind+' from the character profile? The original file will remain in private storage.'))return;
+   setBusy(true);setStatus(removing?'Removing '+kind+'…':'Uploading '+kind+'…');
+   let success=false;
+   try{
+    const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
+    if(latest.$updatedAt!==row.$updatedAt){setStatus('This profile changed elsewhere. Close the editor and reopen the profile before changing the image.');return}
+    let id=null;
+    if(!removing){
+     if(!pending||pending.file!==selected)pending={file:selected,id:crypto.randomUUID()};
+     id=pending.id;const data=new FormData();data.append('fileId',id);data.append('file',selected,selected.name);
+     try{await artworkRequest(artworkPath,'POST',data)}catch(e){if(e.status!==409)throw e;const existing=await request(filePath(id));if(existing.sizeOriginal!==selected.size||existing.name!==selected.name||existing.chunksUploaded!==existing.chunksTotal)throw e}
+    }
+    if(!alive(view,user))return;
+    const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
+    if(fresh.$updatedAt!==row.$updatedAt){setStatus('Profile changed during upload. Your uploaded file remains private; reopen the profile and try again.');return}
+    const updated=await request(profilePath(row.$id),'PATCH',{data:{[key]:id}});
+    if(!alive(view,user))return;
+    // Update the editor's existing row only with our own successful image change.
+    // Text inputs and the original text comparison baseline stay intact.
+    row[key]=updated[key];row.$updatedAt=updated.$updatedAt;pending=null;success=true;
+   }catch(e){if(alive(view,user))setStatus(e.status===413?'The file exceeds the server upload limit. Choose a smaller image.':e.status===401||e.status===403?'Artwork access denied. Check the bucket creator permissions or sign in again.':e.status===400?'Upload rejected. Check the file type, size and bucket settings.':'Image could not be saved. Please try again.')}
+   finally{setBusy(false);if(success&&alive(view,user))render(removing?'Image removed.':'Image saved.')}
+  }
+ }
+
+ function renderSides(message=''){
+  const model=readCharacterVersions(row),baseArc=model.arcs['1'],rightReady=!model.invalid&&!!baseArc&&Object.hasOwn(row,'characterVersions'),leftReady=Object.hasOwn(row,'sideViewId');
+  const currentIds={sideViewId:row.sideViewId||null,rightSideViewId:baseArc?.rightSideViewId||null},ready={sideViewId:leftReady,rightSideViewId:rightReady};
+  const title=el('h3','Side views','image-dialog-heading'),grid=el('div',undefined,'image-dialog-side-grid'),footer=el('div',undefined,'image-dialog-footer'),status=el('p',message,'image-dialog-status');
+  status.setAttribute('role','status');status.hidden=!message;
+  const save=action('Save',()=>void persistSides());footer.append(save,cancel);
+  const controls=[];
+  const setStatus=t=>{status.hidden=false;status.textContent=t};
+  for(const [key,label] of turnaroundSideViews){
+   const column=el('section',undefined,'image-dialog-side-column'),preview=el('div',undefined,'image-dialog-preview image-dialog-full'),change=sideDraft.get(key);
+   column.append(el('h3',label));
+   if(change?.file){
+    const img=el('img');img.alt=label+' side preview';const url=URL.createObjectURL(change.file),release=()=>URL.revokeObjectURL(url);
+    img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;preview.append(img)
+   }else if(change?.remove)preview.append(fullBodyFrame({},key));
+   else preview.append(fullBodyFrame({...row,[key]:currentIds[key]},key));
+   const input=el('input');input.type='file';input.accept='.jpg,.jpeg,.png,.webp,.gif';input.setAttribute('aria-label','Choose '+label+' side image');input.disabled=!ready[key];
+   input.addEventListener('change',()=>{if(busy)return;const selected=input.files?.[0];if(!selected)return;if(!validPlotImage(selected)){setStatus('Choose a JPG, PNG, WebP or GIF image up to 5 MB.');input.value='';return}sideDraft.set(key,{file:selected,id:crypto.randomUUID()});renderSides()});
+   const remove=action('Remove',()=>{if(busy||!confirm('Remove the '+label.toLowerCase()+' side image? The original file remains in private storage. Save to apply.'))return;if(currentIds[key])sideDraft.set(key,{remove:true});else sideDraft.delete(key);renderSides()});
+   remove.disabled=!ready[key]||(!change?.file&&(!currentIds[key]||change?.remove));
+   const undo=action('Undo change',()=>{if(busy)return;sideDraft.delete(key);renderSides()});undo.disabled=!change;
+   const bar=el('div',undefined,'image-dialog-side-actions');bar.append(remove,undo);
+   column.append(preview,input,bar);
+   if(change?.file)column.append(el('small',change.file.name));
+   if(!ready[key])column.append(el('small',key==='rightSideViewId'?'Valid characterVersions data is required.':'The existing sideViewId column is missing.'));
+   controls.push({key,input,remove,undo});grid.append(column)
+  }
+  save.disabled=!sideDraft.size;
+  content.replaceChildren(title,grid,el('p','JPG, PNG, WebP or GIF · Up to 5 MB each · Original files are retained.','image-dialog-help'),status,footer);
+  function setBusy(value){
+   busy=value;for(const [,button] of buttons)button.disabled=value;cancel.disabled=value;save.disabled=value||!sideDraft.size;
+   for(const c of controls){c.input.disabled=value||!ready[c.key];const change=sideDraft.get(c.key);c.remove.disabled=value||!ready[c.key]||(!change?.file&&(!currentIds[c.key]||change?.remove));c.undo.disabled=value||!change}
+  }
+  async function persistSides(){
+   if(busy||!sideDraft.size||!alive(view,user))return;
+   setBusy(true);setStatus('Saving side views…');let success=false;
+   try{
+    const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
+    if(latest.$updatedAt!==row.$updatedAt){setStatus('This profile changed elsewhere. Reopen the editor before saving images.');return}
+    const data={},versions=readCharacterVersions(latest);
+    if(sideDraft.has('rightSideViewId')&&(versions.invalid||!versions.arcs['1']||!Object.hasOwn(latest,'characterVersions'))){setStatus('Character version data cannot be edited safely.');return}
+    for(const [key,change] of sideDraft){
+     const id=change.remove?null:change.id;
+     if(!change.remove){await uploadPlotImage(change.file,id);if(!alive(view,user))return}
+     if(key==='sideViewId')data.sideViewId=id;
+     else{versions.arcs['1'].rightSideViewId=id;data.characterVersions=JSON.stringify(versions)}
+    }
+    if(data.characterVersions&&new TextEncoder().encode(data.characterVersions).length>1000000){setStatus('Character version data exceeds the 1 MB editor limit.');return}
+    const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
+    if(fresh.$updatedAt!==row.$updatedAt){setStatus('Profile changed during upload. Your uploaded images remain private; reopen before saving.');return}
+    const updated=await request(profilePath(row.$id),'PATCH',{data});if(!alive(view,user))return;
+    if(Object.hasOwn(data,'sideViewId'))row.sideViewId=updated.sideViewId;
+    if(Object.hasOwn(data,'characterVersions')){row.characterVersions=updated.characterVersions;onRightSaved(versions.arcs['1'].rightSideViewId)}
+    row.$updatedAt=updated.$updatedAt;sideDraft.clear();success=true
+   }catch(e){if(alive(view,user))setStatus(charsError(e))}
+   finally{setBusy(false);if(success&&alive(view,user))render('Side views saved.')}
+  }
+ }
+
+ render();modal.showModal();buttons[0][1].focus()
+}
+function characterDeleteButton(row,view,user){
+ let deleting=false;
+ const del=action('Delete character',async()=>{
+  if(deleting||!alive(view,user)||!confirm('Permanently delete this character? This cannot be undone.'))return;
+  deleting=true;del.disabled=true;
+  try{const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){alert('This profile changed. Reopen it before deleting.');void openCharacter(row.$id);return}await request(profilePath(row.$id),'DELETE');if(alive(view,user))show('characters')}
+  catch(e){if(alive(view,user))alert(charsError(e))}
+  finally{deleting=false;del.disabled=false}
+ });del.classList.add('profile-delete');return del
+}
+function editor(row){
+  if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
+  const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';
+  const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null;
+  const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
+  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton,id=>{if(!lifeModel.invalid&&lifeModel.arcs['1'])lifeModel.arcs['1'].rightSideViewId=id})});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton,action('Edit artwork',()=>{if(!saving&&confirm('Open artwork management? Unsaved profile text changes will be discarded.'))editProfileArtwork(row,'1','normal')}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
+  const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row),personalityEditor=profilePointsEditor(row,['personality']);const lifeModel=readCharacterVersions(row);const emotion=emotionSheetEditor(lifeModel.arcs['1']?.emotionSheetId,()=>{});let lifeChanged=false;const lifePicker=lifeStatusPicker(lifeModel.arcs['1']?.lifeStatus,value=>{if(lifeModel.invalid)return;lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal'};lifeModel.arcs['1'].lifeStatus=value;lifeChanged=true});if(lifeModel.invalid)lifePicker.disabled=true;
+  for(const [key,label,limit] of fields){
+    const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
+    input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
+    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);if(key==='age')f.append(lifePicker);if(key==='personality')f.append(personalityEditor.wrap,emotion.wrap);if(key==='abilities'){l.firstChild.textContent='General ability notes (optional)';if(row)f.append(action('Edit abilities',()=>{if(!saving&&confirm('Open the ability editor? Unsaved profile changes will be discarded.'))editAbilities(row,'1','normal')}));else f.append(el('p','Save the character before adding individual abilities.'))}if(key==='backstory'&&row)f.append(action('Edit illustrated Backstory',()=>{if(!saving&&confirm('Open illustrated Backstory editor? Unsaved profile changes will be discarded.'))editIllustratedBackstory(row,'1','normal')}));
+  }
+  const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
+  if(row)f.append(inventoryEditorLinks(row,'1','normal',()=>!saving&&confirm('Open inventory management? Unsaved profile changes will be discarded.')),relationshipEditorLink(row,'1','normal',()=>!saving&&confirm('Open relationship management? Unsaved profile changes will be discarded.')));
+  else f.append(el('p','Save the character before configuring an inventory.'));
+  const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
+  const topStatus=el('p','','notice');topStatus.hidden=true;topStatus.setAttribute('role','status');imageBar.after(topStatus);const statusMirror=new MutationObserver(()=>{topStatus.hidden=status.hidden;topStatus.textContent=status.textContent});statusMirror.observe(status,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
+  if(row){const danger=el('div',undefined,'profile-danger');danger.append(characterDeleteButton(row,view,user));body.append(danger)}
+  let saving=false;let createId=crypto.randomUUID();save.disabled=topSave.disabled=true;void listTags().then(tags=>{if(alive(view,user))picker.populate(tags)}).catch(()=>{if(alive(view,user))picker.fail()}).finally(()=>{if(alive(view,user))save.disabled=topSave.disabled=false});
+  f.addEventListener('submit',async e=>{
+    e.preventDefault();if(saving||!alive(view,user))return;const data={};for(const [key] of fields){const value=controls[key].value.trim();if(key==='name'&&!value){status.hidden=false;status.textContent='Please enter a name.';controls[key].focus();return}if(!row||value!==String(row[key]??''))data[key]=value||null}
+    if(!row){data.createdBy=String(authorized.name||'Creator').trim().slice(0,150)||'Creator';data.createdById=user;}
+    if(lifeChanged)data.characterVersions=JSON.stringify(lifeModel);if(gender.changed)data.gender=gender.value;if(pointsEditor.changed||personalityEditor.changed){const p=readProfilePoints(pointsEditor.value());p.personality=readProfilePoints(personalityEditor.value()).personality;data.profilePoints=JSON.stringify(p)}
+    if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
+    if(emotion.changed&&lifeModel.invalid){status.hidden=false;status.textContent='Stored arc data is invalid. No changes were saved.';return}
+    saving=true;const locked=[...f.querySelectorAll('input,textarea,select,button')].filter(n=>!n.disabled);locked.forEach(n=>n.disabled=true);save.disabled=topSave.disabled=true;cancel.disabled=topCancel.disabled=true;if(imageButton)imageButton.disabled=true;status.hidden=false;status.textContent='Saving…';
+    try{
+      if(picker.loaded&&picker.changed){const currentTags=await listTags();if(!alive(view,user))return;const oldIds=new Set(characterTagIds(row));if([...picker.selected].some(id=>!oldIds.has(id)&&!currentTags.some(t=>t.$id===id&&!t.isArchived))){status.textContent='A selected tag was archived or removed. Reopen the editor before assigning it.';return}}
+      if(row){const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){status.textContent='Your friend may have edited this profile. Copy your unsaved changes before reopening it to avoid overwriting their work.';return}if(emotion.changed){if(!Object.hasOwn(latest,'characterVersions'))throw Error('Missing characterVersions');lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'};lifeModel.arcs['1'].emotionSheetId=emotion.pending?await uploadPlotImage(emotion.pending.file,emotion.pending.id):emotion.id;if(!alive(view,user))return;const check=await request(profilePath(row.$id));if(!alive(view,user))return;if(check.$updatedAt!==row.$updatedAt){status.textContent='Profile changed during upload. Reopen before saving.';return}data.characterVersions=JSON.stringify(lifeModel)}if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id)}
+      else{if(emotion.changed){lifeModel.arcs['1'].emotionSheetId=emotion.pending?await uploadPlotImage(emotion.pending.file,emotion.pending.id):emotion.id;if(!alive(view,user))return;data.characterVersions=JSON.stringify(lifeModel)}const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
+    }catch(e){if(alive(view,user)){if(!row&&e.status===409){try{const existing=await request(profilePath(createId));if(alive(view,user)&&existing?.$id){void openCharacter(createId);return}}catch{}}status.textContent=e.status===400&&Object.hasOwn(data,'createdBy')?'Appwrite rejected the character data. Make sure the createdBy Varchar (150) and createdById Varchar (36) columns are available and the other fields are valid.':charsError(e)}}
+    finally{saving=false;locked.forEach(n=>n.disabled=false);save.disabled=topSave.disabled=false;cancel.disabled=topCancel.disabled=false;if(imageButton)imageButton.disabled=false}
+  });
+}
