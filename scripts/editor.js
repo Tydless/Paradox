@@ -6,7 +6,7 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal',embedded=
  if(model.invalid){body.append(el('p','Stored arc data could not be read. It has not been overwritten.'));if(!embedded)body.append(action('← Back to profile',()=>void openCharacter(row.$id)));return}
  let active=initialArc,formId=initialForm,busy=false,dirty=false;
  const pending=new Map(),urls=new Set(),top=flexBar(),content=el('div',undefined,'version-editor-content'),bottom=flexBar();
- const save=()=>action('Save',()=>void persist()),cancel=()=>action('Cancel',leave);if(!embedded){top.append(save(),cancel());bottom.append(save(),cancel())}body.append(el('h3',row.name||'Unnamed'),top,status,content,bottom);if(embedded)body.prepend(el('p','Manage story arcs and forms here. Closing this window keeps your changes in the character draft. The main tabs currently edit Arc I — Normal form. Copies of the original use its last saved details; other pending feature changes are not copied yet.','notice'));
+ const save=()=>action('Save',()=>void persist()),cancel=()=>action('Cancel',leave);if(!embedded){top.append(save(),cancel());bottom.append(save(),cancel())}body.append(el('h3',row.name||'Unnamed'),top,status,content,bottom);if(embedded)body.prepend(el('p','Manage story arcs and forms here. Closing this window keeps your changes in the character draft. Use the arc and form selectors in the main editor to edit content. Copies use the stored source data, not its unsaved feature changes.','notice'));
  function release(){for(const url of urls)URL.revokeObjectURL(url);urls.clear()}
  function leave(){if(busy||dirty&&!confirm('Discard unsaved arc and form changes?'))return;release();void openCharacter(row.$id,initialArc,initialForm)}
  function previousArc(){return [...characterArcs].reverse().find(([id])=>Number(id)<Number(active)&&model.arcs[id]?.enabled)}
@@ -22,13 +22,13 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal',embedded=
    model.arcs[active]={enabled:true,normal:active==='1'?null:variantData(prev?resolveCharacterVariant(row,model,prev[0]):{...row,inventory:inventoryVersionTarget(model,'1','normal')?.inventory}),forms:[],showcase:'normal',lifeStatus:prev?validLifeStatus(model.arcs[prev[0]].lifeStatus):'alive'};if(prev&&active!=='1')copyPending(prev[0],'normal',active,'normal');formId='normal';mark();draw()
   }));return}
   const checkbox=el('input');checkbox.type='checkbox';checkbox.checked=a.enabled;if(embedded&&active==='1')checkbox.disabled=true;const label=el('label',' Appears in this arc');label.prepend(checkbox);
-  checkbox.addEventListener('change',()=>{if(!checkbox.checked&&Object.values(model.arcs).filter(x=>x.enabled).length===1){checkbox.checked=true;report('Keep at least one arc enabled.');return}a.enabled=checkbox.checked;if(!a.enabled&&model.defaultArc===active)model.defaultArc=characterArcs.find(([id])=>model.arcs[id]?.enabled)[0];mark();draw()});section.append(label);
+  checkbox.addEventListener('change',()=>{if(!checkbox.checked&&embedded?.arcMounted?.(active)){checkbox.checked=true;report('This arc has an open draft. Save or cancel it before disabling the arc.');return}if(!checkbox.checked&&Object.values(model.arcs).filter(x=>x.enabled).length===1){checkbox.checked=true;report('Keep at least one arc enabled.');return}a.enabled=checkbox.checked;if(!a.enabled&&model.defaultArc===active)model.defaultArc=characterArcs.find(([id])=>model.arcs[id]?.enabled)[0];mark();draw()});section.append(label);
   if(!a.enabled){section.append(el('p','Hidden from this arc. Saved artwork and details are retained.'));return}
-  if(!embedded||active!=='1')section.append(lifeStatusPicker(a.lifeStatus,value=>{a.lifeStatus=value;mark()}));else section.append(el('p','Edit the original arc’s life status in Core Info.'));
+  if(!embedded)section.append(lifeStatusPicker(a.lifeStatus,value=>{a.lifeStatus=value;mark()}));else section.append(el('p','Edit this arc’s life status in Core Info.'));
   const def=action(model.defaultArc===active?'Default arc ✓':'Set as default arc',()=>{model.defaultArc=active;mark();draw()});def.disabled=model.defaultArc===active;section.append(def);
   const select=el('select');select.setAttribute('aria-label','Form to edit');for(const f of [{id:'normal',name:'Normal form',symbol:'⊙'},...a.forms]){const opt=el('option',(f.symbol||'✦')+' '+f.name);opt.value=f.id;select.append(opt)}
   if(formId!=='normal'&&!a.forms.some(f=>f.id===formId))formId='normal';select.value=formId;select.addEventListener('change',()=>{formId=select.value;draw()});
-  const bar=el('div',undefined,'version-form-bar');bar.append(select,action('+ Add form',()=>{const id=crypto.randomUUID();a.forms.push({id,name:'New form',symbol:'✦',data:variantData(resolveCharacterVariant(row,model,active))});copyPending(active,'normal',active,id);formId=id;mark();draw()}));section.append(bar);
+  const bar=el('div',undefined,'version-form-bar');bar.append(select,action('+ Add form',()=>{const id=crypto.randomUUID();a.forms.push({id,name:'New form',symbol:'✦',data:variantData(resolveCharacterVariant(row,model,active)),contentModes:embedded?{personality:'inherit',backstory:'inherit'}:{}});copyPending(active,'normal',active,id);formId=id;mark();draw()}));section.append(bar);
   const sources=characterArcs.flatMap(([arcId,arcLabel])=>(model.arcs[arcId]?.forms||[]).map(f=>({arcId,arcLabel,form:f})));
   if(sources.length){
    const copyBar=el('div',undefined,'version-copy-form'),sourceSelect=el('select');sourceSelect.setAttribute('aria-label','Transformation to copy');
@@ -46,12 +46,13 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal',embedded=
   const alt=a.forms.find(f=>f.id===formId),data=dataFor(a,formId);
   if(alt){
    for(const [key,title,limit] of [['name','Form name',80],['symbol','Symbol (e.g. ✦, ☾, ⚡)',12]]){const input=el('input');input.maxLength=limit;input.value=alt[key];input.addEventListener('input',()=>{alt[key]=input.value;mark()});section.append(workspaceField(title,input))}
-   const del=action('Delete form',()=>{if(!confirm('Remove this form? Original artwork files will be kept.'))return;a.forms=a.forms.filter(f=>f.id!==formId);removePending(active,formId);if(a.showcase===formId)a.showcase='normal';formId='normal';mark();draw()});del.classList.add('profile-delete');section.append(del)
+   const del=action('Delete form',()=>{if(embedded?.isMounted?.(active,formId)){report('This form has an open editing draft. Save or cancel the main editor before deleting it.');return}if(!confirm('Remove this form? Original artwork files will be kept.'))return;a.forms=a.forms.filter(f=>f.id!==formId);removePending(active,formId);if(a.showcase===formId)a.showcase='normal';formId='normal';mark();draw()});del.classList.add('profile-delete');section.append(del)
   }
   if(!embedded)section.append(inventoryEditorLinks(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening inventory management?'))return false;release();return true}),relationshipEditorLink(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening relationship management?'))return false;release();return true}));
   if(!data){section.append(el('p','Arc I normal form uses your original character profile.'));if(embedded)section.append(action('Return to Core Info',()=>embedded.closeToCore()));else section.append(action('Edit original profile',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row)}));return}
   const savedModel=readCharacterVersions(row);const savedArc=savedModel.arcs[active];if(!embedded&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit artwork',()=>{if(busy||dirty&&!confirm('Discard unsaved version changes before opening artwork management?'))return;release();editProfileArtwork(row,active,formId)}));else if(!embedded)section.append(el('p','Save this arc or form before adding additional artwork.'));else section.append(el('p','Version-specific artwork, abilities, inventory and relationship editing will move into the main tabs in the next integration step. Existing content is retained.'));
-  if(formId==='normal'&&prev)section.append(action('Copy '+prev[1]+' normal form',()=>{if(!confirm('Replace these normal-form details and artwork references with the previous arc?'))return;removePending(active,formId);a.normal=variantData(resolveCharacterVariant(row,model,prev[0]));copyPending(prev[0],'normal',active,'normal');mark();draw()}));
+  if(!embedded&&formId==='normal'&&prev)section.append(action('Copy '+prev[1]+' normal form',()=>{if(!confirm('Replace these normal-form details and artwork references with the previous arc?'))return;removePending(active,formId);a.normal=variantData(resolveCharacterVariant(row,model,prev[0]));copyPending(prev[0],'normal',active,'normal');mark();draw()}));
+  if(!embedded){
   const pointsEditor=profilePointsEditor(data),personalityEditor=profilePointsEditor(data,['personality']);
   function syncPoints(){const p=readProfilePoints(pointsEditor.value());p.personality=readProfilePoints(personalityEditor.value()).personality;data.profilePoints=JSON.stringify(p);mark()}
   for(const ed of [pointsEditor,personalityEditor]){ed.wrap.addEventListener('input',syncPoints);ed.wrap.addEventListener('click',()=>{if(ed.changed)syncPoints()})}
@@ -62,6 +63,8 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal',embedded=
    input.addEventListener('input',()=>{data[key]=input.value||null;mark()});section.append(workspaceField(key==='appearance'?'Appearance notes (optional)':title,input));if(key==='appearance')section.append(pointsEditor.wrap);if(key==='personality')section.append(personalityEditor.wrap,emotion.wrap);if(!embedded&&key==='abilities'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit abilities',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening the ability editor?'))return;release();editAbilities(row,active,formId)}));if(!embedded&&key==='backstory'&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit illustrated Backstory',()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes?'))return;release();editIllustratedBackstory(row,active,formId)}))
   }
   const g=el('select');for(const [key,title] of [['','Not specified'],...genderOptions]){const opt=el('option',title);opt.value=key;g.append(opt)}g.value=data.gender||'';g.addEventListener('change',()=>{data.gender=g.value||null;mark()});section.append(workspaceField('Gender',g));
+  }
+  if(embedded)section.append(action('Edit selected version in main tabs',()=>embedded.choose(active,formId)));
   const images=el('div',undefined,'version-image-grid');section.append(el('h3','Form artwork'),images);
   const sideGroup=el('section',undefined,'version-side-group'),sideGrid=el('div',undefined,'version-side-grid');sideGroup.append(el('h3','Side'),sideGrid);
   for(const [key,title] of [['portraitId','Portrait'],...turnaroundImageViews]){
@@ -241,18 +244,18 @@ function characterDeleteButton(row,view,user){
   finally{deleting=false;del.disabled=false}
  });del.classList.add('profile-delete');return del
 }
-function editor(row){
+function editor(row,initialArc='1',initialForm='normal'){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
-  const embeddedEditors=new Map();let artworkDialog=null,versionDialog=null,versionContext=null;
+  const embeddedEditors=new Map(),versionSessions=new Map(),arcRelationshipHosts=new Map();let artworkDialog=null,versionDialog=null,versionContext=null,activeArc='1',activeForm='normal',activeTab='core';
   const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';
   const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null;
   const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
-  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton,id=>{if(!lifeModel.invalid&&lifeModel.arcs['1'])lifeModel.arcs['1'].rightSideViewId=id})});imageBar.append(action('Arcs & forms',()=>{if(saving)return;openVersions()}),imageButton,action('Edit artwork',()=>{if(!saving&&artworkDialog&&!artworkDialog.open)artworkDialog.showModal()}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
+  if(row){imageButton=action('Edit images',()=>{if(!saving){if(activeArc!=='1'||activeForm!=='normal'){openVersions();versionContext?.select?.(activeArc,activeForm)}else openImageDialog(row,view,user,body,imageButton,id=>{if(!lifeModel.invalid&&lifeModel.arcs['1'])lifeModel.arcs['1'].rightSideViewId=id})}});imageBar.append(action('Arcs & forms',()=>{if(saving)return;openVersions()}),imageButton,action('Edit artwork',()=>{if(!saving){const dialog=activeArc==='1'&&activeForm==='normal'?artworkDialog:versionSessions.get(activeArc+'/'+activeForm)?.artworkDialog;if(dialog&&!dialog.open)dialog.showModal()}}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
   const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row),personalityEditor=profilePointsEditor(row,['personality']);const lifeModel=readCharacterVersions(row);const emotion=emotionSheetEditor(lifeModel.arcs['1']?.emotionSheetId,()=>{});let lifeChanged=false;const lifePicker=lifeStatusPicker(lifeModel.arcs['1']?.lifeStatus,value=>{if(lifeModel.invalid)return;lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal'};lifeModel.arcs['1'].lifeStatus=value;lifeChanged=true});if(lifeModel.invalid)lifePicker.disabled=true;
   // Keep the original controls mounted so tabs retain input and pending uploads.
   const sections=[['core','Core Info','#65c99d'],['personality','Personality','#36b9bb'],['backstory','Backstory','#7699e0'],['abilities','Abilities','#aa91db'],['inventory','Inventory','#c28bd5'],['relationships','Relationships','#e19bbd'],['misc','Misc.','#d6bb65']];
   const tabs=el('div',undefined,'unified-editor-tabs'),workspace=el('div',undefined,'unified-editor-workspace'),panels={},tabButtons={};tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Editor sections');
-  function selectTab(key){for(const [id] of sections){panels[id].hidden=id!==key;tabButtons[id].setAttribute('aria-pressed',String(id===key))}workspace.scrollTop=0}
+  function selectTab(key){activeTab=key;for(const [id] of sections){panels[id].hidden=id!==key;tabButtons[id].setAttribute('aria-pressed',String(id===key))}workspace.scrollTop=0}
   for(const [id,title,color] of sections){const panel=el('section',undefined,'unified-editor-section'),button=action(title,()=>selectTab(id));panel.setAttribute('aria-label',title);button.style.setProperty('--editor-accent',color);button.classList.add('unified-editor-tab');panels[id]=panel;tabButtons[id]=button;workspace.append(panel);tabs.append(button)}
   const labels={};
   for(const [key,label,limit] of fields){
@@ -273,9 +276,9 @@ function editor(row){
     if(!versionDialog){
       versionDialog=el('dialog',undefined,'unified-editor-versions-dialog');versionDialog.setAttribute('aria-label','Arcs and forms');
       const host=el('div',undefined,'unified-editor-versions-content'),done=action('Done — return to editor',()=>versionDialog.close());
-      versionDialog.append(done,host);versionDialog.addEventListener('cancel',e=>{e.preventDefault();versionDialog.close()});f.append(versionDialog);
-      versionContext={view,host,model:lifeModel,register:entry=>embeddedEditors.set('versions',entry),closeToCore:()=>{versionDialog.close();selectTab('core')}};
-      editCharacterVersions(row,'1','normal',versionContext);
+      versionDialog.append(done,host);versionDialog.addEventListener('cancel',e=>{e.preventDefault();versionDialog.close()});versionDialog.addEventListener('close',()=>refreshVersionBar());f.append(versionDialog);
+      versionContext={view,host,model:lifeModel,register:entry=>embeddedEditors.set('versions',entry),closeToCore:()=>{versionDialog.close();chooseVersion('1','normal');selectTab('core')},choose:(arc,form)=>{versionDialog.close();refreshVersionBar();chooseVersion(arc,form)},isMounted:(arc,form)=>versionSessions.has(arc+'/'+form),arcMounted:arc=>[...versionSessions.keys()].some(k=>k.startsWith(arc+'/'))};
+      editCharacterVersions(row,activeArc,activeForm,versionContext);
     }else versionContext.refresh?.();
     if(!versionDialog.open)versionDialog.showModal();
   }
@@ -313,13 +316,81 @@ function editor(row){
     void editRelationshipOverview(row,'1','normal',relationshipMount);
   }else{for(const key of ['abilities','inventory','relationships'])panels[key].append(el('p','Save the character before configuring this section.'))}
   panels.misc.append(el('p','Additional character modules will be available here.'));
+  const baseHosts={};
+  for(const [key] of sections){const host=el('div',undefined,'unified-version-host');host.append(...panels[key].childNodes);panels[key].append(host);baseHosts[key]=host}
+  arcRelationshipHosts.set('1',baseHosts.relationships);
+  const versionBar=el('div',undefined,'unified-version-bar');
+  function refreshVersionBar(){
+    versionBar.replaceChildren();if(!row||lifeModel.invalid)return;
+    versionBar.append(characterArcButtons(activeArc,id=>!!lifeModel.arcs[id]?.enabled,id=>chooseVersion(id,'normal')));
+    const select=el('select');select.setAttribute('aria-label','Character form');const a=lifeModel.arcs[activeArc];
+    for(const entry of [{id:'normal',name:'Normal form'},...(a?.forms||[])]){const opt=el('option',entry.name);opt.value=entry.id;select.append(opt)}select.value=activeForm;
+    select.addEventListener('change',()=>chooseVersion(activeArc,select.value));versionBar.append(select)
+  }
+  function chooseVersion(arc,form){
+    if(saving||!row||lifeModel.invalid||!lifeModel.arcs[arc]?.enabled||!inventoryVersionTarget(lifeModel,arc,form))return;
+    activeArc=arc;activeForm=form;const key=arc+'/'+form,isBase=key==='1/normal';
+    if(!isBase&&!versionSessions.has(key))versionSessions.set(key,makeVersionSession(arc,form));
+    for(const [id] of sections){baseHosts[id].hidden=!isBase;for(const [k,s] of versionSessions)s.hosts[id].hidden=k!==key}
+    // Relationships are arc-wide: reparent one retained editor, never create competing form drafts.
+    const host=arcRelationshipHosts.get(arc);if(host){for(const other of arcRelationshipHosts.values())other.hidden=other!==host;host.hidden=false;panels.relationships.append(host)}
+    refreshVersionBar();selectTab(activeTab);
+  }
+  function makeVersionSession(arc,form){
+    const key=arc+'/'+form,a=lifeModel.arcs[arc],target=inventoryVersionTarget(lifeModel,arc,form),alt=a.forms.find(f=>f.id===form);
+    const source={...row,characterVersions:JSON.stringify(lifeModel)},hosts={},contents={},inputs={};
+    const session={hosts,artworkDialog:null};
+    let textDirty=false;
+    const mount=(name,host)=>({view,host,register:entry=>embeddedEditors.set(key+':'+name,entry),intro:()=>inputs.backstory.value});
+    for(const [id] of sections){hosts[id]=el('div',undefined,'unified-version-host');contents[id]=el('div',undefined,'unified-version-content');hosts[id].append(contents[id]);panels[id].append(hosts[id]);}
+    for(const [id,label,limit] of fields.filter(([id])=>id!=='name'&&id!=='abilities')){
+      const input=el(longFields.some(([k])=>k===id)?'textarea':'input');input.maxLength=limit;input.value=target[id]??'';inputs[id]=input;
+      input.addEventListener('input',()=>{target[id]=input.value||null;textDirty=true});
+      const section=id==='personality'?'personality':id==='backstory'?'backstory':'core';contents[section].append(workspaceField(id==='personality'?'Personality notes':id==='backstory'?'Backstory notes':label,input))
+    }
+    const gender=genderPicker(target),points=profilePointsEditor(target),personality=profilePointsEditor(target,['personality']),emotion=emotionSheetEditor(target.emotionSheetId,()=>{textDirty=true});
+    function syncPoints(){const p=readProfilePoints(points.value());p.personality=readProfilePoints(personality.value()).personality;target.profilePoints=JSON.stringify(p);textDirty=true}
+    for(const editor of [points,personality]){editor.wrap.addEventListener('input',syncPoints);editor.wrap.addEventListener('click',()=>{if(editor.changed)syncPoints()})}
+    gender.wrap.addEventListener('click',()=>{if(gender.changed){target.gender=gender.value;textDirty=true}});
+    contents.core.prepend(el('h3',row.name+' — '+(alt?.name||'Normal form')),lifeStatusPicker(a.lifeStatus,value=>{a.lifeStatus=value;textDirty=true}),gender.wrap);
+    contents.core.append(points.wrap);contents.personality.prepend(personality.wrap,emotion.wrap);
+    embeddedEditors.set(key+':fields',{changed:()=>textDirty||gender.changed||points.changed||personality.changed||emotion.changed,collect(model,uploads){const dest=inventoryVersionTarget(model,arc,form);if(!dest)return;if(gender.changed)dest.gender=gender.value;if(emotion.changed){dest.emotionSheetId=emotion.pending?emotion.pending.id:emotion.id;if(emotion.pending)uploads.set(emotion.pending.id,emotion.pending)}}});
+    editAbilities(source,arc,form,mount('abilities',contents.abilities));editIllustratedBackstory(source,arc,form,null,mount('backstory',contents.backstory));
+    const dialog=el('dialog',undefined,'unified-editor-artwork-dialog'),artHost=el('div',undefined,'unified-editor-artwork-content');dialog.setAttribute('aria-label','Edit version artwork');dialog.append(action('Done — return to editor',()=>dialog.close()),artHost);dialog.addEventListener('cancel',e=>{e.preventDefault();dialog.close()});f.append(dialog);session.artworkDialog=dialog;editProfileArtwork(source,arc,form,mount('artwork',artHost));
+    const ih=el('div'),lh=el('div'),nav=flexBar(),empty=el('p','No inventory in this version. Create one to begin.'),im=mount('inventory',ih);
+    const items=action('Bag & items',()=>{lh.replaceChildren();lh.hidden=true;ih.hidden=false;im.refresh();items.disabled=true;layout.disabled=false});
+    const layout=action('Layout & preview',()=>{if(saving)return;try{lh.replaceChildren();im.layout(lh);ih.hidden=true;lh.hidden=false;layout.disabled=true;items.disabled=false}catch(e){lh.replaceChildren(el('p','Check inventory fields before opening layout.'));lh.hidden=false}});
+    const create=action('Create / restore inventory',()=>{im.restore();empty.hidden=true;create.hidden=true;nav.hidden=false;items.click()});
+    im.removed=()=>{empty.hidden=false;create.hidden=false;nav.hidden=true;lh.replaceChildren();lh.hidden=true};nav.append(items,layout);contents.inventory.append(empty,create,nav,ih,lh);lh.hidden=true;items.disabled=true;
+    editInventory(source,arc,form,null,im);if(!im.hasInventory?.()){ih.hidden=true;nav.hidden=true}else{empty.hidden=true;create.hidden=true}
+    if(!arcRelationshipHosts.has(arc)){
+      const wrap=el('div',undefined,'unified-version-host'),overview=el('div'),shared=el('div'),back=action('← Relationships',()=>{shared.hidden=true;overview.hidden=false;back.hidden=true}),cache=new Map();
+      back.hidden=true;shared.hidden=true;wrap.append(back,overview,shared);arcRelationshipHosts.set(arc,wrap);
+      const rm={view,host:overview,register:entry=>embeddedEditors.set(arc+':relationships',entry)};
+      rm.openShared=other=>{if(saving)return;const id=arc+':relationship-shared/'+other.$id;for(const host of cache.values())host.hidden=true;
+       function load(host){host.replaceChildren();embeddedEditors.delete(id);void editRelationshipShared(source,other,arc,'normal',{view,host,register:entry=>embeddedEditors.set(id,entry),reload:()=>load(host),isSaving:()=>saving})}
+       if(!cache.has(id)){const host=el('div');cache.set(id,host);shared.append(host);load(host)}cache.get(id).hidden=false;overview.hidden=true;shared.hidden=false;back.hidden=false};
+      void editRelationshipOverview(source,arc,'normal',rm);
+    }
+    contents.relationships.append(el('p','Relationships belong to this story arc and are shared across its forms.'));
+    contents.misc.append(el('p','Additional character modules will be available here.'));
+    if(alt){alt.contentModes??={};for(const id of formContentSections){
+      const mode=el('select'),note=el('p','','notice');mode.setAttribute('aria-label',id+' content source');
+      for(const [value,label] of [['custom','Customize this section'],['inherit','Inherit normal form'],['empty','Leave empty']]){const option=el('option',label);option.value=value;mode.append(option)}
+      mode.value=alt.contentModes[id]||'custom';hosts[id].prepend(mode,note);
+      function display(){contents[id].hidden=mode.value!=='custom';note.hidden=mode.value==='custom';note.textContent=mode.value==='inherit'?'Uses the normal form of this arc. Edit that form to change inherited content. Your independent draft is retained.':'This section is intentionally empty. Independent content is retained if you switch back to Custom.'}
+      mode.addEventListener('change',()=>{alt.contentModes[id]=mode.value;textDirty=true;display()});display();
+    }}
+    return session;
+  }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
   const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>{if(saving)return;const dirty=Object.entries(controls).some(([k,input])=>input.value!==String(row?.[k]??''))||lifeChanged||gender.changed||picker.changed||pointsEditor.changed||personalityEditor.changed||emotion.changed||[...embeddedEditors.values()].some(e=>e.changed()||e.externalDirty?.());if(dirty&&!confirm('Discard all unsaved character changes?'))return;row?void openCharacter(row.$id):show('characters')});bar.append(save,cancel);bar.classList.add('unified-editor-footer');
-  f.append(tabs,workspace,status,bar);f.classList.add('unified-editor-form');f.style.cssText='';body.classList.add('unified-editor-body');body.parentElement.classList.add('unified-editor-panel');body.parentElement.parentElement.classList.add('unified-editor-shell');body.append(f);selectTab('core');
-  controls.name.addEventListener('invalid',()=>selectTab('core'));
+  f.append(versionBar,tabs,workspace,status,bar);f.classList.add('unified-editor-form');f.style.cssText='';body.classList.add('unified-editor-body');body.parentElement.classList.add('unified-editor-panel');body.parentElement.parentElement.classList.add('unified-editor-shell');body.append(f);selectTab('core');
+  controls.name.addEventListener('invalid',()=>{if(row)chooseVersion('1','normal');selectTab('core')});
   const topStatus=el('p','','notice');topStatus.hidden=true;topStatus.setAttribute('role','status');imageBar.after(topStatus);const statusMirror=new MutationObserver(()=>{topStatus.hidden=status.hidden;topStatus.textContent=status.textContent});statusMirror.observe(status,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
   if(row){const danger=el('div',undefined,'profile-danger');danger.append(characterDeleteButton(row,view,user));body.append(danger)}
   let saving=false;let createId=crypto.randomUUID();save.disabled=topSave.disabled=true;void listTags().then(tags=>{if(alive(view,user))picker.populate(tags)}).catch(()=>{if(alive(view,user))picker.fail()}).finally(()=>{if(alive(view,user))save.disabled=topSave.disabled=false});
+  refreshVersionBar();if(row&&initialArc!=='1'||row&&initialForm!=='normal')chooseVersion(initialArc,initialForm);
   f.addEventListener('submit',async e=>{
     e.preventDefault();if(saving||!alive(view,user))return;const data={};for(const [key] of fields){const value=controls[key].value.trim();if(key==='name'&&!value){status.hidden=false;status.textContent='Please enter a name.';controls[key].focus();return}if(!row||value!==String(row[key]??''))data[key]=value||null}
     if(!row){data.createdBy=String(authorized.name||'Creator').trim().slice(0,150)||'Creator';data.createdById=user;}
@@ -327,7 +398,7 @@ function editor(row){
     if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
     const externalPending=[...embeddedEditors.values()].some(entry=>entry.externalDirty?.());if(externalPending){selectTab('relationships');status.hidden=false;status.textContent='Save the pending shared record stored on the other character’s row before saving this character.';return}
     const changedEditors=[...embeddedEditors.entries()].filter(([,entry])=>entry.changed());
-    for(const [key,entry] of changedEditors){const error=entry.validate?.();if(error){if(key==='versions')openVersions();else if(key==='artwork'){if(artworkDialog&&!artworkDialog.open)artworkDialog.showModal()}else selectTab(key.startsWith('relationship')?'relationships':key);status.hidden=false;status.textContent=error;return}}
+    for(const [key,entry] of changedEditors){const error=entry.validate?.();if(error){if(key==='versions')openVersions();else if(key.includes(':')){const [prefix,section]=key.split(':');const [arc,form='normal']=prefix.split('/');chooseVersion(arc,form);if(section==='artwork')versionSessions.get(prefix)?.artworkDialog?.showModal();else selectTab(section.startsWith('relationship')?'relationships':section==='fields'?'core':section)}else if(key==='artwork'){if(artworkDialog&&!artworkDialog.open)artworkDialog.showModal()}else selectTab(key.startsWith('relationship')?'relationships':key);status.hidden=false;status.textContent=error;return}}
     if((emotion.changed||changedEditors.length)&&lifeModel.invalid){status.hidden=false;status.textContent='Stored arc data is invalid. No changes were saved.';return}
     saving=true;const locked=[...f.querySelectorAll('input,textarea,select,button')].filter(n=>!n.disabled);locked.forEach(n=>n.disabled=true);save.disabled=topSave.disabled=true;cancel.disabled=topCancel.disabled=true;if(imageButton)imageButton.disabled=true;status.hidden=false;status.textContent='Saving…';
     try{
@@ -345,7 +416,7 @@ function editor(row){
           const check=await request(profilePath(row.$id));if(!alive(view,user))return;if(check.$updatedAt!==row.$updatedAt){status.textContent='Profile changed during upload. Your draft is retained; uploaded originals remain in private storage.';return}
           data.characterVersions=json;
         }
-        if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id)
+        if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id,activeArc,activeForm)
       }
       else{if(emotion.changed){lifeModel.arcs['1'].emotionSheetId=emotion.pending?await uploadPlotImage(emotion.pending.file,emotion.pending.id):emotion.id;if(!alive(view,user))return;data.characterVersions=JSON.stringify(lifeModel)}const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
     }catch(e){if(alive(view,user)){if(!row&&e.status===409){try{const existing=await request(profilePath(createId));if(alive(view,user)&&existing?.$id){void openCharacter(createId);return}}catch{}}status.textContent=e.status===400&&Object.hasOwn(data,'createdBy')?'Appwrite rejected the character data. Make sure the createdBy Varchar (150) and createdById Varchar (36) columns are available and the other fields are valid.':charsError(e)}}

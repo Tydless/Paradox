@@ -60,7 +60,7 @@ function editProfileArtwork(row,arc='1',form='normal',embedded=null){
  }
  function move(index,delta){const next=index+delta;if(next<0||next>=items.length)return;[items[index],items[next]]=[items[next],items[index]];dirty=true;redraw()}
  file.addEventListener('change',()=>{let rejected=0;for(const image of file.files||[]){if(!validPlotImage(image)){rejected++;continue}const id=crypto.randomUUID(),fileId=crypto.randomUUID();items.push({id,fileId,title:''});pending.set(id,{file:image,id:fileId});dirty=true}file.value='';redraw();if(rejected)report('Some files were skipped. Use supported images up to 5 MB.');else status.hidden=true});
- if(embedded)embedded.register({changed:()=>dirty,collect(model,uploads){const draft=readProfileArtwork(items);for(const item of draft){const upload=pending.get(item.id);if(upload){item.fileId=upload.id;uploads.set(upload.id,upload)}}model.arcs['1'].profileArtwork=draft}});
+ if(embedded)embedded.register({changed:()=>dirty,collect(model,uploads){const draft=readProfileArtwork(items);for(const item of draft){const upload=pending.get(item.id);if(upload){item.fileId=upload.id;uploads.set(upload.id,upload)}}const destination=inventoryVersionTarget(model,arc,form);if(destination)destination.profileArtwork=draft}});
  async function persist(){
   if(busy||!alive(view,user))return;if(!dirty){back();return}
   busy=true;const enabled=[...body.querySelectorAll('button,input')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving artwork…');

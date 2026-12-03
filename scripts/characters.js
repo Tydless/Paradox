@@ -218,6 +218,8 @@ function emotionSheetEditor(value,onChange){
  return {wrap,get changed(){return changed},get id(){return id},get pending(){return pending}}
 }
 
+const formContentSections=['personality','backstory','abilities','inventory'];
+function readFormContentModes(value){const out={};for(const key of formContentSections){if(['inherit','custom','empty'].includes(value?.[key]))out[key]=value[key]}return out}
 function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundImageViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId),backstoryBlocks:readBackstoryBlocks(row?.backstoryBlocks),abilityEntries:readAbilities(row?.abilityEntries),inventory:readInventory(row?.inventory)}}
 
 function readCharacterVersions(row){
@@ -229,7 +231,7 @@ function readCharacterVersions(row){
   for(const [id] of characterArcs){
    const a=p.arcs[id];if(!a)continue;
    if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
-   const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data)}});
+   const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data),contentModes:readFormContentModes(f.contentModes)}});
    arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks),abilityEntries:readAbilities(a.abilityEntries),inventory:readInventory(a.inventory),rightSideViewId:validEmotionSheetId(a.rightSideViewId)}:{})}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
@@ -238,7 +240,13 @@ function readCharacterVersions(row){
 }
 function resolveCharacterVariant(row,v,arc,form='normal'){
  const a=v.arcs[arc];if(!a?.enabled)return row;
- const data=a.forms.find(f=>f.id===form)?.data||a.normal||{};return {...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),backstoryBlocks:readBackstoryBlocks(arc==='1'&&form==='normal'?a.backstoryBlocks:data.backstoryBlocks),abilityEntries:readAbilities(arc==='1'&&form==='normal'?a.abilityEntries:data.abilityEntries),inventory:readInventory(arc==='1'&&form==='normal'?a.inventory:data.inventory),rightSideViewId:validEmotionSheetId(arc==='1'&&form==='normal'?a.rightSideViewId:data.rightSideViewId),lifeStatus:validLifeStatus(a.lifeStatus)}
+ const selected=a.forms.find(f=>f.id===form),data=selected?.data||a.normal||{};const resolved={...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),backstoryBlocks:readBackstoryBlocks(arc==='1'&&form==='normal'?a.backstoryBlocks:data.backstoryBlocks),abilityEntries:readAbilities(arc==='1'&&form==='normal'?a.abilityEntries:data.abilityEntries),inventory:readInventory(arc==='1'&&form==='normal'?a.inventory:data.inventory),rightSideViewId:validEmotionSheetId(arc==='1'&&form==='normal'?a.rightSideViewId:data.rightSideViewId),lifeStatus:validLifeStatus(a.lifeStatus)};
+ if(selected){const modes=readFormContentModes(selected.contentModes),normal=resolveCharacterVariant(row,v,arc,'normal');
+  if(modes.personality==='inherit'||modes.personality==='empty'){const p=readProfilePoints(resolved.profilePoints);p.personality=modes.personality==='inherit'?readProfilePoints(normal.profilePoints).personality:[];resolved.profilePoints=JSON.stringify(p);resolved.personality=modes.personality==='inherit'?normal.personality:null;resolved.emotionSheetId=modes.personality==='inherit'?normal.emotionSheetId:null}
+  if(modes.backstory==='inherit'||modes.backstory==='empty'){resolved.backstory=modes.backstory==='inherit'?normal.backstory:null;resolved.backstoryBlocks=modes.backstory==='inherit'?normal.backstoryBlocks:[]}
+  if(modes.abilities==='inherit'||modes.abilities==='empty'){resolved.abilities=modes.abilities==='inherit'?normal.abilities:null;resolved.abilityEntries=modes.abilities==='inherit'?normal.abilityEntries:[]}
+  if(modes.inventory==='inherit'||modes.inventory==='empty')resolved.inventory=modes.inventory==='inherit'?normal.inventory:null;
+ }return resolved
 }
 function characterArcButtons(selected,available,choose,filter=false){
  const group=el('div',undefined,'character-arc-buttons');group.setAttribute('role','group');group.setAttribute('aria-label',filter?'Filter by story arc':'Character story arc');
@@ -266,7 +274,7 @@ function duplicateCharacterForm(model,sourceArc,sourceForm,targetArc,id){
  const original=(source.name.trim()||'New form').slice(0,80);
  let name=original,n=1;
  while(names.has(name.toLowerCase())){const suffix=n===1?' (copy)':' (copy '+n+')';name=original.slice(0,80-suffix.length)+suffix;n++}
- const form={id,name,symbol:source.symbol,data:variantData(source.data)};
+ const form={id,name,symbol:source.symbol,data:variantData(source.data),contentModes:readFormContentModes(source.contentModes)};
  target.forms.push(form);return form
 }
 
@@ -502,7 +510,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   let tags=[],tagFailed=false;const openSections=new Set();let disposeAdaptive=()=>{};
   function draw(){if(!alive(view,user))return;disposeAdaptive();const row=resolveCharacterVariant(original,versions,arc,form),a=versions.arcs[arc];body.replaceChildren();
   const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
-  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>arc==='1'&&form==='normal'?editor(original):editCharacterVersions(original,arc,form)));toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));
+  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));
   const header=el('div',undefined,'profile-identity');
   if(row.portraitId){const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
   const identity=el('div',undefined,'profile-name-block'),nameLine=el('div',undefined,'profile-name-line');nameLine.append(el('h1',row.name||'Unnamed'));

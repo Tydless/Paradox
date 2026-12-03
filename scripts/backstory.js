@@ -78,7 +78,7 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,em
    card.append(el('h3',(relationship?'Event ':'Chapter ')+(index+1)),bar,workspaceField('Title',name),selectField('Title alignment',b,'titleAlign',align),workspaceField(relationship?'Event description':'Story text',copy),selectField('Text alignment',b,'align',align),images);list.append(card)
   })
  }
- if(embedded)embedded.register({changed:()=>dirty,collect(model,uploads){const draft=readBackstoryBlocks(blocks);for(const block of draft)for(const key of ['imageId','backgroundId']){const item=pending.get(block.id+'/'+key);if(item){block[key]=item.id;uploads.set(item.id,item)}}if(relationship)relationshipSaveTimeline(model,arc,relationship.otherId,draft);else model.arcs['1'].backstoryBlocks=draft}});
+ if(embedded)embedded.register({changed:()=>dirty,collect(model,uploads){const draft=readBackstoryBlocks(blocks);for(const block of draft)for(const key of ['imageId','backgroundId']){const item=pending.get(block.id+'/'+key);if(item){block[key]=item.id;uploads.set(item.id,item)}}if(relationship)relationshipSaveTimeline(model,arc,relationship.otherId,draft);else{const destination=inventoryVersionTarget(model,arc,form);if(destination)destination.backstoryBlocks=draft}}});
  async function persist(){
   if(busy||!alive(view,user))return;if(!dirty){back();return}
   busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving '+(relationship?'relationship timeline':'illustrated Backstory')+'…');

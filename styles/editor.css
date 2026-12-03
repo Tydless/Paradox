@@ -32,3 +32,5 @@
 .unified-editor-versions-dialog{width:min(1200px,94vw);max-height:90dvh;overflow:auto;background:var(--panel,#25262c);color:var(--ink,#e8e8ed);border:1px solid var(--cyan,#32dce7);padding:16px}
 .unified-editor-versions-dialog::backdrop{background:#000a}
 .unified-editor-versions-content{display:grid;gap:12px;margin-top:12px;min-width:0}
+
+.unified-version-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.unified-version-bar select{max-width:100%;min-width:150px}.unified-version-host,.unified-version-content{display:grid;gap:12px;min-width:0}.unified-version-host[hidden],.unified-version-content[hidden]{display:none!important}
