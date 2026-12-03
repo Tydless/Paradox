@@ -1,0 +1,13 @@
+# Phase 11.1 — Editor audit
+Baseline: e410e26cac0cc10af0d61cd3fe3204df32eb1f6b
+
+- editor.js: original row fields and version metadata use separate save paths; original Arc I normal is stored partly in the row, other versions inside characterVersions.
+- inventory.js: separate item and layout editors patch characterVersions.
+- abilities.js, backstory.js, artwork.js: independent drafts, image uploads and conflict checks.
+- relationships.js: directional perspectives and arc-based records. Shared content uses a deterministic pair owner and may patch a different character row. UI read-only is not authorization; multi-row writes are not atomic.
+- Existing version readers normalize known keys. Update readers before adding race, former names, transformation titles, inheritance, rotation/mirroring. Preserve old values and image IDs; do not assume new Appwrite columns exist.
+- Preserve conflict checks, private uploads and original files. Keep historical ability notes even if hidden.
+
+11.2a: first editor shell with seven colored tabs, wide layout, retained DOM inputs and existing save path. Legacy feature editors remain separate pending draft integration.
+Next: shared session and version selection, embedded feature editors, safe inheritance and per-version drafts; reusable controls, validation and reset/delete semantics; image management; profile age/race and clickable gender/pronouns; direct inventory resize, rotation, mirror and independent drop range. Test before removing old code.
+Deferred: dynamic relationship timeline states, configurable world eras, profile theme and layout designer, expanded gender identities/flag customization.

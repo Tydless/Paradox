@@ -238,15 +238,36 @@ function editor(row){
   const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
   if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton,id=>{if(!lifeModel.invalid&&lifeModel.arcs['1'])lifeModel.arcs['1'].rightSideViewId=id})});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton,action('Edit artwork',()=>{if(!saving&&confirm('Open artwork management? Unsaved profile text changes will be discarded.'))editProfileArtwork(row,'1','normal')}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
   const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row),personalityEditor=profilePointsEditor(row,['personality']);const lifeModel=readCharacterVersions(row);const emotion=emotionSheetEditor(lifeModel.arcs['1']?.emotionSheetId,()=>{});let lifeChanged=false;const lifePicker=lifeStatusPicker(lifeModel.arcs['1']?.lifeStatus,value=>{if(lifeModel.invalid)return;lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal'};lifeModel.arcs['1'].lifeStatus=value;lifeChanged=true});if(lifeModel.invalid)lifePicker.disabled=true;
+  // Keep the original controls mounted so tabs retain input and pending uploads.
+  const sections=[['core','Core Info','#65c99d'],['personality','Personality','#36b9bb'],['backstory','Backstory','#7699e0'],['abilities','Abilities','#aa91db'],['inventory','Inventory','#c28bd5'],['relationships','Relationships','#e19bbd'],['misc','Misc.','#d6bb65']];
+  const tabs=el('div',undefined,'unified-editor-tabs'),workspace=el('div',undefined,'unified-editor-workspace'),panels={},tabButtons={};tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Editor sections');
+  function selectTab(key){for(const [id] of sections){panels[id].hidden=id!==key;tabButtons[id].setAttribute('aria-pressed',String(id===key))}workspace.scrollTop=0}
+  for(const [id,title,color] of sections){const panel=el('section',undefined,'unified-editor-section'),button=action(title,()=>selectTab(id));panel.setAttribute('aria-label',title);button.style.setProperty('--editor-accent',color);button.classList.add('unified-editor-tab');panels[id]=panel;tabButtons[id]=button;workspace.append(panel);tabs.append(button)}
+  const labels={};
   for(const [key,label,limit] of fields){
-    const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.style.cssText='display:grid;gap:6px;color:white;font:24px var(--heading)';
-    input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';input.style.cssText='padding:12px;border:2px solid #90C1CE;width:100%;background:white;color:#173d49;font:16px var(--body);border-radius:0';
-    if(long){input.rows=key==='backstory'?7:4;input.style.resize='vertical'}l.append(input);f.append(l);controls[key]=input;if(key==='appearance'){l.firstChild.textContent='Appearance notes (optional)';f.append(pointsEditor.wrap)}if(key==='nickname')f.append(picker.wrap,gender.wrap);if(key==='age')f.append(lifePicker);if(key==='personality')f.append(personalityEditor.wrap,emotion.wrap);if(key==='abilities'){l.firstChild.textContent='General ability notes (optional)';if(row)f.append(action('Edit abilities',()=>{if(!saving&&confirm('Open the ability editor? Unsaved profile changes will be discarded.'))editAbilities(row,'1','normal')}));else f.append(el('p','Save the character before adding individual abilities.'))}if(key==='backstory'&&row)f.append(action('Edit illustrated Backstory',()=>{if(!saving&&confirm('Open illustrated Backstory editor? Unsaved profile changes will be discarded.'))editIllustratedBackstory(row,'1','normal')}));
+    const long=longFields.some(x=>x[0]===key),l=el('label',label+(key==='name'?' *':'')),input=el(long?'textarea':'input');l.className='unified-editor-field';
+    input.name=key;input.maxLength=limit;input.required=key==='name';input.value=row?.[key]??'';
+    if(long)input.rows=key==='backstory'?7:3;
+    l.append(input);controls[key]=input;labels[key]=l;
   }
+  const coreGrid=el('div',undefined,'unified-editor-core-grid'),ageStack=el('div',undefined,'unified-editor-stack'),genderBox=el('div',undefined,'unified-editor-gender');ageStack.append(labels.age);genderBox.append(gender.wrap);
+  coreGrid.append(labels.name,labels.nickname,labels.pronouns,labels.description,picker.wrap,lifePicker,ageStack,genderBox);
+  panels.core.append(coreGrid,pointsEditor.wrap,labels.appearance,labels.notes);labels.appearance.firstChild.textContent='Appearance notes (optional)';
+  const personalityGrid=el('div',undefined,'unified-editor-two-col');personalityGrid.append(personalityEditor.wrap,emotion.wrap);panels.personality.append(personalityGrid,labels.personality);labels.personality.firstChild.textContent='Personality notes';
+  panels.backstory.append(labels.backstory);labels.backstory.firstChild.textContent='Backstory notes';
+  // Preserve old ability notes without displaying them in the new workspace.
+  labels.abilities.hidden=true;panels.abilities.append(labels.abilities);
+  if(row){
+    panels.abilities.append(action('Edit abilities',()=>{if(!saving&&confirm('Open the ability editor? Unsaved profile changes will be discarded.'))editAbilities(row,'1','normal')}));
+    panels.backstory.append(action('Edit illustrated Backstory',()=>{if(!saving&&confirm('Open illustrated Backstory editor? Unsaved profile changes will be discarded.'))editIllustratedBackstory(row,'1','normal')}));
+    panels.inventory.append(inventoryEditorLinks(row,'1','normal',()=>!saving&&confirm('Open inventory management? Unsaved profile changes will be discarded.')));
+    panels.relationships.append(relationshipEditorLink(row,'1','normal',()=>!saving&&confirm('Open relationship management? Unsaved profile changes will be discarded.')));
+  }else{for(const key of ['abilities','inventory','relationships'])panels[key].append(el('p','Save the character before configuring this section.'))}
+  panels.misc.append(el('p','Additional character modules will be available here.'));
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
-  if(row)f.append(inventoryEditorLinks(row,'1','normal',()=>!saving&&confirm('Open inventory management? Unsaved profile changes will be discarded.')),relationshipEditorLink(row,'1','normal',()=>!saving&&confirm('Open relationship management? Unsaved profile changes will be discarded.')));
-  else f.append(el('p','Save the character before configuring an inventory.'));
-  const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);f.append(status,bar);body.append(f);
+  const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);bar.classList.add('unified-editor-footer');
+  f.append(tabs,workspace,status,bar);f.classList.add('unified-editor-form');f.style.cssText='';body.classList.add('unified-editor-body');body.parentElement.classList.add('unified-editor-panel');body.parentElement.parentElement.classList.add('unified-editor-shell');body.append(f);selectTab('core');
+  controls.name.addEventListener('invalid',()=>selectTab('core'));
   const topStatus=el('p','','notice');topStatus.hidden=true;topStatus.setAttribute('role','status');imageBar.after(topStatus);const statusMirror=new MutationObserver(()=>{topStatus.hidden=status.hidden;topStatus.textContent=status.textContent});statusMirror.observe(status,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
   if(row){const danger=el('div',undefined,'profile-danger');danger.append(characterDeleteButton(row,view,user));body.append(danger)}
   let saving=false;let createId=crypto.randomUUID();save.disabled=topSave.disabled=true;void listTags().then(tags=>{if(alive(view,user))picker.populate(tags)}).catch(()=>{if(alive(view,user))picker.fail()}).finally(()=>{if(alive(view,user))save.disabled=topSave.disabled=false});

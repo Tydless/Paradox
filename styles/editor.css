@@ -1,0 +1,21 @@
+/* Initial unified editor shell, scoped to character editing. */
+#main .unified-editor-shell{width:calc(100% - 32px);max-width:1450px;margin:24px auto}
+#main .unified-editor-panel{width:100%;max-width:none}
+#main .unified-editor-body{min-width:0;padding:16px}
+.unified-editor-form{display:grid;gap:12px;min-width:0;max-width:none}
+.unified-editor-tabs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;border-bottom:1px solid #665780;padding-bottom:10px}
+.unified-editor-tabs .unified-editor-tab{min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:clamp(14px,1.35vw,22px);padding:10px 5px;color:var(--editor-accent);border-color:var(--editor-accent);background:color-mix(in srgb,var(--editor-accent) 15%,#25262c)}
+.unified-editor-tabs .unified-editor-tab[aria-pressed=true]{color:#172126;background:var(--editor-accent);box-shadow:0 0 10px color-mix(in srgb,var(--editor-accent) 45%,transparent)}
+.unified-editor-workspace{min-width:0;min-height:180px;max-height:clamp(180px,calc(100dvh - 330px),780px);overflow:auto;padding:6px 6px 12px;scrollbar-color:#746b85 #26262b}
+.unified-editor-section{display:grid;gap:14px;min-width:0}
+.unified-editor-section[hidden],.unified-editor-section [hidden]{display:none!important}
+.unified-editor-core-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
+.unified-editor-stack{display:grid;gap:12px;min-width:0}
+.unified-editor-gender{grid-column:span 2;min-width:0}
+.unified-editor-two-col,.unified-editor-section>.profile-points-editor{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.unified-editor-field{display:grid;gap:6px;color:var(--ink,#e8e8ed);font:20px var(--heading);min-width:0}
+.unified-editor-field input,.unified-editor-field textarea{width:100%;min-width:0;box-sizing:border-box;font:16px var(--body);padding:10px}
+.unified-editor-field textarea{resize:vertical}
+.unified-editor-footer{border-top:1px solid #665780;padding-top:12px;margin:0!important}
+@media(max-width:850px){.unified-editor-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}.unified-editor-core-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.unified-editor-gender{grid-column:span 1}}
+@media(max-width:600px){#main .unified-editor-shell{width:calc(100% - 12px)}#main .unified-editor-body{padding:10px}.unified-editor-core-grid,.unified-editor-two-col,.unified-editor-section>.profile-points-editor{grid-template-columns:1fr}.unified-editor-workspace{max-height:none;overflow:visible}.unified-editor-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
