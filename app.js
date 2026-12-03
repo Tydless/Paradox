@@ -2198,7 +2198,7 @@ function adaptiveSectionSplit(tops,leftBottom,remainingArtwork=0){
  return first<0?tops.length:first
 }
 function mountAdaptiveProfile(body,layout,details,viewer,gallery){
- const host=el('div',undefined,'profile-adaptive-flow'),wide=el('div',undefined,'profile-adaptive-wide profile-details');
+ const host=el('div',undefined,'profile-adaptive-flow');
  const sections=[...details.children].filter(n=>n.classList.contains('profile-expandable'));
  const tiles=gallery?[...gallery.querySelector('.profile-artwork-grid').children]:[];
  const bottomGrid=gallery?.querySelector('.profile-artwork-grid'),bottomHeading=gallery?.querySelector('h2');
@@ -2206,7 +2206,7 @@ function mountAdaptiveProfile(body,layout,details,viewer,gallery){
  const side=viewer&&gallery?el('section',undefined,'profile-artwork-gallery profile-artwork-side'):null;
  const sideGrid=side?el('div',undefined,'profile-artwork-side-grid'):null;
  if(left){viewer.replaceWith(left);left.append(viewer);if(side){side.append(el('h2','Artwork'),sideGrid);left.append(side)}}
- host.append(layout,wide);if(gallery)host.append(gallery);body.append(host);
+ host.append(layout);if(gallery)host.append(gallery);body.append(host);
  let raf=0,disposed=false,lastWidth=-1;
  const measure=n=>n.getBoundingClientRect();
  function placeIn(parent,nodes){for(const node of nodes)parent.append(node)}
@@ -2222,7 +2222,7 @@ function mountAdaptiveProfile(body,layout,details,viewer,gallery){
   raf=0;if(disposed||!host.isConnected)return;
   const focused=host.contains(document.activeElement)?document.activeElement:null;
   // Measure narrow content, then commit final positions in the same frame.
-  placeIn(details,sections);wide.hidden=true;
+  // Keep every information section in its original column; only artwork reflows.
   const desktop=!!left&&getComputedStyle(layout).gridTemplateColumns.trim().split(/\s+/).length>1;
   let count=0;
   if(side){
@@ -2238,12 +2238,7 @@ function mountAdaptiveProfile(body,layout,details,viewer,gallery){
    side.hidden=count===0;gallery.hidden=count===tiles.length;
    bottomHeading.hidden=count>0;
   }else if(gallery){gallery.hidden=false}
-  if(desktop&&sections.length){
-   // Widen only after the entire artwork collection has fit in the side column (or there is no artwork).
-   // Remaining artwork flows below the narrow sections, rather than forcing those sections to widen.
-   const split=adaptiveSectionSplit(sections.map(n=>measure(n).top),measure(left).bottom,tiles.length-count);
-   if(split<sections.length){placeIn(wide,sections.slice(split));wide.hidden=false}
-  }
+
   packBottom();
   if(focused?.isConnected&&document.activeElement!==focused)focused.focus({preventScroll:true})
  }
