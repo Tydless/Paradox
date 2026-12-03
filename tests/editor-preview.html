@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Paradox — 11.2g offline editor preview</title>
+<link rel="stylesheet" href="../styles/base.css">
+<link rel="stylesheet" href="../styles/plot.css">
+<link rel="stylesheet" href="../styles/characters.css">
+<link rel="stylesheet" href="../styles/theme.css">
+<link rel="stylesheet" href="../styles/editor.css">
+<style>.test-toolbar{max-width:1450px;margin:12px auto;padding:12px;border:1px solid #65c99d;background:#232b30;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.test-toolbar p{margin:0;flex-basis:100%}.test-toolbar select{max-width:220px}#test-log{white-space:pre-wrap;overflow-wrap:anywhere;max-width:1450px;margin:12px auto;padding:12px}#test-log:empty{display:none}</style>
+</head><body><header class="top"><a class="logo" href="#preview">Paradox</a></header>
+<section class="test-toolbar" aria-label="Offline test controls"><p><strong>11.2g — OFFLINE TEST MODE</strong> · Sample characters only. Saves and uploads remain in this page's memory. Refresh or Reset restores the sample data. No sign-in or Appwrite connection.</p>
+<label>Sample character <select id="test-character"><option value="a-ness">Ness</option><option value="z-antihero">Anti-Hero</option><option value="0-rival">Rival</option></select></label>
+<button class="action" id="test-edit" type="button">Open editor</button><button class="action" id="test-profile" type="button">View saved profile</button><button class="action" id="test-smoke" type="button">Run browser smoke test</button><button class="action" id="test-reset" type="button">Reset sample data</button><p id="test-status" role="status">Starting offline preview…</p></section>
+<pre id="test-log" role="log"></pre><main id="main" tabindex="-1"></main><div id="menu" hidden></div><button id="hamb" hidden type="button"></button><dialog id="dialog"></dialog>
+<script src="../scripts/abilities.js" defer></script>
+<script src="../scripts/inventory.js" defer></script>
+<script src="../scripts/relationships.js" defer></script>
+<script src="../scripts/artwork.js" defer></script>
+<script src="../scripts/backstory.js" defer></script>
+<script src="../scripts/characters.js" defer></script>
+<script src="../scripts/editor.js" defer></script>
+<script src="../scripts/plot.js" defer></script>
+<script src="../scripts/storytelling.js" defer></script>
+<script src="../scripts/creators.js" defer></script>
+<script src="../scripts/collaboration.js" defer></script>
+<script src="../scripts/core.js" defer></script>
+<script src="editor-preview.js" defer></script></body></html>
