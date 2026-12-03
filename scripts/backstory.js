@@ -30,8 +30,8 @@ function backstoryVisualContent(row,makeImage,subject='Backstory'){
  }
  return content.childElementCount?content:null
 }
-function editIllustratedBackstory(row,arc='1',form='normal',relationship=null){
- if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(relationship?'Edit relationship timeline':'Edit illustrated Backstory'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=relationship?relationshipTimelinePair(model,arc,relationship.otherId):base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
+function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,embedded=null){
+ if(!authorized)return;const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell(relationship?'Edit relationship timeline':'Edit illustrated Backstory'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=relationship?relationshipTimelinePair(model,arc,relationship.otherId):base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
  const back=()=>relationship?void editRelationshipShared(relationship.source,relationship.target,arc,relationship.form):void openCharacter(row.$id,arc,form);
  const noun=relationship?'event':'chapter',heading=relationship?'Timeline':'Backstory';
  if(model.invalid||!target||!a?.enabled||(relationship&&(!relationshipPresent(relationship.source,arc)||!relationshipPresent(relationship.target,arc)))){body.append(el('p','Stored version data cannot be edited safely.'),action('Back',back));return}
@@ -43,11 +43,11 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null){
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved '+heading.toLowerCase()+' changes?')))back()};
  body.append(el('h3',relationship?(relationshipPortraitRow(relationship.source,arc).name||'Character')+' & '+(relationshipPortraitRow(relationship.target,arc).name||'Character')+' · '+relationshipArcLabel(arc):(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')));
  const introInput=el('textarea');introInput.rows=5;introInput.maxLength=longFields.find(([key])=>key==='backstory')?.[2]||10000;introInput.value=intro;introInput.addEventListener('input',()=>{intro=introInput.value;mark()});
- for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
+ if(!embedded)for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
  const add=action('+ Add '+noun,()=>{if(busy)return;blocks.push(readBackstoryBlocks([{id:crypto.randomUUID()}])[0]);mark();draw();list.lastElementChild?.querySelector('input')?.focus()});
- const showPreview=action('Preview '+heading,()=>{if(busy)return;preview.replaceChildren(el('h2',heading+' preview'));preview.append(backstoryVisualContent({backstory:intro,backstoryBlocks:blocks},previewArt,relationship?'Relationship event':'Backstory')||el('p','Nothing to preview yet.'));preview.hidden=false;preview.scrollIntoView({block:'nearest'})});
+ const showPreview=action('Preview '+heading,()=>{if(busy)return;preview.replaceChildren(el('h2',heading+' preview'));preview.append(backstoryVisualContent({backstory:embedded?embedded.intro():intro,backstoryBlocks:blocks},previewArt,relationship?'Relationship event':'Backstory')||el('p','Nothing to preview yet.'));preview.hidden=false;preview.scrollIntoView({block:'nearest'})});
  body.append(top,status);
- if(!relationship)body.append(workspaceField('Introduction / existing backstory (optional)',introInput));
+ if(!relationship&&!embedded)body.append(workspaceField('Introduction / existing backstory (optional)',introInput));
  body.append(el('p',relationship?'Add events in chronological order for '+relationshipArcLabel(arc)+'. This timeline is shared by both characters. Titles, text, illustrations and backgrounds are optional. Include a chapter number or date in the title if desired.':'Add individual illustrated chapters. Titles, text, illustrations and backgrounds are optional.'),add,list,showPreview,preview,bottom);
  function draftImage(file,title){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=title;const url=URL.createObjectURL(file),release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
  function previewArt(b,key,title){
@@ -78,6 +78,7 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null){
    card.append(el('h3',(relationship?'Event ':'Chapter ')+(index+1)),bar,workspaceField('Title',name),selectField('Title alignment',b,'titleAlign',align),workspaceField(relationship?'Event description':'Story text',copy),selectField('Text alignment',b,'align',align),images);list.append(card)
   })
  }
+ if(embedded)embedded.register({changed:()=>dirty,collect(model,uploads){const draft=readBackstoryBlocks(blocks);for(const block of draft)for(const key of ['imageId','backgroundId']){const item=pending.get(block.id+'/'+key);if(item){block[key]=item.id;uploads.set(item.id,item)}}model.arcs['1'].backstoryBlocks=draft}});
  async function persist(){
   if(busy||!alive(view,user))return;if(!dirty){back();return}
   busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving '+(relationship?'relationship timeline':'illustrated Backstory')+'…');

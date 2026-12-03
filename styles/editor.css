@@ -19,3 +19,8 @@
 .unified-editor-footer{border-top:1px solid #665780;padding-top:12px;margin:0!important}
 @media(max-width:850px){.unified-editor-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}.unified-editor-core-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.unified-editor-gender{grid-column:span 1}}
 @media(max-width:600px){#main .unified-editor-shell{width:calc(100% - 12px)}#main .unified-editor-body{padding:10px}.unified-editor-core-grid,.unified-editor-two-col,.unified-editor-section>.profile-points-editor{grid-template-columns:1fr}.unified-editor-workspace{max-height:none;overflow:visible}.unified-editor-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Embedded feature editors retain their draft while hidden. */
+.unified-editor-artwork-dialog{width:min(1100px,94vw);max-height:88dvh;overflow:auto;background:var(--panel,#25262c);color:var(--ink,#e8e8ed);border:1px solid var(--cyan,#32dce7);padding:16px}
+.unified-editor-artwork-dialog::backdrop{background:#000a}
+.unified-editor-artwork-content{display:grid;gap:12px;margin-top:12px;min-width:0}

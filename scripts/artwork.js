@@ -28,8 +28,8 @@ function profileArtworkGallery(row){
  for(const item of items){const button=el('button',undefined,'profile-artwork-tile');button.type='button';button.setAttribute('aria-label','View '+(item.title||'artwork'));button.append(profileArtworkImage(item.fileId,item.title||'Character artwork'));if(item.title)button.append(el('span',item.title,'profile-art-caption'));button.addEventListener('click',()=>openProfileArtworkLightbox(item.fileId,item.title,button));grid.append(button)}
  gallery.append(heading,grid);return gallery
 }
-function editProfileArtwork(row,arc='1',form='normal'){
- if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell('Edit artwork'),model=readCharacterVersions(row);
+function editProfileArtwork(row,arc='1',form='normal',embedded=null){
+ if(!authorized)return;const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit artwork'),model=readCharacterVersions(row);
  const a=model.arcs[arc],target=arc==='1'&&form==='normal'?a:form==='normal'?a?.normal:a?.forms.find(x=>x.id===form)?.data;
  const back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid||!target||!a?.enabled){body.append(el('p','Artwork cannot be edited for this version. Existing data has not been changed.'),action('Back to profile',back));return}
@@ -42,7 +42,7 @@ function editProfileArtwork(row,arc='1',form='normal'){
  const top=flexBar(),bottom=flexBar(),file=el('input');file.type='file';file.multiple=true;file.accept='.jpg,.jpeg,.png,.webp,.gif';file.setAttribute('aria-label','Add artwork images');
  const choose=el('label','Add artwork','profile-art-upload-label');choose.append(file);
  function leave(){if(!busy&&(!dirty||confirm('Discard unsaved artwork changes?')))back()}
- for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
+ if(!embedded)for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
  body.append(top,choose,el('p','JPG, PNG, WebP or GIF · Up to 5 MB per file. Original images are preserved.'),status,list,bottom);
  function redraw(){
   list.replaceChildren();if(!items.length)list.append(el('p','No additional artwork yet.'));
@@ -60,6 +60,7 @@ function editProfileArtwork(row,arc='1',form='normal'){
  }
  function move(index,delta){const next=index+delta;if(next<0||next>=items.length)return;[items[index],items[next]]=[items[next],items[index]];dirty=true;redraw()}
  file.addEventListener('change',()=>{let rejected=0;for(const image of file.files||[]){if(!validPlotImage(image)){rejected++;continue}const id=crypto.randomUUID(),fileId=crypto.randomUUID();items.push({id,fileId,title:''});pending.set(id,{file:image,id:fileId});dirty=true}file.value='';redraw();if(rejected)report('Some files were skipped. Use supported images up to 5 MB.');else status.hidden=true});
+ if(embedded)embedded.register({changed:()=>dirty,collect(model,uploads){const draft=readProfileArtwork(items);for(const item of draft){const upload=pending.get(item.id);if(upload){item.fileId=upload.id;uploads.set(upload.id,upload)}}model.arcs['1'].profileArtwork=draft}});
  async function persist(){
   if(busy||!alive(view,user))return;if(!dirty){back();return}
   busy=true;const enabled=[...body.querySelectorAll('button,input')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving artwork…');

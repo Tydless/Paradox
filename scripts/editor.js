@@ -233,10 +233,11 @@ function characterDeleteButton(row,view,user){
 }
 function editor(row){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
+  const embeddedEditors=new Map();let artworkDialog=null;
   const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';
   const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null;
   const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
-  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton,id=>{if(!lifeModel.invalid&&lifeModel.arcs['1'])lifeModel.arcs['1'].rightSideViewId=id})});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton,action('Edit artwork',()=>{if(!saving&&confirm('Open artwork management? Unsaved profile text changes will be discarded.'))editProfileArtwork(row,'1','normal')}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
+  if(row){imageButton=action('Edit images',()=>{if(!saving)openImageDialog(row,view,user,body,imageButton,id=>{if(!lifeModel.invalid&&lifeModel.arcs['1'])lifeModel.arcs['1'].rightSideViewId=id})});imageBar.append(action('Arcs & forms',()=>{if(!saving&&confirm('Open arc and form management? Unsaved profile text changes will be discarded.'))editCharacterVersions(row)}),imageButton,action('Edit artwork',()=>{if(!saving&&artworkDialog&&!artworkDialog.open)artworkDialog.showModal()}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
   const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row),personalityEditor=profilePointsEditor(row,['personality']);const lifeModel=readCharacterVersions(row);const emotion=emotionSheetEditor(lifeModel.arcs['1']?.emotionSheetId,()=>{});let lifeChanged=false;const lifePicker=lifeStatusPicker(lifeModel.arcs['1']?.lifeStatus,value=>{if(lifeModel.invalid)return;lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal'};lifeModel.arcs['1'].lifeStatus=value;lifeChanged=true});if(lifeModel.invalid)lifePicker.disabled=true;
   // Keep the original controls mounted so tabs retain input and pending uploads.
   const sections=[['core','Core Info','#65c99d'],['personality','Personality','#36b9bb'],['backstory','Backstory','#7699e0'],['abilities','Abilities','#aa91db'],['inventory','Inventory','#c28bd5'],['relationships','Relationships','#e19bbd'],['misc','Misc.','#d6bb65']];
@@ -258,14 +259,18 @@ function editor(row){
   // Preserve old ability notes without displaying them in the new workspace.
   labels.abilities.hidden=true;panels.abilities.append(labels.abilities);
   if(row){
-    panels.abilities.append(action('Edit abilities',()=>{if(!saving&&confirm('Open the ability editor? Unsaved profile changes will be discarded.'))editAbilities(row,'1','normal')}));
-    panels.backstory.append(action('Edit illustrated Backstory',()=>{if(!saving&&confirm('Open illustrated Backstory editor? Unsaved profile changes will be discarded.'))editIllustratedBackstory(row,'1','normal')}));
+    const mount=(key,host)=>({view,host,register:entry=>embeddedEditors.set(key,entry),intro:()=>controls.backstory.value});
+    editAbilities(row,'1','normal',mount('abilities',panels.abilities));
+    editIllustratedBackstory(row,'1','normal',null,mount('backstory',panels.backstory));
+    artworkDialog=el('dialog',undefined,'unified-editor-artwork-dialog');artworkDialog.setAttribute('aria-label','Edit artwork');
+    const artworkHost=el('div',undefined,'unified-editor-artwork-content');artworkDialog.append(action('Done — return to editor',()=>artworkDialog.close()),artworkHost);artworkDialog.addEventListener('cancel',e=>{e.preventDefault();artworkDialog.close()});f.append(artworkDialog);
+    editProfileArtwork(row,'1','normal',mount('artwork',artworkHost));
     panels.inventory.append(inventoryEditorLinks(row,'1','normal',()=>!saving&&confirm('Open inventory management? Unsaved profile changes will be discarded.')));
     panels.relationships.append(relationshipEditorLink(row,'1','normal',()=>!saving&&confirm('Open relationship management? Unsaved profile changes will be discarded.')));
   }else{for(const key of ['abilities','inventory','relationships'])panels[key].append(el('p','Save the character before configuring this section.'))}
   panels.misc.append(el('p','Additional character modules will be available here.'));
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
-  const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>row?void openCharacter(row.$id):show('characters'));bar.append(save,cancel);bar.classList.add('unified-editor-footer');
+  const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>{if(saving)return;const dirty=Object.entries(controls).some(([k,input])=>input.value!==String(row?.[k]??''))||lifeChanged||gender.changed||picker.changed||pointsEditor.changed||personalityEditor.changed||emotion.changed||[...embeddedEditors.values()].some(e=>e.changed());if(dirty&&!confirm('Discard all unsaved character changes?'))return;row?void openCharacter(row.$id):show('characters')});bar.append(save,cancel);bar.classList.add('unified-editor-footer');
   f.append(tabs,workspace,status,bar);f.classList.add('unified-editor-form');f.style.cssText='';body.classList.add('unified-editor-body');body.parentElement.classList.add('unified-editor-panel');body.parentElement.parentElement.classList.add('unified-editor-shell');body.append(f);selectTab('core');
   controls.name.addEventListener('invalid',()=>selectTab('core'));
   const topStatus=el('p','','notice');topStatus.hidden=true;topStatus.setAttribute('role','status');imageBar.after(topStatus);const statusMirror=new MutationObserver(()=>{topStatus.hidden=status.hidden;topStatus.textContent=status.textContent});statusMirror.observe(status,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
@@ -276,11 +281,27 @@ function editor(row){
     if(!row){data.createdBy=String(authorized.name||'Creator').trim().slice(0,150)||'Creator';data.createdById=user;}
     if(lifeChanged)data.characterVersions=JSON.stringify(lifeModel);if(gender.changed)data.gender=gender.value;if(pointsEditor.changed||personalityEditor.changed){const p=readProfilePoints(pointsEditor.value());p.personality=readProfilePoints(personalityEditor.value()).personality;data.profilePoints=JSON.stringify(p)}
     if(picker.loaded&&picker.changed)data.tagIds=[...picker.selected];if(picker.loaded&&picker.clearLegacy)data.category=null;
-    if(emotion.changed&&lifeModel.invalid){status.hidden=false;status.textContent='Stored arc data is invalid. No changes were saved.';return}
+    const changedEditors=[...embeddedEditors.entries()].filter(([,entry])=>entry.changed());
+    for(const [key,entry] of changedEditors){const error=entry.validate?.();if(error){selectTab(key);status.hidden=false;status.textContent=error;return}}
+    if((emotion.changed||changedEditors.length)&&lifeModel.invalid){status.hidden=false;status.textContent='Stored arc data is invalid. No changes were saved.';return}
     saving=true;const locked=[...f.querySelectorAll('input,textarea,select,button')].filter(n=>!n.disabled);locked.forEach(n=>n.disabled=true);save.disabled=topSave.disabled=true;cancel.disabled=topCancel.disabled=true;if(imageButton)imageButton.disabled=true;status.hidden=false;status.textContent='Saving…';
     try{
       if(picker.loaded&&picker.changed){const currentTags=await listTags();if(!alive(view,user))return;const oldIds=new Set(characterTagIds(row));if([...picker.selected].some(id=>!oldIds.has(id)&&!currentTags.some(t=>t.$id===id&&!t.isArchived))){status.textContent='A selected tag was archived or removed. Reopen the editor before assigning it.';return}}
-      if(row){const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){status.textContent='Your friend may have edited this profile. Copy your unsaved changes before reopening it to avoid overwriting their work.';return}if(emotion.changed){if(!Object.hasOwn(latest,'characterVersions'))throw Error('Missing characterVersions');lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'};lifeModel.arcs['1'].emotionSheetId=emotion.pending?await uploadPlotImage(emotion.pending.file,emotion.pending.id):emotion.id;if(!alive(view,user))return;const check=await request(profilePath(row.$id));if(!alive(view,user))return;if(check.$updatedAt!==row.$updatedAt){status.textContent='Profile changed during upload. Reopen before saving.';return}data.characterVersions=JSON.stringify(lifeModel)}if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id)}
+      if(row){
+        const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
+        if(latest.$updatedAt!==row.$updatedAt){status.textContent='Your friend may have edited this profile. Your draft is retained; reopen before saving to avoid overwriting their work.';return}
+        if(emotion.changed||lifeChanged||changedEditors.length){
+          if(!Object.hasOwn(latest,'characterVersions'))throw Error('Missing characterVersions');
+          const model=JSON.parse(JSON.stringify(lifeModel)),uploads=new Map();
+          if(emotion.changed){model.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'};model.arcs['1'].emotionSheetId=emotion.pending?emotion.pending.id:emotion.id;if(emotion.pending)uploads.set(emotion.pending.id,emotion.pending)}
+          for(const [,entry] of changedEditors)entry.collect(model,uploads);
+          const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){status.textContent='Character version data exceeds the 1 MB editor limit.';return}
+          for(const upload of uploads.values()){await uploadPlotImage(upload.file,upload.id);if(!alive(view,user))return}
+          const check=await request(profilePath(row.$id));if(!alive(view,user))return;if(check.$updatedAt!==row.$updatedAt){status.textContent='Profile changed during upload. Your draft is retained; uploaded originals remain in private storage.';return}
+          data.characterVersions=json;
+        }
+        if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id)
+      }
       else{if(emotion.changed){lifeModel.arcs['1'].emotionSheetId=emotion.pending?await uploadPlotImage(emotion.pending.file,emotion.pending.id):emotion.id;if(!alive(view,user))return;data.characterVersions=JSON.stringify(lifeModel)}const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
     }catch(e){if(alive(view,user)){if(!row&&e.status===409){try{const existing=await request(profilePath(createId));if(alive(view,user)&&existing?.$id){void openCharacter(createId);return}}catch{}}status.textContent=e.status===400&&Object.hasOwn(data,'createdBy')?'Appwrite rejected the character data. Make sure the createdBy Varchar (150) and createdById Varchar (36) columns are available and the other fields are valid.':charsError(e)}}
     finally{saving=false;locked.forEach(n=>n.disabled=false);save.disabled=topSave.disabled=false;cancel.disabled=topCancel.disabled=false;if(imageButton)imageButton.disabled=false}

@@ -45,9 +45,9 @@ function abilityContent(row){
  }
  return content
 }
-function editAbilities(row,arc='1',form='normal'){
+function editAbilities(row,arc='1',form='normal',embedded=null){
  if(!authorized)return;
- const user=authorized.$id,view=++viewVersion,body=characterShell('Edit abilities'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
+ const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit abilities'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
  const back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid||!target||!a?.enabled){body.append(el('p','Stored version data cannot be edited safely.'),action('Back to profile',back));return}
  let entries=readAbilities(target.abilityEntries),notes=String((base?row.abilities:target.abilities)??''),dirty=false,busy=false;
@@ -56,11 +56,12 @@ function editAbilities(row,arc='1',form='normal'){
  const report=t=>{status.hidden=false;status.textContent=t};
  const mark=()=>{dirty=true;status.hidden=true};
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved ability changes?')))back()};
- for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
+ if(!embedded)for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
  body.append(el('h3',(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')),top,status);
  const intro=el('textarea');intro.rows=4;intro.maxLength=10000;intro.value=notes;intro.addEventListener('input',()=>{notes=intro.value;mark()});
  const add=action('+ Add ability',()=>{if(busy)return;entries.push(readAbilities([{id:crypto.randomUUID()}])[0]);mark();draw();list.lastElementChild?.querySelector('input')?.focus()});
- body.append(workspaceField('General ability notes (optional)',intro),el('p','Add individual abilities for this arc and form. Customize the icon, accent color, category, power level and optional move illustration for each ability.'),add,list,bottom);
+ if(!embedded)body.append(workspaceField('General ability notes (optional)',intro));
+ body.append(el('p','Add individual abilities for this arc and form. Customize the icon, accent color, category, power level and optional move illustration for each ability.'),add,list,bottom);
 
  function draftImage(file,label){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=label;const url=URL.createObjectURL(file),release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
  function imagePreview(entry,key,label){const draft=pending.get(entry.id+'/'+key);return draft?draftImage(draft.file,label):entry[key]?profileArtworkImage(entry[key],label):null}
@@ -94,6 +95,7 @@ function editAbilities(row,arc='1',form='normal'){
    card.append(el('h3','Ability '+(index+1)),bar,workspaceField('Ability name',name),options,colors,el('h3','Ability icon'),palette,imageEditor(entry,'iconId','Custom icon (optional)'),indicators,workspaceField('Description',area('description')),workspaceField('Limitations / costs',area('limitations')),imageEditor(entry,'imageId','Move illustration (optional)'));list.append(card)
   })
  }
+ if(embedded)embedded.register({changed:()=>dirty,validate(){const missing=entries.findIndex(e=>!e.name.trim());return missing>=0?'Please enter a name for ability '+(missing+1)+'.':''},collect(model,uploads){const target=model.arcs['1'];target.abilityEntries=readAbilities(entries.map(e=>({...e,name:e.name.trim(),description:e.description.trim(),limitations:e.limitations.trim()})));for(const entry of target.abilityEntries)for(const key of ['iconId','imageId']){const item=pending.get(entry.id+'/'+key);if(item){entry[key]=item.id;uploads.set(item.id,item)}}}});
  async function persist(){
   if(busy||!alive(view,user))return;if(!dirty){back();return}
   const missing=entries.findIndex(e=>!e.name.trim());if(missing>=0){report('Please enter a name for ability '+(missing+1)+'.');list.children[missing]?.querySelector('input')?.focus();return}

@@ -11,3 +11,5 @@ Baseline: e410e26cac0cc10af0d61cd3fe3204df32eb1f6b
 11.2a: first editor shell with seven colored tabs, wide layout, retained DOM inputs and existing save path. Legacy feature editors remain separate pending draft integration.
 Next: shared session and version selection, embedded feature editors, safe inheritance and per-version drafts; reusable controls, validation and reset/delete semantics; image management; profile age/race and clickable gender/pronouns; direct inventory resize, rotation, mirror and independent drop range. Test before removing old code.
 Deferred: dynamic relationship timeline states, configurable world eras, profile theme and layout designer, expanded gender identities/flag customization.
+
+11.2b: embed original-form ability cards, illustrated chapters and artwork manager with a shared pending upload map and one character-row save. Retain independent editors for other versions, inventory, relationships and image slots. Main cancellation checks embedded drafts. No schema change.
