@@ -315,16 +315,6 @@
 
 @media(max-width:600px){.relationship-studio .studio-detail-select{grid-template-columns:minmax(0,1fr) auto;gap:7px}.relationship-studio .studio-detail-select>.studio-subtabs{grid-column:1/-1}.relationship-studio .studio-global-portrait-button{justify-self:start}.relationship-studio .studio-detail-select>select{justify-self:end}}
 
-/* 11.2g3g2 — shared baseline for the two detail tabs, with a centered portrait showcase. */
-@media(min-width:851px){
- .relationship-studio{--studio-detail-min-height:calc(clamp(280px,44vh,460px) + 43.2px)}
- .relationship-studio .studio-perspective-body{min-height:var(--studio-detail-min-height)}
- .relationship-studio .studio-perspective-body{display:grid;grid-template-rows:minmax(178px,1fr) repeat(5,auto);gap:12px;min-width:0}
- .relationship-studio .studio-perspective-body>.studio-detail-preview{display:grid;align-items:center;min-width:0}
- .relationship-studio .studio-perspective-body>.studio-detail-preview .relationship-detail-header{margin:0;min-height:170px}
-}
-@media(max-width:850px){.relationship-studio .studio-perspective-body{display:grid;gap:12px;min-width:0}}
-
 /* 11.2g3g3 — shorten Shared Content rather than stretching Perspective. */
 .relationship-studio .studio-timeline-panel{display:block;height:clamp(256px,calc(44vh - 24px),436px);min-height:0;max-height:none;overflow-y:scroll;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-color:#45434b #29282e;scrollbar-width:thin}
 .relationship-studio .studio-timeline-panel.studio-timeline-overflow{scrollbar-color:#82738a #29282e}
@@ -336,3 +326,26 @@
 .relationship-studio .studio-timeline-panel:focus-visible{outline:1px solid #e19bbd;outline-offset:2px}
 @media(min-width:851px){.relationship-studio .studio-shared-columns{min-height:0}.relationship-studio .studio-shared-columns .studio-shared-spoiler{margin-top:auto;padding-top:8px}}
 @media(max-width:850px){.relationship-studio .studio-timeline-panel{height:clamp(220px,42vh,380px)}}
+
+/* 11.2g3g4 — one detail viewport, fixed upper controls, independently scrollable lower content. */
+.relationship-studio .studio-perspective-body{display:grid;grid-template-rows:178px auto auto auto auto;gap:10px;min-width:0;align-content:start}
+.relationship-studio .studio-perspective-body>.studio-detail-preview{display:grid;align-items:center;min-width:0;min-height:0}
+.relationship-studio .studio-perspective-body>.studio-detail-preview .relationship-detail-header{margin:0;min-height:170px}
+.relationship-studio .studio-perspective-scroll{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0}
+.relationship-studio .studio-perspective-scroll>.studio-meter-list:empty{display:none}
+.relationship-studio .studio-perspective-scroll>*{flex-shrink:0}
+@media(min-width:851px){
+ .relationship-studio{--studio-detail-height:max(390px,calc(clamp(280px,44vh,460px) + 32px))}
+ .relationship-studio .studio-perspective-body,.relationship-studio .studio-shared-slot{height:var(--studio-detail-height);min-height:0;box-sizing:border-box;min-width:0}
+ .relationship-studio .studio-perspective-body{grid-template-rows:178px auto auto minmax(0,1fr) auto;align-content:stretch}
+ .relationship-studio .studio-perspective-scroll{overflow:auto;overscroll-behavior-y:contain;scrollbar-color:#746b85 #26262b}
+ .relationship-studio .studio-shared-slot{overflow:auto;overscroll-behavior-y:contain}
+ .relationship-studio .studio-shared-slot>.studio-shared-editor{display:flex;flex-direction:column;height:100%;min-height:0;box-sizing:border-box;gap:0}
+ .relationship-studio .studio-shared-columns{flex:1;min-height:0;grid-template-rows:minmax(0,1fr);padding-bottom:0}
+ .relationship-studio .studio-shared-columns .unified-relationship-shared-content{overflow-y:auto;min-height:0;overscroll-behavior-y:contain}
+ .relationship-studio .studio-shared-columns .unified-relationship-shared-content>*{flex-shrink:0}
+ .relationship-studio .studio-timeline-column{min-height:0}
+ .relationship-studio .studio-timeline-panel{height:auto;min-height:0}
+ .relationship-studio .studio-shared-external-save{flex-shrink:0}
+}
+@media(max-width:850px){.relationship-studio .studio-perspective-body{grid-template-rows:170px auto auto auto auto}}

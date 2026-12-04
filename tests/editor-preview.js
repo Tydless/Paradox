@@ -13,7 +13,7 @@
   const inv=newInventory();inv.capacity=5;inv.bag.name="MC’s Backpack";inv.items=[{id:'phone',name:'Phone',description:'An ordinary phone.',stored:true},{id:'notebook',name:'Notebook',description:'A few terrible ideas.',stored:false}];
   const normal=variantData({...row,age:'21 years old',inventory:inv,backstoryBlocks:[{id:'later',title:'A new beginning',text:'The next arc begins.'}]});
   const transformed=variantData({...row,description:'An embodiment of chaos.',appearance:'Glowing eyes.',inventory:inv,abilityEntries:[{id:'chaos',name:'Chaos burst',description:'A new power.'}]});
-  const model={defaultArc:'1',arcs:{'1':{enabled:true,normal:null,lifeStatus:'alive',showcase:'normal',inventory:inv,abilityEntries:[{id:'escape',name:'Comic panel escape',description:'Escapes comic panels.',power:3}],backstoryBlocks:[{id:'meeting',title:'First meeting',text:'Two characters meet.'}],forms:id==='a-ness'?[{id:'chaos-form',name:'Chaos Incarnate',symbol:'✦',data:transformed,contentModes:{personality:'inherit',backstory:'inherit'},coreModes:{age:'inherit',pronouns:'inherit',gender:'inherit'}}]:[]},'2':{enabled:true,normal,forms:[],showcase:'normal',lifeStatus:'alive'}},relationshipOverview:{entries:id==='a-ness'?[{targetId:'z-antihero',status:'Rivals',meters:[{name:'Attraction',value:25}]},{targetId:'0-rival',status:'Friends'}]:[{targetId:'a-ness',status:'Rivals'}]},relationshipPairs:id==='a-ness'?[{targetId:'z-antihero',dynamic:'An extremely entertaining rivalry.',artwork:[],timeline:[{id:'event-one',title:'First meeting',text:'The chaos begins.'}]}]:id==='0-rival'?[{targetId:'a-ness',dynamic:'An old friendship.',artwork:[],timeline:[]}]:[]};
+  const model={defaultArc:'1',arcs:{'1':{enabled:true,normal:null,lifeStatus:'alive',showcase:'normal',inventory:inv,abilityEntries:[{id:'escape',name:'Comic panel escape',description:'Escapes comic panels.',power:3}],backstoryBlocks:[{id:'meeting',title:'First meeting',text:'Two characters meet.'}],forms:id==='a-ness'?[{id:'chaos-form',name:'Chaos Incarnate',symbol:'✦',data:transformed,contentModes:{personality:'inherit',backstory:'inherit'},coreModes:{age:'inherit',pronouns:'inherit',gender:'inherit'}}]:[]},'2':{enabled:true,normal,forms:[],showcase:'normal',lifeStatus:'alive'}},relationshipOverview:{entries:id==='a-ness'?[{targetId:'z-antihero',status:'Rivals',meters:[]},{targetId:'0-rival',status:'Friends'}]:[{targetId:'a-ness',status:'Rivals'}]},relationshipPairs:id==='a-ness'?[{targetId:'z-antihero',dynamic:'An extremely entertaining rivalry.',artwork:[],timeline:[{id:'event-one',title:'First meeting',text:'The chaos begins.'}]}]:id==='0-rival'?[{targetId:'a-ness',dynamic:'An old friendship.',artwork:[],timeline:[]}]:[]};
   row.characterVersions=JSON.stringify(model);return row
  }
  function reset(){rows.clear();files.clear();writes.length=0;serial=0;for(const [id,name,age] of [['a-ness','Ness','20 years old'],['z-antihero','Anti-Hero','22 years old'],['0-rival','Rival','20 years old']])rows.set(id,seed(id,name,age));authorized={$id:'test-creator',name:'Offline tester'};log.textContent='';openEditor()}
@@ -75,6 +75,24 @@
    button('Arc I').click();button('Abilities').click();check('Embedded abilities mounted',!!button('+ Add ability')||[...main.querySelectorAll('h3')].some(n=>visible(n)&&n.textContent.includes('Abilities')));
    button('Inventory').click();button('Layout & preview')?.click();check('Embedded inventory canvas mounted',!!main.querySelector('.inventory-layout-canvas'));
    button('Relationships').click();check('Relationship workspace mounted',!!main.querySelector('.relationship-arc-editor'));
+   button('Relationship Detail Layout').click();await wait(()=>!!main.querySelector('.studio-perspective-body'));
+   const measure=()=>{const p=main.querySelector('.studio-perspective-body'),base=p.getBoundingClientRect().top;return ['.studio-detail-preview','.studio-detail-controls','.studio-meter-tools','.studio-toolbar'].map(s=>p.querySelector(s).getBoundingClientRect().top-base)};
+   const same=(a,b)=>a.every((n,i)=>Math.abs(n-b[i])<1);
+   check('New relationship defaults and sample start without barometers',relationshipPerspective().meters.length===0&&main.querySelectorAll('.studio-perspective-body .studio-meter-row').length===0);
+   const before=measure();
+   button('+ Custom').click();
+   await wait(()=>main.querySelectorAll('.studio-perspective-body .studio-meter-row').length===1);
+   const withMeter=measure();
+   check('Adding barometer keeps portrait and upper controls fixed',same(before.slice(0,3),withMeter.slice(0,3)));
+   button('×',main.querySelector('.studio-meter-row')).click();
+   await wait(()=>main.querySelectorAll('.studio-perspective-body .studio-meter-row').length===0);
+   check('Removing barometer keeps portrait and upper controls fixed',same(before.slice(0,3),measure().slice(0,3)));
+   if(innerWidth>850){check('Barometers do not move the Perspective footer',same(before,withMeter)&&same(before,measure()));const height=main.querySelector('.studio-perspective-body').getBoundingClientRect().height;
+    button('Shared Content').click();await wait(()=>!!main.querySelector('.studio-shared-slot .studio-timeline-panel'));
+    check('Perspective and Shared Content use identical viewport heights',Math.abs(height-main.querySelector('.studio-shared-slot').getBoundingClientRect().height)<1);
+    button('Perspective').click();await wait(()=>!!main.querySelector('.studio-perspective-body'));
+    check('Switching detail tabs preserves control positions',same(before,measure()));
+   }
    button('Core Info').click();button('Save character').click();
    await wait(()=>rows.get('a-ness').description==='Unsaved base description');
    const saved=rows.get('a-ness'),model=readCharacterVersions(saved);
