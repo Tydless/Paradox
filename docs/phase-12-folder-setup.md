@@ -27,3 +27,6 @@ Suggested folders prefill a consistent color, matching editor tabs where applica
 
 ## 12.1c — creation dialog ergonomics
 Fields appear in Name, Category, Asset purpose (when relevant), Parent folder, Color order. Create/Save is on the left and Cancel on the right. New folders inside uncategorized Characters/Worlds groups default to Character/World; recognized template names within Character/Relationships or World folders receive their suggested purpose and color; unknown direct Character/Relationships children default to Asset. Defaults update while entering a name or selecting a parent, but explicit category/purpose/color choices are retained. Editing and copying existing folders never change their metadata automatically. Eight model checks passed; browser acceptance pending.
+
+## 12.1d — dialog button placement
+Cancel returns to the left, Create/Save to the right, with the existing wide separation preserved. The native color picker can obscure the left action, so the primary action is now on the opposite side. All fields and contextual defaults are unchanged. Browser acceptance pending.
