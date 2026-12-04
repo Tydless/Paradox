@@ -20,5 +20,11 @@ tools.append(action('Load sample folders',async()=>{if(!confirm('Replace tempora
  check('All suggested folders have valid default colors',Object.values(assetFolderTemplates).flat().every(t=>/^#[0-9a-f]{6}$/i.test(t[3])));
  check('Editor-linked folders match tab colors',assetFolderTemplates.Character.find(t=>t[0]==='Relationships')[3]==='#e19bbd'&&assetFolderTemplates.Character.find(t=>t[0]==='Inventory')[3]==='#c28bd5'&&assetFolderTemplates.Character.find(t=>t[0]==='Backstory')[3]==='#7699e0');
  check('Custom saved color remains unchanged',assetFolderRead([{id:'custom',parentId:null,name:'Custom',category:'Asset',purpose:'Turnaround',color:'#123456'}])[0].color==='#123456');
+ check('New folders inside Characters default to Character',assetFolderCreationDefaults({name:' Characters ',category:'None'},'Gauge').category==='Character');
+ check('New folders inside Worlds default to World',assetFolderCreationDefaults({name:'Worlds',category:'None'},'Paradox').category==='World');
+ check('Known character subfolder receives purpose and color',assetFolderCreationDefaults({name:'Ness',category:'Character'},'Backstory').purpose==='Backstory artwork'&&assetFolderCreationDefaults({name:'Ness',category:'Character'},'Backstory').color==='#7699e0');
+ check('Known relationship subfolder receives purpose',assetFolderCreationDefaults({name:'Relationships',category:'Asset',purpose:'Relationships'},'Sprites').purpose==='Relationship sprites');
+ check('Unknown character subfolder defaults to Asset',assetFolderCreationDefaults({name:'Ness',category:'Character'},'Custom').category==='Asset');
+ check('Free-form artwork and root folders are not forced into categories',assetFolderCreationDefaults({name:'Artwork',category:'Asset',purpose:'Artwork'},'Custom').category==='None'&&assetFolderCreationDefaults(null,'Characters').category==='None');
  result.textContent=logs.join('\n')
 }));

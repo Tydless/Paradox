@@ -51,3 +51,11 @@
 /* 12.1b — template color hints */
 .asset-folder-suggestions .action{color:var(--folder-suggestion-color,#25dde8);border-color:color-mix(in srgb,var(--folder-suggestion-color,#25dde8) 65%,transparent)}
 .asset-folder-suggestions .action:hover{border-color:var(--folder-suggestion-color,#25dde8);background:color-mix(in srgb,var(--folder-suggestion-color,#25dde8) 12%,#20242b)}
+
+/* 12.1c — creation dialog field order and separated actions */
+.asset-folder-dialog .asset-folder-dialog-actions{justify-content:space-between;gap:24px;width:100%}
+.asset-folder-dialog-actions .action:last-child{color:#e19bbd;border-color:#a57796}
+.asset-folder-dialog form>.notice:empty{display:none}
+.asset-folder-dialog input[type=color]{box-sizing:border-box;padding:3px;height:36px;width:64px}
+.asset-folder-dialog input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.asset-folder-dialog input[type=color]::-webkit-color-swatch{border:1px solid #80607a}

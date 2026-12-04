@@ -19,6 +19,19 @@ const assetFolderSlotSchemas={
  'relationship emotions':assetFolderMoodSlots
 };
 function assetFolderSlots(folder){return folder?.category==='Asset'?(assetFolderSlotSchemas[String(folder.purpose).trim().toLowerCase()]||[]):[]}
+/* 12.1c: infer defaults only for new folders; explicit choices take precedence. */
+function assetFolderCreationDefaults(parent,name=''){
+ const fallback={category:'None',purpose:'',color:assetFolderDefaultColor};
+ if(!parent)return fallback;
+ const norm=v=>String(v||'').trim().toLowerCase(),group=norm(parent.name);
+ if(parent.category==='None'&&group==='characters')return {...fallback,category:'Character'};
+ if(parent.category==='None'&&group==='worlds')return {...fallback,category:'World'};
+ const key=parent.category==='Asset'&&norm(parent.purpose)==='relationships'?'Relationships':parent.category;
+ const match=(assetFolderTemplates[key]||[]).find(([label])=>norm(label)===norm(name));
+ if(match)return {category:match[1],purpose:match[2],color:match[3]};
+ if(key==='Character'||key==='Relationships')return {...fallback,category:'Asset'};
+ return fallback
+}
 function assetFolderSuggestions(folder,rows=[]){
  if(!folder)return [];
  const key=folder.category==='Asset'&&String(folder.purpose).trim().toLowerCase()==='relationships'?'Relationships':folder.category;
@@ -102,8 +115,19 @@ function mountAssetFolders(host,store,isCurrent=()=>true){
  async function commit(change,success){if(busy||!ready||!isCurrent())return false;let next;try{next=assetFolderRead(change())}catch(e){message(e.message);return false}lock(true);try{const saved=await store.save(next);if(!isCurrent())return false;rows=saved;if(current&&!rows.some(r=>r.id===current))current=null;message(success);draw();return true}catch(e){if(isCurrent())message(e.message||'Unable to save folder.');return false}finally{if(isCurrent())lock(false)}}
  function edit(item,suggestion=null){if(!ready||busy)return;const d=el('dialog',undefined,'asset-folder-dialog'),form=el('form'),name=el('input'),color=el('input'),category=el('select'),purpose=el('input'),parent=el('select'),error=el('p','','notice');name.required=true;name.maxLength=100;name.value=item?.name||suggestion?.name||'';color.type='color';color.value=item?.color||suggestion?.color||assetFolderDefaultColor;purpose.maxLength=100;purpose.value=item?.purpose||suggestion?.purpose||'';purpose.placeholder='e.g. Relationship sprites';for(const v of assetFolderCategories){const o=el('option',v);o.value=v;category.append(o)}category.value=item?.category||suggestion?.category||'None';
   const excluded=item?assetFolderSubtree(rows,item.id):new Set();const rootOption=el('option','My folders');rootOption.value='';parent.append(rootOption);function label(f){const names=[f.name];let p=rows.find(r=>r.id===f.parentId);while(p){names.unshift(p.name);p=rows.find(r=>r.id===p.parentId)}return names.join(' / ')}for(const f of rows.filter(r=>!excluded.has(r.id)).sort((a,b)=>label(a).localeCompare(label(b)))){const o=el('option',label(f));o.value=f.id;parent.append(o)}parent.value=(item?item.parentId:current)||'';
-  const purposeList=el('datalist');purposeList.id='asset-folder-purpose-options';for(const value of assetFolderPurposes){const option=el('option');option.value=value;purposeList.append(option)}purpose.setAttribute('list',purposeList.id);const purposeField=workspaceField('Asset purpose',purpose);purposeField.append(purposeList);function sync(){purposeField.hidden=category.value!=='Asset'}category.addEventListener('change',sync);sync();
-  const buttons=el('div',undefined,'asset-folder-toolbar'),cancel=action('Cancel',()=>d.close()),save=el('button','Save folder','action');save.type='submit';buttons.append(cancel,save);form.append(el('h3',item?'Edit folder':'New folder'),workspaceField('Name',name),workspaceField('Folder color',color),workspaceField('Category',category),purposeField,workspaceField('Parent folder',parent),el('p','Choose a suggested purpose or enter your own. Specialized purposes show optional named slots. Actual file uploads and editor connections arrive in later phases.','tag-helper'),error,buttons);d.append(form);root.append(d);d.addEventListener('close',()=>d.remove(),{once:true});form.addEventListener('submit',async e=>{e.preventDefault();if(!name.value.trim()){error.textContent='Enter a folder name.';return}const record={id:item?.id||crypto.randomUUID(),parentId:parent.value||null,name:name.value.trim(),color:color.value,category:category.value,purpose:category.value==='Asset'?purpose.value.trim():''};const ok=await commit(()=>item?rows.map(r=>r.id===item.id?record:r):[...rows,record],item?'Folder updated.':'Folder created.');if(ok&&d.open)d.close();else error.textContent=status.textContent});d.showModal();name.focus()
+  const purposeList=el('datalist');purposeList.id='asset-folder-purpose-options';for(const value of assetFolderPurposes){const option=el('option');option.value=value;purposeList.append(option)}purpose.setAttribute('list',purposeList.id);const purposeField=workspaceField('Asset purpose',purpose);purposeField.append(purposeList);function sync(){purposeField.hidden=category.value!=='Asset'}
+  let categoryManual=!!item||!!suggestion,purposeManual=!!item||!!suggestion,colorManual=!!item||!!suggestion;
+  function applyDefaults(){if(item)return;const defaults=assetFolderCreationDefaults(rows.find(r=>r.id===parent.value),name.value);
+   if(!categoryManual)category.value=defaults.category;
+   if(!purposeManual)purpose.value=category.value==='Asset'&&defaults.category==='Asset'?defaults.purpose:'';
+   if(!colorManual)color.value=category.value===defaults.category?defaults.color:assetFolderDefaultColor;
+   sync()
+  }
+  category.addEventListener('change',()=>{categoryManual=true;sync()});
+  purpose.addEventListener('input',()=>{purposeManual=true});color.addEventListener('input',()=>{colorManual=true});color.addEventListener('change',()=>{colorManual=true});
+  parent.addEventListener('change',applyDefaults);name.addEventListener('input',applyDefaults);
+  if(!item&&!suggestion)applyDefaults();else sync();
+  const buttons=el('div',undefined,'asset-folder-toolbar asset-folder-dialog-actions'),cancel=action('Cancel',()=>d.close()),save=el('button',item?'Save folder':'Create','action');save.type='submit';buttons.append(save,cancel);form.append(el('h3',item?'Edit folder':'New folder'),workspaceField('Name',name),workspaceField('Category',category),purposeField,workspaceField('Parent folder',parent),workspaceField('Color',color),el('p','Choose a suggested purpose or enter your own. Specialized purposes show optional named slots. Actual file uploads and editor connections arrive in later phases.','tag-helper'),error,buttons);d.append(form);root.append(d);d.addEventListener('close',()=>d.remove(),{once:true});form.addEventListener('submit',async e=>{e.preventDefault();if(!name.value.trim()){error.textContent='Enter a folder name.';return}const record={id:item?.id||crypto.randomUUID(),parentId:parent.value||null,name:name.value.trim(),color:color.value,category:category.value,purpose:category.value==='Asset'?purpose.value.trim():''};const ok=await commit(()=>item?rows.map(r=>r.id===item.id?record:r):[...rows,record],item?'Folder updated.':'Folder created.');if(ok&&d.open)d.close();else error.textContent=status.textContent});d.showModal();name.focus()
  }
  void load();return {reload:load}
 }
