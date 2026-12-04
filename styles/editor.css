@@ -210,3 +210,20 @@
 .relationship-studio .relationship-studio-pop .studio-pop-close{position:absolute;right:5px;top:4px;width:19px;height:19px;min-height:0;padding:0!important;line-height:1;background:transparent;border:0;color:#e19bbd;font:18px/1 sans-serif;cursor:pointer}
 .relationship-studio .relationship-studio-pop .studio-pop-close:hover{color:white;background:#52364b}
 @media(max-width:680px){.relationship-studio .studio-scene{aspect-ratio:auto;max-height:none;height:620px;grid-template-columns:1fr;grid-template-rows:minmax(240px,1fr) minmax(150px,1fr)}}
+
+/* 11.2g3b — last relationship refinements. */
+.unified-editor-workspace:has(.relationship-studio){overflow-anchor:none}
+.relationship-studio .studio-bubble-directions{display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap}
+.relationship-studio .studio-bubble-directions .action{min-width:32px}
+.relationship-studio .studio-bubble-directions .action[aria-pressed=true]{border-color:#e19bbd;color:#e19bbd;background:#443247}
+.relationship-studio .relationship-speech-text[contenteditable=plaintext-only]{cursor:text;user-select:text;outline:none;min-height:1.2em;pointer-events:auto;touch-action:auto}
+.relationship-studio .studio-editable-portrait{cursor:pointer}
+.relationship-studio .relationship-portrait-preview:not(.studio-editable-portrait){cursor:default}
+.relationship-studio .studio-meter-heading{font-size:17px;font-weight:600;margin-right:auto}
+.relationship-studio input.studio-colored-range[type=range]{appearance:none!important;-webkit-appearance:none!important;height:18px!important;min-height:0!important;padding:0!important;border:0!important;background:transparent!important;cursor:pointer}
+.relationship-studio input.studio-colored-range[type=range]::-webkit-slider-runnable-track{height:7px;border-radius:4px;background:linear-gradient(to right,var(--meter-fill) 0%,var(--meter-fill) var(--meter-value),#414650 var(--meter-value),#414650 100%);border:0}
+.relationship-studio input.studio-colored-range[type=range]::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:15px;height:15px;border:1.5px solid #fff;border-radius:50%;background:var(--meter-fill);margin-top:-4px;box-shadow:0 0 4px #0007}
+.relationship-studio input.studio-colored-range[type=range]::-moz-range-track{height:7px;border-radius:4px;background:#414650;border:0}
+.relationship-studio input.studio-colored-range[type=range]::-moz-range-progress{height:7px;border-radius:4px;background:var(--meter-fill)}
+.relationship-studio input.studio-colored-range[type=range]::-moz-range-thumb{width:13px;height:13px;border:1.5px solid white;border-radius:50%;background:var(--meter-fill)}
+.relationship-studio input.studio-colored-range[type=range]:focus-visible{outline:2px solid #e19bbd;outline-offset:3px}
