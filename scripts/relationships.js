@@ -302,22 +302,23 @@ function relationshipDetailPortrait(row,name,color,entry,arc,modal,preview=false
  wrap.style.setProperty('--person-color',color);
  const label=el('h3',name),button=el(preview?'div':'button',undefined,'relationship-portrait-button'),animated=el('span',undefined,'relationship-portrait-sway'),tooltip=el('span','To Profile','relationship-profile-tooltip');
  if(!preview){button.type='button';button.disabled=!row;button.setAttribute('aria-label','Go to '+name+' profile')}else button.classList.add('relationship-portrait-preview');
- if(!p.motion)animated.classList.add('still');
+
 
  const cfg=libraryConfig||(row?relationshipArcOverview(readCharacterVersions(row),arc):null),portrait=relationshipLibraryAsset(cfg,p.portraitLibraryId,'art'),customSymbol=relationshipLibraryAsset(cfg,p.symbolLibraryId,'symbol');
- const settings=cfg?.portraitSettings,custom=settings?.custom,frameColor=settings?custom?settings.color:null:p.portraitFrameColor;
+ const settings=cfg?.portraitSettings,custom=settings?.custom,frameColor=settings?settings.color:p.portraitFrameColor,animation=settings?.animation!==false;
+ if(!animation)animated.classList.add('still');
  const assetFrame=(id,slot,alt)=>{const file=pending?.get(slot);if(file&&file.id===id){const wrap=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=alt;const url=URL.createObjectURL(file.file);img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url;wrap.append(img);return wrap}return id?profileArtworkImage(id,alt):null};
  const profile=()=>portraitImage(row?relationshipPortraitRow(row,arc):{name:'?'},'profile');
  const legacy=!settings&&portrait&&(portrait.fileId||pending?.has('library/'+portrait.id));
  const face=custom?assetFrame(settings.imageId,'global-portrait','Relationship portrait')||profile():legacy?relationshipLibraryFrame(portrait,pending):profile();
  const fixed=el('span',undefined,'relationship-fixed-frame'),clip=el('span',undefined,'relationship-portrait-clip');if(frameColor)fixed.style.setProperty('--person-color',frameColor);
  face.classList.add('relationship-detail-face');if((custom&&settings.imageId)||legacy)face.classList.add('relationship-library-face');animated.append(face);clip.append(animated);fixed.append(clip);
- if(custom){const overlay=assetFrame(settings.frameId,'global-frame','Custom portrait frame');if(overlay){overlay.classList.add('relationship-custom-frame');fixed.classList.add('has-custom-frame');fixed.append(overlay)}}
+ if(settings?.customFrame){const overlay=assetFrame(settings.frameId,'global-frame','Custom portrait frame');if(overlay){overlay.classList.add('relationship-custom-frame');fixed.classList.add('has-custom-frame');fixed.append(overlay)}}
  const hasCustom=customSymbol&&(customSymbol.fileId||pending?.has('library/'+customSymbol.id));
  if(hasCustom||mood[2])for(let i=0;i<4;i++){
   const symbol=el('span',hasCustom?undefined:mood[2],'relationship-mood-symbol mood-'+i);
   if(hasCustom){symbol.classList.add('relationship-custom-symbol');symbol.append(relationshipLibraryFrame(customSymbol,pending))}else symbol.style.color=p.moodColor;
-  symbol.setAttribute('aria-hidden','true');if(!p.motion)symbol.style.animation='none';fixed.append(symbol)
+  symbol.setAttribute('aria-hidden','true');if(!animation)symbol.style.animation='none';fixed.append(symbol)
  }
  button.append(fixed);if(!preview){button.append(tooltip);button.addEventListener('click',()=>relationshipNavigate(row,arc,modal))}wrap.append(label,button);return wrap
 }
@@ -467,7 +468,7 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
  draw()
 }
 
-function relationshipPortraitSettings(value){return value&&typeof value==='object'?{custom:value.custom===true,imageId:validEmotionSheetId(value.imageId),frameId:validEmotionSheetId(value.frameId),color:relationshipColor(value.color,null)}:null}
+function relationshipPortraitSettings(value){return value&&typeof value==='object'?{custom:value.custom===true,imageId:validEmotionSheetId(value.imageId),frameId:validEmotionSheetId(value.frameId),customFrame:typeof value.customFrame==='boolean'?value.customFrame:!!(value.custom&&validEmotionSheetId(value.frameId)),color:relationshipColor(value.color,null),animation:value.animation!==false}:null}
 function readRelationshipOverview(value){
  if(value==null)return null;
  if(typeof value!=='object'||Array.isArray(value)||!Array.isArray(value.entries))throw Error('Invalid relationship overview');
@@ -954,16 +955,26 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
   const controls=el('div',undefined,'studio-detail-controls'),types=['Friends','Best friends','Rivals','Enemies','Interested','Crush','Lovers','Complicated','Family','Acquaintances'];const type=studioColoredSelect('Relationship type',[['','Not specified',relationshipTypeColor('')],...types.map(t=>[t,t,relationshipTypeColor(t)]),['__custom','Custom…',relationshipTypeColor('')]],types.includes(entry.status)?entry.status:entry.status?'__custom':'',v=>{if(v==='__custom'){custom.hidden=false;custom.focus()}else{custom.hidden=true;studioChange(()=>entry.status=v,false)}}),custom=el('input');custom.maxLength=120;custom.placeholder='Custom relationship type';custom.value=entry.status;custom.hidden=type.value!=='__custom';custom.addEventListener('input',()=>{entry.status=custom.value;mark()});
   const mood=studioColoredSelect('Emotion',relationshipMoods.map(([id,label,symbol,tint])=>[id,(symbol?symbol+' ':'')+label,tint]),entry.mood,v=>studioChange(()=>relationshipSelectMood(entry,v),false));controls.append(type,mood,custom);entries.append(controls);
   const meterTools=el('div',undefined,'studio-meter-tools'),meterList=el('div',undefined,'studio-meter-list');function openPortrait(anchor){
-   const panel=el('div',undefined,'studio-pop-fields'),settings=()=>globalPortrait.value||{custom:false,imageId:null,frameId:null,color:null};
-   function update(patch){globalPortrait.value={...settings(),...patch};globalPortrait.dirty=true;for(const refresh of globalPortrait.refreshers)refresh()}
-   const mode=studioSelect('Portrait mode',[['default','Default profile portrait'],['custom','Custom portrait & frame']],settings().custom?'custom':'default',v=>{update({custom:v==='custom'});customControls.hidden=v!=='custom'});
-   const customControls=el('div',undefined,'studio-pop-fields');customControls.hidden=!settings().custom;
-   function upload(slot,key,label){const input=el('input');input.type='file';input.accept='.png,.webp,.jpg,.jpeg,.gif';input.setAttribute('aria-label',label);input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose an image up to 5 MB.');return}const id=crypto.randomUUID();globalPortrait.files.set(slot,{file,id});update({[key]:id})});return workspaceField(label,input)}
-   const frameColor=el('input');frameColor.type='color';frameColor.value=settings().color||relationshipProfileAccent(relationshipPortraitRow(row,arc));frameColor.addEventListener('input',()=>update({color:frameColor.value}));
-   customControls.append(upload('global-portrait','imageId','Custom portrait'),action('Use profile image',()=>{globalPortrait.files.delete('global-portrait');update({imageId:null})}),workspaceField('Frame color',frameColor),action('Use profile color',()=>{update({color:null});frameColor.value=relationshipProfileAccent(relationshipPortraitRow(row,arc))}),upload('global-frame','frameId','Custom frame (transparent PNG recommended)'),action('Remove custom frame',()=>{globalPortrait.files.delete('global-frame');update({frameId:null})}));
-   const motion=el('input');motion.type='checkbox';motion.checked=entry.motion;motion.addEventListener('change',()=>{entry.motion=motion.checked;mark()});const label=el('label',' Animate image for this relationship');label.prepend(motion);
-   panel.append(el('p','Portrait and frame apply to every relationship and arc.'),mode,customControls,libraryPicker(entry,'symbolLibraryId','symbol','Custom emotion decoration','Use standard emotional symbols',refresh),label);studioPopup(anchor,panel)
-  }
+ const panel=el('div',undefined,'studio-pop-fields studio-portrait-settings'),settings=()=>globalPortrait.value||{custom:false,customFrame:false,imageId:null,frameId:null,color:null,animation:true};
+ function update(patch){globalPortrait.value=relationshipPortraitSettings({...settings(),...patch});globalPortrait.dirty=true;for(const refresh of globalPortrait.refreshers)refresh()}
+ const portraitControls=el('div',undefined,'studio-pop-fields'),frameControls=el('div',undefined,'studio-pop-fields');
+ const mode=studioSelect('Portrait mode',[['default','Default profile portrait'],['custom','Custom portrait']],settings().custom?'custom':'default',v=>{update({custom:v==='custom'});sync()});
+ const frameMode=studioSelect('Frame mode',[['default','Default frame'],['custom','Custom frame']],settings().customFrame?'custom':'default',v=>{update({customFrame:v==='custom'});sync()});
+ function upload(slot,key,label){const input=el('input');input.type='file';input.accept='.png,.webp,.jpg,.jpeg,.gif';input.setAttribute('aria-label',label);input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose an image up to 5 MB.');return}const id=crypto.randomUUID();globalPortrait.files.set(slot,{file,id});update({[key]:id});sync()});return input}
+ const portraitStatus=el('span',undefined,'studio-portrait-asset-status'),frameStatus=el('span',undefined,'studio-portrait-asset-status');
+ portraitControls.append(portraitStatus,upload('global-portrait','imageId','Custom portrait'),action('Remove custom portrait',()=>{globalPortrait.files.delete('global-portrait');update({imageId:null,custom:false});mode.value='default';sync()}));
+ // Future library adapter. Provider must authorize file access and return {fileId}, or null on cancel.
+ frameControls.append(frameStatus);
+ const provider=embedded?.pickPortraitFrameAsset;
+ if(typeof provider==='function'){const pick=action('Choose from folder',async()=>{pick.disabled=true;try{const selected=await provider({characterId:row.$id,purpose:'relationship-portrait-frame',currentFileId:settings().frameId});if(!alive(view,user)||!panel.isConnected||!selected)return;const id=validEmotionSheetId(selected.fileId);if(!id){report('The selected frame is unavailable.');return}globalPortrait.files.delete('global-frame');update({frameId:id,customFrame:true});sync()}catch(err){report('Could not select frame artwork.')}finally{pick.disabled=false}});frameControls.append(pick)}else frameControls.append(upload('global-frame','frameId','Custom frame artwork'));
+ frameControls.append(action('Remove custom frame',()=>{globalPortrait.files.delete('global-frame');update({frameId:null,customFrame:false});frameMode.value='default';sync()}));
+ const frameColor=el('input');frameColor.type='color';frameColor.value=settings().color||relationshipProfileAccent(relationshipPortraitRow(row,arc));frameColor.setAttribute('aria-label','Default frame color');frameColor.addEventListener('input',()=>update({color:frameColor.value}));
+ const resetColor=action('Use profile color',()=>{update({color:null});frameColor.value=relationshipProfileAccent(relationshipPortraitRow(row,arc))});
+ const colorRow=el('div',undefined,'studio-frame-color-row');colorRow.append(el('span','Frame color'),frameColor,resetColor);
+ const motion=el('input');motion.type='checkbox';motion.checked=settings().animation!==false;motion.addEventListener('change',()=>update({animation:motion.checked}));const label=el('label',' Animation','studio-portrait-motion');label.prepend(motion);
+ function sync(){const s=settings();portraitControls.hidden=!s.custom;frameControls.hidden=!s.customFrame;portraitStatus.textContent=s.imageId?'Custom portrait selected':'Choose a portrait';frameStatus.textContent=s.frameId?'Custom frame selected':'Transparent PNG recommended';frameColor.disabled=resetColor.disabled=!!(s.customFrame&&s.frameId)}
+ panel.append(el('p','Applies to all relationships and arcs.','studio-portrait-hint'),workspaceField('Portrait',mode),portraitControls,workspaceField('Frame',frameMode),frameControls,colorRow,label);sync();studioPopup(anchor,panel)
+ }
   const standard=action('+ Standard',()=>{const choices=relationshipAvailableMeterPresets(entry.meters);const panel=studioSelect('Standard barometer',[['','Choose a standard…'],...choices.map(([name])=>[name,name])],'',name=>{const preset=choices.find(([n])=>n===name);if(preset&&entry.meters.length<30)studioChange(()=>entry.meters.push({name:preset[0],value:50,color:preset[1]}))});studioPopup(standard,panel)}),customMeter=action('+ Custom',()=>{if(entry.meters.length<30)studioChange(()=>entry.meters.push({name:'',value:50,color:'#25dde8'}))});
   const heading=el('span','Barometers','studio-meter-heading');meterTools.append(heading,standard,customMeter);entries.append(meterTools,meterList);
   for(const [index,meter] of entry.meters.entries()){const line=el('div',undefined,'studio-meter-row'),preset=relationshipMeterPreset(meter.name);if(preset){const name=el('strong',preset[0]);name.style.color=preset[1];line.append(name)}else{line.append(field(meter,'name','Name',80),color(meter,'color','Color'))}const range=el('input'),out=el('output',meter.value+'%');range.type='range';range.min='0';range.max='100';range.value=String(meter.value);range.setAttribute('aria-label',meter.name||'Barometer value');range.classList.add('studio-colored-range');function paintMeter(){const tint=relationshipMeterPreset(meter.name)?.[1]||relationshipColor(meter.color,'#25dde8');range.style.setProperty('--meter-fill',tint);range.style.setProperty('--meter-value',meter.value+'%');out.style.color=tint;out.textContent=meter.value+'%'}range.addEventListener('pointerdown',rememberStudio);range.addEventListener('keydown',ev=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(ev.key)&&!ev.repeat)rememberStudio()});range.addEventListener('input',()=>{meter.value=Number(range.value);paintMeter();mark();hist.update()});line.addEventListener('input',paintMeter);paintMeter();line.append(range,out,action('×',()=>studioChange(()=>entry.meters.splice(index,1))));meterList.append(line)}

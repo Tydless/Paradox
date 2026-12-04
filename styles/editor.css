@@ -252,3 +252,13 @@
 .relationship-studio .studio-detail-select{display:grid;grid-template-columns:1fr auto 1fr}
 .relationship-studio .studio-detail-select>select{justify-self:end}
 .relationship-studio .studio-global-portrait-button{justify-self:center}
+
+/* 11.2g3e: independent portrait/frame controls and global animation. */
+.relationship-studio .studio-portrait-settings{gap:7px}
+.relationship-studio .studio-portrait-hint{font-size:11px;line-height:1.35;color:#aab1be;margin:0 12px 2px 0;padding:0}
+.relationship-studio .relationship-studio-pop:has(.studio-portrait-settings){padding-top:12px}
+.relationship-studio .studio-frame-color-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
+.relationship-studio .studio-frame-color-row input[type=color]{width:32px;height:24px;min-height:0;padding:2px}
+.relationship-studio .studio-frame-color-row :disabled{opacity:.45}
+.relationship-studio .studio-portrait-asset-status{font-size:11px;color:#b1bac8}
+.relationship-studio .studio-portrait-motion{font-size:12px;line-height:1.4}
