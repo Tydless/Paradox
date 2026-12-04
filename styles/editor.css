@@ -194,3 +194,19 @@
 .relationship-studio-pop-dialog.studio-library-dialog{max-width:min(90vw,900px);max-height:85vh;overflow:auto}
 .relationship-studio [hidden]{display:none!important}
 @media(max-width:680px){.relationship-studio .studio-scene{grid-template-columns:1fr;grid-template-rows:minmax(240px,1fr) minmax(150px,1fr);height:650px}.relationship-studio .studio-meter-row{flex-wrap:wrap}.relationship-studio .studio-main-tabs .action{font-size:15px}}
+
+/* 11.2g3a — fit the creator's overview composition inside the actual editor. */
+.relationship-studio .studio-main-tabs,.relationship-studio .studio-toolbar{box-sizing:border-box;min-width:0}
+.relationship-studio .studio-scene{box-sizing:border-box;width:100%;max-width:1091px;aspect-ratio:1091/538;height:auto;max-height:max(230px,calc(100dvh - 385px));min-height:0;margin-inline:auto;grid-template-columns:46% minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:0;padding:0;overflow:hidden}
+.relationship-studio .studio-scene .relationship-reaction-stage{min-width:0;pointer-events:auto}
+.relationship-studio .studio-scene .relationship-overview-right{padding:10px 8px 8px 14px;min-width:0}
+.relationship-studio .studio-scene .relationship-overview-right>h2{margin:0;padding:10px;font-size:clamp(20px,2.2vw,30px)}
+.relationship-studio .studio-scene .relationship-list-row{flex-shrink:0}
+.relationship-studio .studio-scene .relationship-reaction-art{pointer-events:auto;inset:2% -8% 0 -3%}
+.relationship-studio .studio-art-grip,.relationship-studio .studio-bubble-grip{pointer-events:auto!important;z-index:12;touch-action:none}
+.relationship-studio .studio-art-grip{cursor:nesw-resize}
+.relationship-studio .studio-toolbar:has(+.studio-scene),.relationship-studio .studio-scene+.studio-toolbar{width:100%;max-width:1091px;margin-inline:auto}
+.relationship-studio .relationship-studio-pop{position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;padding:27px 9px 9px;color:#eee;z-index:1000}
+.relationship-studio .relationship-studio-pop .studio-pop-close{position:absolute;right:5px;top:4px;width:19px;height:19px;min-height:0;padding:0!important;line-height:1;background:transparent;border:0;color:#e19bbd;font:18px/1 sans-serif;cursor:pointer}
+.relationship-studio .relationship-studio-pop .studio-pop-close:hover{color:white;background:#52364b}
+@media(max-width:680px){.relationship-studio .studio-scene{aspect-ratio:auto;max-height:none;height:620px;grid-template-columns:1fr;grid-template-rows:minmax(240px,1fr) minmax(150px,1fr)}}
