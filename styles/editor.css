@@ -364,3 +364,8 @@
 .relationship-studio .studio-scene .relationship-overview-list::-webkit-scrollbar-thumb{background:#746b85;border-radius:4px;border:2px solid #29282e}
 .relationship-studio .studio-scene .relationship-overview-list>*{flex-shrink:0}
 .unified-editor-workspace:has(.studio-scene:not([hidden] *),.studio-perspective-body:not([hidden] *)){max-height:none;overflow:visible}
+
+/* 11.2g3g7 — compact inline portrait asset removal. */
+.relationship-studio .studio-portrait-upload-row{display:flex;align-items:center;gap:6px;min-width:0}
+.relationship-studio .studio-portrait-upload-row>input[type=file],.relationship-studio .studio-portrait-upload-row>.action:not(.studio-asset-remove){flex:1 1 0;min-width:0;width:0;max-width:100%}
+.relationship-studio .studio-portrait-upload-row .studio-asset-remove{flex:0 0 26px;width:26px;height:26px;min-height:0;padding:0!important;line-height:1;font-size:17px}

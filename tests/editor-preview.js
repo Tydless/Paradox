@@ -83,6 +83,13 @@
    const same=(a,b)=>a.every((n,i)=>Math.abs(n-b[i])<1);
    check('New relationship defaults and sample start without barometers',relationshipPerspective().meters.length===0&&main.querySelectorAll('.studio-perspective-body .studio-meter-row').length===0);
    const before=measure(),baseHeight=main.querySelector('.studio-perspective-body').getBoundingClientRect().height;
+   button('+ Standard').click();const menu=main.querySelector('.studio-standard-meter-options');check('Standard barometer button opens direct choices without nested select',!!menu&&!menu.querySelector('select')&&!!button('Attraction',menu));
+   button('Attraction',menu).click();await wait(()=>main.querySelectorAll('.studio-meter-row').length===1);check('Selecting standard barometer adds it immediately and closes menu',!main.querySelector('.studio-standard-meter-options')&&main.querySelector('.studio-meter-row strong')?.textContent==='Attraction');
+   button('+ Standard').click();check('Already selected standard barometer is excluded',!button('Attraction',main.querySelector('.studio-standard-meter-options')));button('Trust',main.querySelector('.studio-standard-meter-options')).click();await wait(()=>main.querySelectorAll('.studio-meter-row').length===2);
+   for(let i=2;i>0;i--){button('×',main.querySelector('.studio-meter-row')).click();await wait(()=>main.querySelectorAll('.studio-meter-row').length===i-1)}
+   button('Edit Portrait').click();let portraitPanel=main.querySelector('.studio-portrait-settings');const portraitMode=portraitPanel.querySelector('[aria-label="Portrait mode"]'),frameMode=portraitPanel.querySelector('[aria-label="Frame mode"]');choose(portraitMode,'custom');choose(frameMode,'custom');
+   const portraitRemove=portraitPanel.querySelector('[aria-label="Remove custom portrait"]'),frameRemove=portraitPanel.querySelector('[aria-label="Remove custom frame"]');check('Portrait and frame use inline remove icons',portraitRemove.textContent==='×'&&frameRemove.textContent==='×'&&!!portraitRemove.parentElement.querySelector('input[type=file]')&&!!frameRemove.parentElement.querySelector('input[type=file]'));
+   portraitRemove.click();frameRemove.click();check('Inline removal restores default modes',portraitMode.value==='default'&&frameMode.value==='default');main.querySelector('.studio-pop-close').click();
    for(let i=0;i<8;i++){button('+ Custom').click();await wait(()=>main.querySelectorAll('.studio-perspective-body .studio-meter-row').length===i+1)}
    check('Adding barometers keeps portrait and upper controls fixed',same(before.slice(0,3),measure().slice(0,3)));
    const meterPanel=main.querySelector('.studio-perspective-scroll');
