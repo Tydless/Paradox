@@ -382,3 +382,15 @@
 .relationship-studio .studio-connection-row>.relationship-list-row{padding-right:44px}
 .relationship-studio .studio-connection-remove{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:26px;height:26px;min-height:0;padding:0!important;font-size:17px;line-height:1}
 @media(max-width:680px){.relationship-studio .studio-meter-row>.studio-meter-label-fields{flex-basis:100%}.relationship-studio .studio-meter-row>input[type=range]{flex:1 1 60%}}
+
+/* 11.2g3h1 — inline custom relationship status. */
+.relationship-studio .studio-status-control{display:flex;align-items:stretch;min-width:0;width:100%;box-sizing:border-box}
+.relationship-studio .studio-status-control>[hidden]{display:none!important}
+.relationship-studio .studio-status-control>.studio-colored-select{flex:1 1 auto}
+.relationship-studio .studio-status-control.is-custom{align-items:center;gap:7px;background:#1b222a;border:1px solid #80607a;padding:0 6px 0 8px}
+.relationship-studio .studio-status-control.is-custom>input[type=color]{flex:0 0 24px;width:24px;height:22px;min-height:0;padding:2px;box-sizing:border-box;cursor:pointer}
+.relationship-studio .studio-status-control.is-custom>input[type=text]{flex:1 1 0;min-width:0;width:0;height:auto;min-height:0;box-sizing:border-box;padding:4px 0;border:0;background:transparent;font:14px var(--body);box-shadow:none}
+.relationship-studio .studio-status-control.is-custom>input[type=text]::placeholder{color:#a9a9ba;opacity:1}
+.relationship-studio .studio-status-control.is-custom>.studio-colored-select{flex:0 0 22px;width:22px;align-self:stretch;justify-content:center;min-height:0;border:0;background:transparent;padding:0!important;box-shadow:none}
+.relationship-studio .studio-status-control.is-custom>.studio-colored-select>span:first-child{display:none}
+.relationship-studio .studio-status-control.is-custom:focus-within{outline:1px solid #a57796;outline-offset:1px}
