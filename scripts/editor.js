@@ -296,11 +296,12 @@ function editor(row,initialArc='1',initialForm='normal'){
 
     const relationshipHost=el('div'),sharedHosts=new Map();
     const relationshipMount=mount('relationships',relationshipHost);relationshipMount.portraitState=relationshipPortraitState;
+    relationshipMount.sharedBusy=id=>embeddedEditors.get('relationship-shared/'+id)?.isBusy?.();relationshipMount.dropShared=id=>{const key='relationship-shared/'+id;sharedHosts.get(key)?.remove();sharedHosts.delete(key);embeddedEditors.delete(key)};
     relationshipMount.openShared=(target,slot)=>{
       if(saving||!slot||typeof slot.append!=='function')return;const key='relationship-shared/'+target.$id;
       function load(host){
         host.replaceChildren();embeddedEditors.delete(key);
-        const context=mount(key,host);context.reload=()=>load(host);context.isSaving=()=>saving;
+        const context=mount(key,host);context.reload=()=>load(host);context.isSaving=()=>saving;context.isCurrent=()=>sharedHosts.get(key)===host;
         void editRelationshipShared(row,target,'1','normal',context)
       }
       if(!sharedHosts.has(key)){const host=el('div');sharedHosts.set(key,host);slot.append(host);load(host)}
@@ -396,8 +397,9 @@ function editor(row,initialArc='1',initialForm='normal'){
       const wrap=el('div',undefined,'unified-version-host'),overview=el('div'),cache=new Map();
       wrap.append(overview);arcRelationshipHosts.set(arc,wrap);
       const rm={view,host:overview,portraitState:relationshipPortraitState,register:entry=>embeddedEditors.set(arc+':relationships',entry)};
-      rm.openShared=(other,slot)=>{if(saving||!slot||typeof slot.append!=='function')return;const id=arc+':relationship-shared/'+other.$id;
-       function load(host){host.replaceChildren();embeddedEditors.delete(id);const ctx={view,host,register:entry=>embeddedEditors.set(id,entry),reload:()=>load(host),isSaving:()=>saving};void editRelationshipShared(source,other,arc,'normal',ctx)}
+      rm.sharedBusy=otherId=>embeddedEditors.get(arc+':relationship-shared/'+otherId)?.isBusy?.();rm.dropShared=otherId=>{const id=arc+':relationship-shared/'+otherId;cache.get(id)?.remove();cache.delete(id);embeddedEditors.delete(id)};
+       rm.openShared=(other,slot)=>{if(saving||!slot||typeof slot.append!=='function')return;const id=arc+':relationship-shared/'+other.$id;
+       function load(host){host.replaceChildren();embeddedEditors.delete(id);const ctx={view,host,register:entry=>embeddedEditors.set(id,entry),reload:()=>load(host),isSaving:()=>saving,isCurrent:()=>cache.get(id)===host};void editRelationshipShared(source,other,arc,'normal',ctx)}
        if(!cache.has(id)){const host=el('div');cache.set(id,host);slot.append(host);load(host)}else slot.append(cache.get(id))};
       void editRelationshipOverview(source,arc,'normal',rm);
     }
@@ -459,6 +461,13 @@ function editor(row,initialArc='1',initialForm='normal'){
       if(row){
         const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
         if(latest.$updatedAt!==row.$updatedAt){status.textContent='Your friend may have edited this profile. Your draft is retained; reopen before saving to avoid overwriting their work.';return}
+        const removalsByTarget=new Map();for(const [,entry] of changedEditors)for(const removal of entry.externalRemovals?.()||[]){if(!removalsByTarget.has(removal.id))removalsByTarget.set(removal.id,[]);removalsByTarget.get(removal.id).push(removal)}
+        const externalUpdates=[];
+        for(const [id,removals] of removalsByTarget){const other=await request(profilePath(id));if(!alive(view,user))return;if(other.createdById!==user||removals.some(r=>r.target.$updatedAt!==other.$updatedAt)){status.textContent='A connected character changed or belongs to another creator. Reopen before deleting the relationship.';return}
+          const otherModel=readCharacterVersions(other);if(otherModel.invalid||!Object.hasOwn(other,'characterVersions'))throw Error('Connected character data cannot be read safely.');
+          let changed=false;for(const {arc} of removals){const cfg=relationshipArcOverview(otherModel,arc);if(cfg.entries.some(e=>e.targetId===row.$id)){cfg.entries=cfg.entries.filter(e=>e.targetId!==row.$id);relationshipSaveArcOverview(otherModel,arc,cfg);changed=true}
+           if(relationshipPairOwner(row.$id,id)===id&&relationshipArcPairList(otherModel,arc).some(p=>p.targetId===row.$id)){relationshipDeleteArcPair(otherModel,arc,row.$id);changed=true}}
+          if(changed){const json=JSON.stringify(otherModel);if(new TextEncoder().encode(json).length>1000000)throw Error('Connected character data exceeds the editor limit.');externalUpdates.push({id,other,json,removals})}}
         if(emotion.changed||lifeChanged||changedEditors.length){
           if(!Object.hasOwn(latest,'characterVersions'))throw Error('Missing characterVersions');
           const model=JSON.parse(JSON.stringify(lifeModel)),uploads=new Map(copiedUploads);
@@ -469,7 +478,12 @@ function editor(row,initialArc='1',initialForm='normal'){
           const check=await request(profilePath(row.$id));if(!alive(view,user))return;if(check.$updatedAt!==row.$updatedAt){status.textContent='Profile changed during upload. Your draft is retained; uploaded originals remain in private storage.';return}
           data.characterVersions=json;
         }
-        if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user))void openCharacter(row.$id,activeArc,activeForm)
+        let completedRemovals=0;try{
+         for(const update of externalUpdates){const fresh=await request(profilePath(update.id));if(!alive(view,user))return;if(fresh.$updatedAt!==update.other.$updatedAt)throw Error('Connected character changed during save.');const updated=await request(profilePath(update.id),'PATCH',{data:{characterVersions:update.json}});completedRemovals++;for(const removal of update.removals)Object.assign(removal.target,updated);if(!alive(view,user))return}
+         if(externalUpdates.length){const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;if(fresh.$updatedAt!==row.$updatedAt)throw Error('Current character changed during relationship deletion.')}
+         if(Object.keys(data).length)await request(profilePath(row.$id),'PATCH',{data})
+        }catch(error){if(completedRemovals){status.textContent='Some connected-character removals were saved, but this character was not fully saved. Retry Save or reopen to reconcile. '+charsError(error);return}throw error}
+        if(alive(view,user))void openCharacter(row.$id,activeArc,activeForm)
       }
       else{if(emotion.changed){lifeModel.arcs['1'].emotionSheetId=emotion.pending?await uploadPlotImage(emotion.pending.file,emotion.pending.id):emotion.id;if(!alive(view,user))return;data.characterVersions=JSON.stringify(lifeModel)}const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
     }catch(e){if(alive(view,user)){if(!row&&e.status===409){try{const existing=await request(profilePath(createId));if(alive(view,user)&&existing?.$id){void openCharacter(createId);return}}catch{}}status.textContent=e.status===400&&Object.hasOwn(data,'createdBy')?'Appwrite rejected the character data. Make sure the createdBy Varchar (150) and createdById Varchar (36) columns are available and the other fields are valid.':charsError(e)}}
