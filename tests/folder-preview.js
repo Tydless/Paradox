@@ -1,0 +1,15 @@
+'use strict';
+function el(tag,value,cls){const node=document.createElement(tag);if(value!==undefined)node.textContent=value;if(cls)node.className=cls;return node}
+function action(label,fn){const b=el('button',label,'action');b.type='button';b.addEventListener('click',fn);return b}
+function workspaceField(label,control){const wrap=el('label',label,'workspace-field');wrap.append(control);return wrap}
+let memory=[];
+const store={async load(){return assetFolderRead(memory)},async save(rows){memory=assetFolderRead(rows);return assetFolderRead(memory)}};
+const host=document.getElementById('folder-preview'),tools=document.getElementById('preview-tools'),result=document.getElementById('preview-results');
+const app=mountAssetFolders(host,store);
+tools.append(action('Load sample folders',async()=>{if(!confirm('Replace temporary folder data?'))return;memory=[{id:'world',parentId:null,name:'Paradox',color:'#e19bbd',category:'World',purpose:''},{id:'ness',parentId:'world',name:'Ness',color:'#25dde8',category:'Character',purpose:''},{id:'sprites',parentId:'ness',name:'Relationship Sprites',color:'#e9bd65',category:'Asset',purpose:'Sprites'},{id:'art',parentId:'ness',name:'Artworks',color:'#bca0ff',category:'None',purpose:''}];await app.reload()}),action('Run folder model checks',()=>{
+ const rows=assetFolderRead([{id:'a',parentId:null,name:'A',color:'#25dde8',category:'World'},{id:'b',parentId:'a',name:'B',color:'#ffffff',category:'Character'}]);let counter=0,logs=[];function check(name,ok){logs.push((ok?'PASS: ':'FAIL: ')+name)}
+ const copy=assetFolderCopy(rows,'a',()=> 'copy'+(++counter));check('Recursive copy has new IDs and correct parent',copy.length===4&&copy[3].parentId===copy[2].id);
+ check('Move to root',assetFolderMove(rows,'b',null)[1].parentId===null);try{assetFolderMove(rows,'a','b');check('Reject cyclic move',false)}catch{check('Reject cyclic move',true)}
+ check('Recursive delete identifies descendants',assetFolderSubtree(rows,'a').size===2);try{assetFolderRead([...rows,{...rows[0]}]);check('Reject duplicate IDs',false)}catch{check('Reject duplicate IDs',true)}
+ check('Empty library',assetFolderRead(null).length===0);result.textContent=logs.join('\n')
+}));

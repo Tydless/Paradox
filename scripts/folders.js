@@ -1,0 +1,64 @@
+'use strict';
+/* Phase 12.1 — private creator folder metadata. No file uploads or public access. */
+const assetFolderCategories=['None','World','Character','Asset'];
+const assetFolderDefaultColor='#25dde8';
+const assetFolderLimit=500,assetFolderDepth=20;
+const assetFolderId=id=>typeof id==='string'&&/^[a-zA-Z0-9._-]{1,36}$/.test(id);
+function assetFolderRead(raw){
+ if(raw==null)return [];
+ const rows=typeof raw==='string'?JSON.parse(raw):raw;
+ if(!Array.isArray(rows)||rows.length>assetFolderLimit)throw Error('Invalid folder library.');
+ const ids=new Set(),out=rows.map(f=>{
+  if(!f||!assetFolderId(f.id)||ids.has(f.id)||typeof f.name!=='string'||!f.name.trim()||f.name.length>100||!assetFolderCategories.includes(f.category)||!/^#[0-9a-f]{6}$/i.test(f.color)||!(f.parentId===null||assetFolderId(f.parentId)))throw Error('Invalid folder record.');
+  ids.add(f.id);return {id:f.id,parentId:f.parentId,name:f.name.trim(),color:f.color,category:f.category,purpose:f.category==='Asset'&&typeof f.purpose==='string'?f.purpose.slice(0,100):''}
+ });
+ const byId=new Map(out.map(f=>[f.id,f]));
+ for(const f of out){let cursor=f,seen=new Set();while(cursor){if(seen.has(cursor.id)||seen.size>=assetFolderDepth)throw Error('Folder nesting is invalid or too deep.');seen.add(cursor.id);if(cursor.parentId===null)break;cursor=byId.get(cursor.parentId);if(!cursor)throw Error('Folder parent is missing.')}}
+ return out
+}
+function assetFolderSubtree(rows,id){const found=new Set([id]);let changed=true;while(changed){changed=false;for(const f of rows)if(found.has(f.parentId)&&!found.has(f.id)){found.add(f.id);changed=true}}return found}
+function assetFolderCopy(rows,id,makeId=()=>crypto.randomUUID()){
+ const root=rows.find(f=>f.id===id);if(!root)throw Error('Folder not found.');
+ const subtree=assetFolderSubtree(rows,id),map=new Map([...subtree].map(key=>[key,makeId()]));
+ return assetFolderRead([...rows,...rows.filter(f=>subtree.has(f.id)).map(f=>({...f,id:map.get(f.id),parentId:f.id===id?root.parentId:map.get(f.parentId),name:f.id===id?f.name.slice(0,93)+' (copy)':f.name}))])
+}
+function assetFolderMove(rows,id,parentId){if(!rows.some(f=>f.id===id)||assetFolderSubtree(rows,id).has(parentId))throw Error('Cannot move a folder inside itself or a descendant.');return assetFolderRead(rows.map(f=>f.id===id?{...f,parentId}:f))}
+function assetFolderStore(user){
+ const base=workspaceBase+'asset_folders/rows',path=base+'/'+encodeURIComponent(user);
+ const permissions=['read','update','delete'].map(p=>p+'("user:'+user+'")');
+ let revision=null,loaded=false;
+ function guard(){if(authorized?.$id!==user)throw Error('Account changed.')}
+ return {async load(){guard();let row;try{row=await request(path)}catch(e){if(e.status!==404)throw e;guard();try{row=await request(base,'POST',{rowId:user,data:{folders:'[]'},permissions})}catch(err){if(err.status!==409)throw err;row=await request(path)}}guard();const rows=assetFolderRead(row.folders);revision=row.$updatedAt;loaded=true;return rows},
+ async save(rows){guard();if(!loaded)throw Error('Load the folder library first.');const valid=assetFolderRead(rows),fresh=await request(path);guard();if(fresh.$updatedAt!==revision)throw Error('Your folders changed in another tab. Refresh before editing.');const json=JSON.stringify(valid);if(new TextEncoder().encode(json).length>250000)throw Error('Folder library exceeds its metadata limit.');const updated=await request(path,'PATCH',{data:{folders:json}});guard();revision=updated.$updatedAt;return assetFolderRead(updated.folders)}}
+}
+function assetFolderIcon(color){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 64 48');svg.setAttribute('aria-hidden','true');svg.classList.add('asset-folder-icon');
+ const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d','M3 9Q3 5 7 5H25L32 12H57Q61 12 61 16V40Q61 44 57 44H7Q3 44 3 40Z');p.setAttribute('fill',color);p.setAttribute('fill-opacity','.18');p.setAttribute('stroke',color);p.setAttribute('stroke-width','2');svg.append(p);return svg
+}
+function mountAssetFolders(host,store,isCurrent=()=>true){
+ let rows=[],current=null,busy=false,ready=false;const expanded=new Set();
+ const root=el('section',undefined,'asset-folders'),toolbar=el('div',undefined,'asset-folder-toolbar'),breadcrumbs=el('nav',undefined,'asset-folder-breadcrumbs'),tree=el('aside',undefined,'asset-folder-tree'),grid=el('div',undefined,'asset-folder-grid'),status=el('p','','asset-folder-status'),layout=el('div',undefined,'asset-folder-layout'),mainArea=el('div',undefined,'asset-folder-main');
+ status.setAttribute('role','status');breadcrumbs.setAttribute('aria-label','Folder path');tree.setAttribute('aria-label','Folder tree');
+ const add=action('+ New folder',()=>edit(null)),refresh=action('Refresh',()=>void load());toolbar.append(el('span','Private library','asset-folder-private'),add,refresh);mainArea.append(breadcrumbs,grid);layout.append(tree,mainArea);root.append(toolbar,status,layout);host.replaceChildren(root);
+ function message(t){status.textContent=t}
+ function lock(on){busy=on;for(const b of root.querySelectorAll('button,input,select'))b.disabled=on;add.disabled=on||!ready}
+ function children(id){return rows.filter(f=>f.parentId===id).sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id))}
+ function open(id){current=id;let f=rows.find(r=>r.id===id);while(f){expanded.add(f.id);f=rows.find(r=>r.id===f.parentId)}draw()}
+ function draw(){if(!isCurrent())return;tree.replaceChildren();grid.replaceChildren();breadcrumbs.replaceChildren();
+  const home=action('My folders',()=>open(null));home.classList.add('asset-folder-tree-root');home.setAttribute('aria-current',current===null?'page':'false');tree.append(home);
+  function branch(parent,depth){for(const f of children(parent)){const line=el('div',undefined,'asset-folder-tree-line');line.style.setProperty('--folder-depth',depth);const toggle=action(expanded.has(f.id)?'▾':'▸',()=>{expanded.has(f.id)?expanded.delete(f.id):expanded.add(f.id);draw()});toggle.classList.add('asset-folder-tree-toggle');toggle.setAttribute('aria-label','Expand or collapse '+f.name);toggle.setAttribute('aria-expanded',String(expanded.has(f.id)));toggle.style.visibility=children(f.id).length?'visible':'hidden';const link=action(f.name,()=>open(f.id));link.classList.add('asset-folder-tree-link');link.prepend(assetFolderIcon(f.color));link.setAttribute('aria-current',current===f.id?'page':'false');line.append(toggle,link);tree.append(line);if(expanded.has(f.id))branch(f.id,depth+1)}}
+  branch(null,0);breadcrumbs.append(action('My folders',()=>open(null)));const path=[];let f=rows.find(r=>r.id===current);while(f){path.unshift(f);f=rows.find(r=>r.id===f.parentId)}for(const item of path)breadcrumbs.append(el('span','/'),action(item.name,()=>open(item.id)));
+  for(const item of children(current)){const card=el('article',undefined,'asset-folder-card');card.style.setProperty('--folder-color',item.color);card.dataset.folderId=item.id;const enter=action('',()=>open(item.id));enter.classList.add('asset-folder-enter');enter.setAttribute('aria-label','Open '+item.name);enter.append(assetFolderIcon(item.color),el('strong',item.name),el('small',item.category==='None'?'Folder':item.category+(item.purpose?' · '+item.purpose:'')),el('small',children(item.id).length+' subfolder(s)'));const tools=el('div',undefined,'asset-folder-card-tools');const rename=action('Edit',()=>edit(item)),copy=action('Copy',()=>void commit(()=>assetFolderCopy(rows,item.id),'Folder copied.')),remove=action('×',()=>{const count=assetFolderSubtree(rows,item.id).size;if(confirm('Delete "'+item.name+'" and '+(count-1)+' nested folder(s)? This removes folder metadata only.'))void commit(()=>rows.filter(r=>!assetFolderSubtree(rows,item.id).has(r.id)),'Folder deleted.')});remove.setAttribute('aria-label','Delete '+item.name);tools.append(rename,copy,remove);card.append(enter,tools);grid.append(card)}
+  if(!children(current).length){const empty=el('div',undefined,'asset-folder-empty');empty.append(el('h3','This folder is empty'),el('p','Create a folder to organize your creative assets. File uploads arrive in a later phase.'),action('+ New folder',()=>edit(null)));grid.append(empty)}
+  lock(busy);add.disabled=busy||!ready;
+ }
+ async function load(){if(busy)return;lock(true);message('Loading private folders…');try{rows=await store.load();if(!isCurrent())return;ready=true;if(current&&!rows.some(r=>r.id===current))current=null;message('');draw()}catch(e){if(isCurrent()){ready=false;message(e.status===404?'Folder storage is not configured. See the Phase 12.1 Appwrite setup guide.':e.message||'Unable to load folders.')}}finally{if(isCurrent()){lock(false);if(!ready)for(const b of grid.querySelectorAll('button'))b.disabled=true}}}
+ async function commit(change,success){if(busy||!ready||!isCurrent())return false;let next;try{next=assetFolderRead(change())}catch(e){message(e.message);return false}lock(true);try{const saved=await store.save(next);if(!isCurrent())return false;rows=saved;if(current&&!rows.some(r=>r.id===current))current=null;message(success);draw();return true}catch(e){if(isCurrent())message(e.message||'Unable to save folder.');return false}finally{if(isCurrent())lock(false)}}
+ function edit(item){if(!ready||busy)return;const d=el('dialog',undefined,'asset-folder-dialog'),form=el('form'),name=el('input'),color=el('input'),category=el('select'),purpose=el('input'),parent=el('select'),error=el('p','','notice');name.required=true;name.maxLength=100;name.value=item?.name||'';color.type='color';color.value=item?.color||assetFolderDefaultColor;purpose.maxLength=100;purpose.value=item?.purpose||'';purpose.placeholder='e.g. Relationship sprites';for(const v of assetFolderCategories){const o=el('option',v);o.value=v;category.append(o)}category.value=item?.category||'None';
+  const excluded=item?assetFolderSubtree(rows,item.id):new Set();const rootOption=el('option','My folders');rootOption.value='';parent.append(rootOption);function label(f){const names=[f.name];let p=rows.find(r=>r.id===f.parentId);while(p){names.unshift(p.name);p=rows.find(r=>r.id===p.parentId)}return names.join(' / ')}for(const f of rows.filter(r=>!excluded.has(r.id)).sort((a,b)=>label(a).localeCompare(label(b)))){const o=el('option',label(f));o.value=f.id;parent.append(o)}parent.value=(item?item.parentId:current)||'';
+  const purposeField=workspaceField('Asset purpose',purpose);function sync(){purposeField.hidden=category.value!=='Asset'}category.addEventListener('change',sync);sync();
+  const buttons=el('div',undefined,'asset-folder-toolbar'),cancel=action('Cancel',()=>d.close()),save=el('button','Save folder','action');save.type='submit';buttons.append(cancel,save);form.append(el('h3',item?'Edit folder':'New folder'),workspaceField('Name',name),workspaceField('Folder color',color),workspaceField('Category',category),purposeField,workspaceField('Parent folder',parent),el('p','Categories are organizational labels for now. Connecting them to worlds, characters and editor slots comes later.','tag-helper'),error,buttons);d.append(form);root.append(d);d.addEventListener('close',()=>d.remove(),{once:true});form.addEventListener('submit',async e=>{e.preventDefault();if(!name.value.trim()){error.textContent='Enter a folder name.';return}const record={id:item?.id||crypto.randomUUID(),parentId:parent.value||null,name:name.value.trim(),color:color.value,category:category.value,purpose:category.value==='Asset'?purpose.value.trim():''};const ok=await commit(()=>item?rows.map(r=>r.id===item.id?record:r):[...rows,record],item?'Folder updated.':'Folder created.');if(ok&&d.open)d.close();else error.textContent=status.textContent});d.showModal();name.focus()
+ }
+ void load();return {reload:load}
+}
+function renderAssetFolders(view){if(!authorized)return;const user=authorized.$id,body=characterShell('My Asset Library');body.append(action('← My profile',()=>{location.hash='profile'}));const host=el('div');body.append(host);mountAssetFolders(host,assetFolderStore(user),()=>alive(view,user))}

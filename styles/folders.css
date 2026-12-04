@@ -1,0 +1,34 @@
+/* Phase 12.1 — creator-private folder library */
+.asset-folders{--folder-line:#71536e;min-width:0;margin-top:16px;color:inherit}
+.asset-folder-toolbar,.asset-folder-breadcrumbs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.asset-folder-toolbar{margin-bottom:12px}
+.asset-folder-private{margin-right:auto;font-size:13px;color:#8cdac4}
+.asset-folder-status{min-height:1.4em;font-size:13px;color:#a8e4ef}
+.asset-folder-layout{display:grid;grid-template-columns:minmax(185px,24%) minmax(0,1fr);gap:16px;align-items:start}
+.asset-folder-tree{border:1px solid var(--folder-line);background:#20242bc9;padding:10px;min-width:0;max-height:70vh;overflow:auto}
+.asset-folder-tree-line{display:flex;align-items:center;gap:3px;padding-left:calc(var(--folder-depth)*12px)}
+.asset-folder-tree .action{background:transparent;border:1px solid transparent;text-align:left;min-width:0;font:14px var(--body);padding:6px!important}
+.asset-folder-tree .action[aria-current=page]{background:#453344;border-color:#a57796;color:#f3b6d6}
+.asset-folder-tree-toggle{flex:0 0 22px}
+.asset-folder-tree-link{display:flex;gap:6px;align-items:center;flex:1;overflow-wrap:anywhere}
+.asset-folder-tree-link .asset-folder-icon{width:24px;flex-shrink:0}
+.asset-folder-breadcrumbs{margin-bottom:14px}
+.asset-folder-breadcrumbs .action{border:0;background:transparent;padding:4px!important;font:14px var(--body)}
+.asset-folder-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:12px}
+.asset-folder-card{border:1px solid color-mix(in srgb,var(--folder-color) 45%,#35303c);background:#252932b3;padding:10px;min-width:0}
+.asset-folder-card:hover{border-color:var(--folder-color)}
+.asset-folder-card .asset-folder-enter{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;min-width:0;border:0;background:transparent;padding:12px 4px!important;color:inherit;text-transform:none}
+.asset-folder-enter .asset-folder-icon{width:72px;height:54px}
+.asset-folder-enter strong{color:var(--folder-color);max-width:100%;overflow-wrap:anywhere;font-size:16px}
+.asset-folder-enter small{color:#b4bac7;font-size:12px;max-width:100%;overflow-wrap:anywhere;text-align:center}
+.asset-folder-card-tools{display:flex;gap:5px;justify-content:center;flex-wrap:wrap}
+.asset-folder-card-tools .action{font-size:13px;padding:4px 8px!important}
+.asset-folder-empty{grid-column:1/-1;border:1px dashed #71536e;min-height:220px;display:grid;place-content:center;justify-items:center;text-align:center;padding:20px;gap:10px}
+.asset-folder-empty p{max-width:400px;margin:0}
+.asset-folder-dialog{width:min(440px,calc(100vw - 32px));background:#252932;color:#eee;border:1px solid #a57796;padding:20px}
+.asset-folder-dialog form{display:grid;gap:12px}
+.asset-folder-dialog .workspace-field{min-width:0}
+.asset-folder-dialog input:not([type=color]),.asset-folder-dialog select{width:100%;min-width:0;box-sizing:border-box}
+.asset-folder-dialog input[type=color]{height:32px;width:64px}
+.asset-folder-dialog .asset-folder-toolbar{justify-content:flex-end;margin:0}
+@media(max-width:700px){.asset-folder-layout{grid-template-columns:1fr}.asset-folder-tree{max-height:200px}.asset-folder-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}

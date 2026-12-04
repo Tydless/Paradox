@@ -1,0 +1,20 @@
+# Phase 12.1 — private folder foundation
+
+Accepted relationship editor: 11.2g3h1. No relationship editor code changes in this phase.
+
+## Appwrite setup (before online testing)
+Use the existing Paradox database. Create a table with ID `asset_folders`, name Asset folders. Enable **row security**. At the table level grant only Create to the existing authorized creator role/team (or authenticated users if that is the project's restricted account model). Do NOT grant table-level Read, Update or Delete, and do not grant any access to guests. Each account's row uses its account ID and grants read/update/delete only to that user. The client never reads other creators' rows. Verify row security with two creator accounts before storing real metadata.
+
+Create column `folders` (large string/text, required, capacity at least 250000 UTF-8 bytes; use a larger text type if needed). The row stores JSON metadata for the creator's folder tree. Do not manually create public rows. The client initializes an empty row on first access. No storage bucket changes or existing data migrations are needed. Do not enable the online feature if these permissions cannot be established.
+
+## Scope
+- Profile entry point and private library route.
+- Empty initial library. Create, edit name/color/category, move via parent selector, copy entire folder subtree with fresh IDs, confirmed recursive metadata deletion.
+- Categories None, World, Character, Asset with optional asset purpose. These are labels in 12.1, not links yet.
+- Nested folder tree and breadcrumb navigation. Limit: 500 folders, depth 20; no cycles or orphan parents.
+- Online persistence uses a single private row; optimistic revision check is not an atomic compare-and-swap. No cross-tab editing recommended until stronger concurrency controls exist.
+- Offline preview uses disposable in-memory data, no Appwrite access.
+- No uploads, actual world/character links, public sharing, asset imports, file deletion or migration. Folder copy duplicates metadata only.
+
+## Later
+12.2 uploads/storage; 12.3 stable world/character and section-specific links (including inherited context from parent folders); 12.4 editor asset pickers; 12.5 migration; 12.6 reference tracking; 12.7 sharing and permissions. Public sharing must remain opt-in and allow withdrawal of artist-owned assets; define what happens to dependent references and explicitly licensed copies before release. Creator-owned starter assets are an optional later addition.

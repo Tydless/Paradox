@@ -91,6 +91,7 @@ function renderCreatorProfile(){
  info.append(el('h1',authorized.name||'Creator'),el('p','Paradox creator'));
  const pronouns=el('p','','creator-pronouns');pronouns.hidden=true;info.append(pronouns);
  const actions=el('div',undefined,'creator-profile-actions');actions.append(action('Profile settings',()=>{location.hash='settings/profile'}),action('Direct messages',()=>{location.hash='messages'}));
+ actions.append(action('My Asset Library',()=>{location.hash='profile/folders'}));
  head.append(creatorAvatarFrame(authorized),info,actions);body.append(head);
  const user=authorized.$id,view=viewVersion;void syncWorkspaceCreator().then(record=>{if(alive(view,user)&&record.pronouns){pronouns.textContent=record.pronouns;pronouns.hidden=false}}).catch(()=>{});
  const tasks=el('section',undefined,'settings-card creator-task-area');body.append(tasks);void mountTasks(tasks,view,user,'mine');
