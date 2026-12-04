@@ -314,3 +314,13 @@
 @media(max-width:850px){.relationship-studio .studio-shared-columns{grid-template-columns:1fr;gap:14px}.relationship-studio .studio-shared-columns .unified-relationship-shared-content{padding-top:0}.relationship-studio .studio-timeline-panel{min-height:220px}}
 
 @media(max-width:600px){.relationship-studio .studio-detail-select{grid-template-columns:minmax(0,1fr) auto;gap:7px}.relationship-studio .studio-detail-select>.studio-subtabs{grid-column:1/-1}.relationship-studio .studio-global-portrait-button{justify-self:start}.relationship-studio .studio-detail-select>select{justify-self:end}}
+
+/* 11.2g3g2 — shared baseline for the two detail tabs, with a centered portrait showcase. */
+@media(min-width:851px){
+ .relationship-studio{--studio-detail-min-height:calc(clamp(280px,44vh,460px) + 43.2px)}
+ .relationship-studio .studio-shared-columns,.relationship-studio .studio-perspective-body{min-height:var(--studio-detail-min-height)}
+ .relationship-studio .studio-perspective-body{display:grid;grid-template-rows:minmax(178px,1fr) repeat(5,auto);gap:12px;min-width:0}
+ .relationship-studio .studio-perspective-body>.studio-detail-preview{display:grid;align-items:center;min-width:0}
+ .relationship-studio .studio-perspective-body>.studio-detail-preview .relationship-detail-header{margin:0;min-height:170px}
+}
+@media(max-width:850px){.relationship-studio .studio-perspective-body{display:grid;gap:12px;min-width:0}}
