@@ -18,3 +18,6 @@ Create column `folders` (large string/text, required, capacity at least 250000 U
 
 ## Later
 12.2 uploads/storage; 12.3 stable world/character and section-specific links (including inherited context from parent folders); 12.4 editor asset pickers; 12.5 migration; 12.6 reference tracking; 12.7 sharing and permissions. Public sharing must remain opt-in and allow withdrawal of artist-owned assets; define what happens to dependent references and explicitly licensed copies before release. Creator-owned starter assets are an optional later addition.
+
+## 12.1a — optional onboarding
+A bundled read-only example library uses illustrative Paradox/Ness folder names, not real account data or artwork. Contextual suggestions prefill the ordinary folder dialog; nothing is automatically created. Specialized asset purposes expose empty named slot previews. Artwork and custom purposes remain free-form. Slots are derived from purpose strings and currently contain no file references; actual assignment/upload is 12.2, editor integration 12.4. No schema change or public storage permissions are required. Model checks executed; browser acceptance pending.

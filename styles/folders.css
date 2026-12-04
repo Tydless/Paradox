@@ -32,3 +32,18 @@
 .asset-folder-dialog input[type=color]{height:32px;width:64px}
 .asset-folder-dialog .asset-folder-toolbar{justify-content:flex-end;margin:0}
 @media(max-width:700px){.asset-folder-layout{grid-template-columns:1fr}.asset-folder-tree{max-height:200px}.asset-folder-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
+
+/* 12.1a — optional guides and slot previews */
+.asset-folder-guide,.asset-folder-slot-section{border:1px solid #71536e;background:#25293280;padding:14px;margin-bottom:14px}
+.asset-folder-guide h3,.asset-folder-slot-section h3{margin:0 0 8px;color:#a8e4ef}
+.asset-folder-guide p,.asset-folder-slot-section p{margin:0 0 10px;font-size:13px}
+.asset-folder-suggestions{display:flex;flex-wrap:wrap;gap:8px}
+.asset-folder-suggestions .action{font-size:13px}
+.asset-folder-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.asset-folder-slot{display:flex;flex-direction:column;align-items:center;text-align:center;justify-content:center;min-height:110px;padding:8px;gap:6px;border:1px dashed #80607a;background:#20242b}
+.asset-folder-slot-symbol{font-size:25px;color:#25dde8}
+.asset-folder-slot small{font-size:11px;color:#a5a9b5}
+.asset-folder-dialog.asset-folder-example{width:min(760px,calc(100vw - 32px));max-height:85vh;overflow:auto;box-sizing:border-box}
+.asset-folder-example .asset-folder-toolbar{justify-content:space-between;margin-bottom:10px}
+.asset-folder-example .asset-folder-toolbar h3{margin:0}
+.asset-folder-dialog [hidden]{display:none!important}

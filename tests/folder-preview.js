@@ -11,5 +11,11 @@ tools.append(action('Load sample folders',async()=>{if(!confirm('Replace tempora
  const copy=assetFolderCopy(rows,'a',()=> 'copy'+(++counter));check('Recursive copy has new IDs and correct parent',copy.length===4&&copy[3].parentId===copy[2].id);
  check('Move to root',assetFolderMove(rows,'b',null)[1].parentId===null);try{assetFolderMove(rows,'a','b');check('Reject cyclic move',false)}catch{check('Reject cyclic move',true)}
  check('Recursive delete identifies descendants',assetFolderSubtree(rows,'a').size===2);try{assetFolderRead([...rows,{...rows[0]}]);check('Reject duplicate IDs',false)}catch{check('Reject duplicate IDs',true)}
- check('Empty library',assetFolderRead(null).length===0);result.textContent=logs.join('\n')
+ check('Empty library',assetFolderRead(null).length===0);check('Turnaround has four ordered slots',assetFolderSlots({category:'Asset',purpose:'Turnaround'}).map(s=>s[0]).join(',')==='front,side-left,side-right,back');
+ check('Relationship sprites include Happy, Sad and Angry', ['happy','sad','angry'].every(id=>assetFolderSlots({category:'Asset',purpose:'Relationship sprites'}).some(s=>s[0]===id)));
+ check('Artwork remains free-form',assetFolderSlots({category:'Asset',purpose:'Artwork'}).length===0);
+ check('Character defaults include Relationships',assetFolderSuggestions(rows[1]).some(s=>s[2]==='Relationships'));
+ check('Existing purpose suppresses duplicate suggestion',!assetFolderSuggestions(rows[1],[{parentId:'b',name:'Custom views',category:'Asset',purpose:'Turnaround'}]).some(s=>s[2]==='Turnaround'));
+ check('Example is separate from private data',assetFolderRead(assetFolderExample).length===7&&!memory.some(f=>f.id.startsWith('example-')));
+ result.textContent=logs.join('\n')
 }));
