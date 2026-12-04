@@ -294,21 +294,19 @@ function editor(row,initialArc='1',initialForm='normal'){
     editProfileArtwork(row,'1','normal',mount('artwork',artworkHost));
     mountInventory(row,'1','normal',panels.inventory,mount);
 
-    const relationshipHost=el('div'),relationshipSharedHost=el('div'),relationshipBack=action('← Relationships',()=>{relationshipSharedHost.hidden=true;relationshipHost.hidden=false;relationshipBack.hidden=true}),sharedHosts=new Map();
-    relationshipBack.hidden=true;relationshipSharedHost.hidden=true;
+    const relationshipHost=el('div'),sharedHosts=new Map();
     const relationshipMount=mount('relationships',relationshipHost);relationshipMount.portraitState=relationshipPortraitState;
-    relationshipMount.openShared=(target,mode='shared')=>{
-      if(saving)return;const key='relationship-shared/'+target.$id;
-      for(const host of sharedHosts.values())host.hidden=true;
+    relationshipMount.openShared=(target,slot)=>{
+      if(saving||!slot||typeof slot.append!=='function')return;const key='relationship-shared/'+target.$id;
       function load(host){
         host.replaceChildren();embeddedEditors.delete(key);
-        const context=mount(key,host);context.reload=()=>load(host);context.isSaving=()=>saving;context.initialMode=mode;host.editorContext=context;
+        const context=mount(key,host);context.reload=()=>load(host);context.isSaving=()=>saving;
         void editRelationshipShared(row,target,'1','normal',context)
       }
-      if(!sharedHosts.has(key)){const host=el('div');sharedHosts.set(key,host);relationshipSharedHost.append(host);load(host)}
-      sharedHosts.get(key).hidden=false;sharedHosts.get(key).editorContext?.showMode?.(mode);relationshipHost.hidden=true;relationshipSharedHost.hidden=false;relationshipBack.hidden=false;
+      if(!sharedHosts.has(key)){const host=el('div');sharedHosts.set(key,host);slot.append(host);load(host)}
+      else slot.append(sharedHosts.get(key));
     };
-    panels.relationships.append(relationshipBack,relationshipHost,relationshipSharedHost);
+    panels.relationships.append(relationshipHost);
     void editRelationshipOverview(row,'1','normal',relationshipMount);
   }else{for(const key of ['abilities','inventory','relationships'])panels[key].append(el('p','Save the character before configuring this section.'))}
   panels.misc.append(el('p','Additional character modules will be available here.'));
@@ -395,12 +393,12 @@ function editor(row,initialArc='1',initialForm='normal'){
     const dialog=el('dialog',undefined,'unified-editor-artwork-dialog'),artHost=el('div',undefined,'unified-editor-artwork-content');dialog.setAttribute('aria-label','Edit version artwork');dialog.append(action('Done — return to editor',()=>dialog.close()),artHost);dialog.addEventListener('cancel',e=>{e.preventDefault();dialog.close()});f.append(dialog);session.artworkDialog=dialog;editProfileArtwork(source,arc,form,mount('artwork',artHost));
     mountInventory(source,arc,form,contents.inventory,mount);
     if(!arcRelationshipHosts.has(arc)){
-      const wrap=el('div',undefined,'unified-version-host'),overview=el('div'),shared=el('div'),back=action('← Relationships',()=>{shared.hidden=true;overview.hidden=false;back.hidden=true}),cache=new Map();
-      back.hidden=true;shared.hidden=true;wrap.append(back,overview,shared);arcRelationshipHosts.set(arc,wrap);
+      const wrap=el('div',undefined,'unified-version-host'),overview=el('div'),cache=new Map();
+      wrap.append(overview);arcRelationshipHosts.set(arc,wrap);
       const rm={view,host:overview,portraitState:relationshipPortraitState,register:entry=>embeddedEditors.set(arc+':relationships',entry)};
-      rm.openShared=(other,mode='shared')=>{if(saving)return;const id=arc+':relationship-shared/'+other.$id;for(const host of cache.values())host.hidden=true;
-       function load(host){host.replaceChildren();embeddedEditors.delete(id);const ctx={view,host,register:entry=>embeddedEditors.set(id,entry),reload:()=>load(host),isSaving:()=>saving,initialMode:mode};host.editorContext=ctx;void editRelationshipShared(source,other,arc,'normal',ctx)}
-       if(!cache.has(id)){const host=el('div');cache.set(id,host);shared.append(host);load(host)}cache.get(id).hidden=false;cache.get(id).editorContext?.showMode?.(mode);overview.hidden=true;shared.hidden=false;back.hidden=false};
+      rm.openShared=(other,slot)=>{if(saving||!slot||typeof slot.append!=='function')return;const id=arc+':relationship-shared/'+other.$id;
+       function load(host){host.replaceChildren();embeddedEditors.delete(id);const ctx={view,host,register:entry=>embeddedEditors.set(id,entry),reload:()=>load(host),isSaving:()=>saving};void editRelationshipShared(source,other,arc,'normal',ctx)}
+       if(!cache.has(id)){const host=el('div');cache.set(id,host);slot.append(host);load(host)}else slot.append(cache.get(id))};
       void editRelationshipOverview(source,arc,'normal',rm);
     }
     contents.relationships.append(el('p','Relationships belong to this story arc and are shared across its forms.'));

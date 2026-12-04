@@ -343,8 +343,8 @@ function relationshipSaveTimeline(model,arc,targetId,blocks){
  pair.timeline=readBackstoryBlocks(blocks);
  relationshipSaveArcPair(model,arc,pair)
 }
-function relationshipTimelineContent(shared,arc){
- const content=backstoryVisualContent({backstoryBlocks:shared?.timeline},null,'Relationship event');
+function relationshipTimelineContent(shared,arc,makeImage=null){
+ const content=backstoryVisualContent({backstoryBlocks:shared?.timeline},makeImage,'Relationship event');
  if(!content)return null;
  const section=el('section',undefined,'relationship-timeline-section'),title=el('h3','Timeline');
  title.style.color=characterArcs.find(([id])=>id===arc)?.[2]||'#25dde8';
@@ -414,15 +414,19 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
   editIllustratedBackstory(owner,arc,'normal',{source:row,target,otherId,form})
  }));
  if(embedded){
-  const nav=flexBar();timelineHost=el('div',undefined,'unified-relationship-timeline');
-  const showTimeline=action('Timeline',()=>{sharedHost.hidden=true;timelineHost.hidden=false;showTimeline.disabled=true;showShared.disabled=false});
-  const showShared=action('Shared Content',()=>{sharedHost.hidden=false;timelineHost.hidden=true;showShared.disabled=true;showTimeline.disabled=false});nav.append(showShared,showTimeline);showShared.disabled=true;timelineHost.hidden=true;
-  timelineEditor.append(nav,timelineHost);embedded.showMode=mode=>{if(mode==='timeline')showTimeline.click();else showShared.click()};
-  editIllustratedBackstory(owner,arc,'normal',{source:row,target,otherId,form},{view,host:timelineHost,register:entry=>{timelineEntry=entry}});
+  body.classList.add('studio-shared-editor');
+  timelineHost=el('section',undefined,'unified-relationship-timeline studio-timeline-panel');
+  const timelineColumn=el('section',undefined,'studio-timeline-column');timelineColumn.append(el('h3','Timeline','studio-shared-title'),timelineHost);
+  const split=el('div',undefined,'studio-shared-columns');
+  sharedHost.append(el('h3','Dynamic','studio-shared-title'),arcCopy,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork','studio-shared-title'),el('p','The same description and gallery appear on both profiles in this arc only.','studio-shared-note'),workspaceField('Add illustrations',upload),list,spoilerLabel);
+  split.append(sharedHost,timelineColumn);body.append(split);
+  editIllustratedBackstory(owner,arc,'normal',{source:row,target,otherId,form},{view,host:timelineHost,compactTimeline:true,register:entry=>{timelineEntry=entry}});
+ }else{
+  body.append(el('h3',(relationshipPortraitRow(row,arc).name||'Character')+' & '+(relationshipPortraitRow(target,arc).name||'Character')+' · '+relationshipArcLabel(arc)),top);
+  sharedHost.append(arcCopy,spoilerLabel,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles in this arc only.'),workspaceField('Add illustrations',upload),list);
+  body.append(sharedHost,timelineEditor,bottom)
  }
- body.append(el('h3',(relationshipPortraitRow(row,arc).name||'Character')+' & '+(relationshipPortraitRow(target,arc).name||'Character')+' · '+relationshipArcLabel(arc)),top);
- sharedHost.append(arcCopy,spoilerLabel,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles in this arc only.'),workspaceField('Add illustrations',upload),list);
- if(embedded){body.append(timelineEditor,sharedHost,bottom);embedded.showMode?.(embedded.initialMode)}else body.append(sharedHost,timelineEditor,bottom);status.hidden=true;
+ status.hidden=true;
  function draw(){
   list.replaceChildren();
   draft.artwork.forEach((item,index)=>{
@@ -444,7 +448,7 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
   if(ownerId===row.$id)embedded.register({changed,collect:collectShared});
   else{
    const externalSave=action('Save shared record',()=>void persist());
-   body.prepend(el('p','This shared record is stored on the other character’s row. Save it here separately; the main character draft stays open. Existing database permissions still apply.','notice'),externalSave);
+   const saveRow=el('div',undefined,'studio-shared-external-save');saveRow.append(el('p','Shared record stored on the other profile. Save separately here.','studio-shared-note'),externalSave);body.append(saveRow);
    embedded.register({changed:()=>false,externalDirty:()=>busy||changed()});
   }
  }
@@ -855,7 +859,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
  choose.addEventListener('change',()=>{add.disabled=busy||!choose.value});
 
  // Unified relationship studio. All edits affect only the current arc's own draft.
- const studioHistory=[],studioRedo=[];
+ const studioHistory=[],studioRedo=[];let studioDetailMode='perspective';
  function snapshotStudio(){return {data:JSON.stringify(draft),files:new Map(pending),selected:selectedConnection}}
  function rememberStudio(){studioHistory.push(snapshotStudio());if(studioHistory.length>60)studioHistory.shift();studioRedo.length=0}
  function restoreStudio(snapshot){draft=readRelationshipOverview(JSON.parse(snapshot.data));pending.clear();for(const [id,file] of snapshot.files)pending.set(id,file);selectedConnection=snapshot.selected;mark();drawEntries()}
@@ -956,12 +960,14 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
   // Details: actual profile portraits/arrows; compact controls edit only this side.
   const selector=studioSelect('Selected relationship',connections.map(e=>[e.targetId,characters.find(c=>c.$id===e.targetId)?.name||'Unavailable character']),selectedConnection,v=>{selectedConnection=v;studioHistory.length=0;studioRedo.length=0;drawEntries()});
   const selectRow=el('div',undefined,'studio-detail-select');selectRow.append(el('span','Selected relationship'),selector);entries.append(selectRow);
-  const sub=el('div',undefined,'studio-subtabs');for(const [id,label] of [['perspective','Perspective'],['shared','Shared Content'],['timeline','Timeline']]){const btn=action(label,()=>{if(id==='perspective')return;if(target)embedded.openShared(target,id)});btn.disabled=!target;btn.setAttribute('aria-pressed',String(id==='perspective'));sub.append(btn)}entries.append(sub);
+  const editPortrait=action('Edit Portrait',()=>openPortrait(editPortrait));editPortrait.classList.add('studio-global-portrait-button');selectRow.insertBefore(editPortrait,selector);
+  const sub=el('div',undefined,'studio-subtabs');for(const [id,label] of [['perspective','Perspective'],['shared','Shared Content']]){const btn=action(label,()=>{if(studioDetailMode!==id){studioDetailMode=id;drawEntries()}});btn.disabled=!target;btn.setAttribute('aria-pressed',String(id===studioDetailMode));sub.append(btn)}entries.append(sub);
   if(!target||!selected){entries.append(el('p','Add a relationship in Overview Layout first.'));return}
+  if(studioDetailMode==='shared'){const sharedSlot=el('div',undefined,'studio-shared-slot');entries.append(sharedSlot);embedded.openShared(target,sharedSlot);return}
   if(!entry){entries.append(action('Set your perspective',()=>studioChange(()=>{const {incoming,...own}=selected;draft.entries.push(own)})));return}
   const live=el('div',undefined,'studio-detail-preview'),reverse=relationshipReverse(target,row.$id,arc);
   function refresh(){const render=renderRelationshipDetail(row,target,entry,arc,null,()=>{},()=>{},{animation:true,editorPreview:true,libraryConfig:{...draft,portraitSettings:globalPortrait.value},pending:new Map([...pending,...globalPortrait.files])});const head=render.shell.querySelector('.relationship-detail-header');if(head){const ownPortrait=head.firstElementChild?.querySelector('.relationship-portrait-button');if(ownPortrait){ownPortrait.classList.add('studio-editable-portrait');ownPortrait.tabIndex=0;ownPortrait.setAttribute('role','button');ownPortrait.setAttribute('aria-label','Change Portrait');ownPortrait.append(el('span','Change Portrait','relationship-profile-tooltip'));ownPortrait.addEventListener('click',()=>openPortrait(ownPortrait));ownPortrait.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();openPortrait(ownPortrait)}})}live.replaceChildren(head)}}
-  detailRefresh=refresh;refresh();entries.append(live);const editPortrait=action('Edit Portrait',()=>openPortrait(editPortrait));editPortrait.classList.add('studio-global-portrait-button');selectRow.insertBefore(editPortrait,selector);
+  detailRefresh=refresh;refresh();entries.append(live);
   const controls=el('div',undefined,'studio-detail-controls'),types=['Friends','Best friends','Rivals','Enemies','Interested','Crush','Lovers','Complicated','Family','Acquaintances'];const type=studioColoredSelect('Relationship type',[['','Not specified',relationshipTypeColor('')],...types.map(t=>[t,t,relationshipTypeColor(t)]),['__custom','Custom…',relationshipTypeColor('')]],types.includes(entry.status)?entry.status:entry.status?'__custom':'',v=>{if(v==='__custom'){custom.hidden=false;custom.focus()}else{custom.hidden=true;studioChange(()=>entry.status=v,false)}}),custom=el('input');custom.maxLength=120;custom.placeholder='Custom relationship type';custom.value=entry.status;custom.hidden=type.value!=='__custom';custom.addEventListener('input',()=>{entry.status=custom.value;mark()});
   const mood=studioColoredSelect('Emotion',relationshipMoods.map(([id,label,symbol,tint])=>[id,(symbol?symbol+' ':'')+label,tint]),entry.mood,v=>studioChange(()=>relationshipSelectMood(entry,v),false));controls.append(type,mood,custom);entries.append(controls);
   const meterTools=el('div',undefined,'studio-meter-tools'),meterList=el('div',undefined,'studio-meter-list');function openPortrait(anchor){
