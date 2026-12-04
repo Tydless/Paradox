@@ -262,3 +262,15 @@
 .relationship-studio .studio-frame-color-row :disabled{opacity:.45}
 .relationship-studio .studio-portrait-asset-status{font-size:11px;color:#b1bac8}
 .relationship-studio .studio-portrait-motion{font-size:12px;line-height:1.4}
+
+/* 11.2g3f — overview-only repeating positional palette. */
+.relationship-studio .studio-scene .relationship-overview-right>h2{position:relative;padding-inline:38px}
+.relationship-studio .studio-scheme-button{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:29px;height:29px;border:1px solid #a57796;border-radius:50%;padding:0!important;background:conic-gradient(#e9bd65 0deg 120deg,#e77bcf 120deg 240deg,#25dde8 240deg 360deg);color:#242729;font-size:16px;line-height:1}
+.relationship-studio .studio-scheme-button:hover,.relationship-studio .studio-scheme-button:focus-visible{outline:2px solid #e19bbd;outline-offset:2px}
+.relationship-studio .studio-scheme-swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.relationship-studio .studio-scheme-swatches label{display:grid;justify-items:center;gap:4px;font-size:12px}
+.relationship-studio .studio-scheme-swatches input[type=color]{width:100%;height:34px;min-height:0;padding:2px}
+.relationship-studio .studio-scheme-message{color:#f0a3b3;font-size:11px;margin:0}
+.relationship-studio .studio-scheme-fields .studio-portrait-hint{margin:0;font-size:11px}
+.relationship-studio .studio-scene .relationship-list-row{border-color:color-mix(in srgb,var(--relationship-color) 45%,#35303c)}
+.relationship-studio .studio-scene .relationship-list-row.selected,.relationship-studio .studio-scene .relationship-list-row:hover,.relationship-studio .studio-scene .relationship-list-row:focus-visible{border-color:var(--relationship-color)}
