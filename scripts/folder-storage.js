@@ -1,0 +1,40 @@
+'use strict';
+/* 12.2b — private Appwrite library. Dedicated bucket; no existing artwork changes. */
+const assetLibraryBucket='/storage/buckets/asset_library/files';
+function assetLibraryManifest(raw){
+ const list=typeof raw==='string'?JSON.parse(raw):raw;
+ if(!Array.isArray(list)||list.length>folderAssetCountLimit)throw Error('Invalid asset manifest.');
+ const files=new Map();
+ return list.map(a=>{
+  if(!a||!assetFolderId(a.id)||!assetFolderId(a.fileId)||!(a.folderId===null||assetFolderId(a.folderId))||!(a.slot===null||typeof a.slot==='string')||!folderAssetTypes.has(a.type)||!Number.isInteger(a.size)||a.size<=0||a.size>folderAssetMaxBytes||!Number.isInteger(a.width)||!Number.isInteger(a.height)||a.width<1||a.height<1||a.width*a.height>40000000)throw Error('Invalid saved asset.');
+  let file=files.get(a.fileId);if(file&&(file.type!==a.type||file.size!==a.size))throw Error('Conflicting file metadata.');
+  if(!file){file=Object.freeze({remoteId:a.fileId,type:a.type,size:a.size});files.set(a.fileId,file)}
+  return {id:a.id,name:folderAssetName(a.name),folderId:a.folderId,slot:a.slot,width:a.width,height:a.height,file}
+ })
+}
+function assetLibrarySerialize(entries,ids){
+ return JSON.stringify(entries.map(a=>({id:a.id,name:a.name,folderId:a.folderId,slot:a.slot,width:a.width,height:a.height,fileId:a.file.remoteId||ids.get(a.file),type:a.file.type,size:a.file.size})))
+}
+function assetLibraryStore(user,api={request:(...args)=>request(...args),file:(...args)=>artworkRequest(...args),guard:()=>authorized?.$id===user,id:()=>crypto.randomUUID()}){
+ const base=workspaceBase+'asset_folders/rows',path=base+'/'+encodeURIComponent(user),permissions=['read','update','delete'].map(p=>p+'("user:'+user+'")');
+ let row=null,entries=[],stale=true;
+ function guard(){if(!api.guard())throw Error('Account changed.')}
+ function readRow(r){
+  if(!r||r.$id!==user||!Object.hasOwn(r,'assets')||!Array.isArray(r.$permissions)||r.$permissions.length!==permissions.length||!permissions.every(p=>r.$permissions.includes(p)))throw Error('Private asset table is not configured correctly. See the 12.2b setup guide.');
+  const folders=assetFolderRead(r.folders),items=assetLibraryManifest(r.assets??'[]');folderAssetModel().restore(items,folders);return {folders,items}
+ }
+ function adopt(r){const value=readRow(r);row=r;entries=value.items;stale=false;return value.folders}
+ async function fresh(){guard();if(stale||!row)throw Error('Refresh the library before making changes.');const r=await api.request(path);guard();readRow(r);if(r.$updatedAt!==row.$updatedAt||r.folders!==row.folders||r.assets!==row.assets){stale=true;throw Error('Library changed in another tab. Refresh before editing.')}return r}
+ async function patch(data){await fresh();try{const next=await api.request(path,'PATCH',{data});guard();return adopt(next)}catch(e){stale=true;throw Error('Save could not be confirmed. Refresh the library before retrying. '+(e.message||''))}}
+ return {entries:()=>entries.map(a=>({...a})),
+ async load(){guard();stale=true;let r;try{r=await api.request(path)}catch(e){if(e.status!==404)throw e;guard();try{r=await api.request(base,'POST',{rowId:user,data:{folders:'[]',assets:'[]'},permissions})}catch(err){if(err.status!==409)throw err;r=await api.request(path)}}guard();return adopt(r)},
+ async save(folders){const valid=assetFolderRead(folders);folderAssetModel().restore(entries,valid);const json=JSON.stringify(valid);if(new TextEncoder().encode(json).length>250000)throw Error('Folder metadata limit exceeded.');return patch({folders:json})},
+ async saveAssets(next,folders){await fresh();folderAssetModel().restore(next,folders);const ids=new Map();let uploaded=0;
+  try{
+   for(const a of next){const f=a.file;if(f.remoteId||ids.has(f))continue;guard();if(!(f instanceof Blob))throw Error('Missing local image bytes.');const fileId=api.id(),data=new FormData();data.append('fileId',fileId);data.append('file',f,f.name||'image');for(const p of permissions)data.append('permissions[]',p);const response=await api.file(assetLibraryBucket,'POST',data);const saved=await response.json();guard();if(saved.$id!==fileId||saved.sizeOriginal!==f.size||saved.mimeType!==f.type||!Array.isArray(saved.$permissions)||saved.$permissions.length!==permissions.length||!permissions.every(p=>saved.$permissions.includes(p)))throw Error('Uploaded file metadata or permissions did not match.');ids.set(f,fileId);uploaded++}
+   const json=assetLibrarySerialize(next,ids);if(new TextEncoder().encode(json).length>250000)throw Error('Asset metadata limit exceeded.');await patch({assets:json});return entries.map(a=>({...a}))
+  }catch(e){stale=true;throw Error((e.message||'Asset save failed.')+(uploaded?' Uploaded files may remain privately stored until cleanup.':'')+' Refresh before retrying.')}
+ },
+ async readImage(file){guard();if(!assetFolderId(file.remoteId))throw Error('Invalid file reference.');const response=await api.file(assetLibraryBucket+'/'+encodeURIComponent(file.remoteId)+'/view');const blob=await response.blob();guard();if(blob.type!==file.type||blob.size!==file.size)throw Error('Unexpected image response.');return blob}
+ }
+}
