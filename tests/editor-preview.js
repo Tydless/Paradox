@@ -133,6 +133,24 @@
    check('Both version drafts saved',saved.age==='23 years old'&&model.arcs['2'].normal.age==='25 years old');
    check('Transformation inheritance resolves after saving',resolveCharacterVariant(saved,model,'1','chaos-form').age==='23 years old');
    check('Other sample rows unchanged',writes.every(w=>w.id==='a-ness'));
+   // Reset must discard both ownership types without writing or deleting shared records.
+   openEditor();await wait(()=>!!button('Save character')&&!button('Save character').disabled);button('Relationships').click();await wait(()=>!!button('Relationship Detail Layout'));button('Relationship Detail Layout').click();await wait(()=>!!main.querySelector('.studio-detail-select select'));button('Shared Content').click();
+   const sharedSelect=()=>main.querySelector('.studio-detail-select select'),sharedText=()=>main.querySelector('.studio-shared-slot textarea'),sharedSlot=()=>main.querySelector('.studio-shared-slot');
+   const selectShared=async id=>{choose(sharedSelect(),id);await wait(()=>!!sharedText());};
+   await selectShared('z-antihero');const originalLocal=sharedText().value;input(sharedText(),'Unsaved local shared draft');sharedSlot().querySelector('.studio-add-event').click();
+   const fileInput=sharedSlot().querySelector('input[aria-label="Add relationship artwork"]'),data=new DataTransfer();data.items.add(new File(['sample'],'reset-test.png',{type:'image/png'}));fileInput.files=data.files;fileInput.dispatchEvent(new Event('change',{bubbles:true}));
+   await selectShared('0-rival');const originalExternal=sharedText().value;input(sharedText(),'Unsaved external shared draft');
+   const beforeResetWrites=writes.length,beforeResetFiles=files.size,confirmOriginal=window.confirm;let prompted='';
+   try{window.confirm=message=>{prompted=message;return false};button('Reset Current Content').click();check('Cancelling reset retains shared draft',sharedText().value==='Unsaved external shared draft'&&prompted.includes('Unsaved shared'));
+    window.confirm=message=>{prompted=message;return true};button('Reset Current Content').click();
+   }finally{window.confirm=confirmOriginal}
+   check('Reset requires confirmation, not a preliminary save',prompted.includes('Unsaved shared')&&writes.length===beforeResetWrites&&files.size===beforeResetFiles);
+   await wait(()=>!!sharedSelect()?.querySelector('option[value="z-antihero"]')&&!!sharedText());await selectShared('z-antihero');
+   check('Reset discards cached own-row shared draft and pending artwork/timeline',sharedText().value===originalLocal&&sharedSlot().querySelectorAll('.backstory-editor-card').length===1&&!sharedSlot().querySelector('.relationship-shared-editor-preview'));
+   await selectShared('0-rival');check('Reset discards cached other-row shared draft',sharedText().value===originalExternal);
+   const savedLocalPairs=JSON.stringify(readCharacterVersions(rows.get('a-ness')).relationshipPairs),savedOtherPairs=JSON.stringify(readCharacterVersions(rows.get('0-rival')).relationshipPairs);
+   button('Save character').click();await wait(()=>writes.length>beforeResetWrites);
+   check('Saving reset retains saved shared records on both rows',JSON.stringify(readCharacterVersions(rows.get('a-ness')).relationshipPairs)===savedLocalPairs&&JSON.stringify(readCharacterVersions(rows.get('0-rival')).relationshipPairs)===savedOtherPairs&&writes.slice(beforeResetWrites).every(w=>w.id==='a-ness')&&files.size===beforeResetFiles);
    openEditor();log.textContent=results.join('\n')+'\nFinished. The editor is open with the saved sample changes.';
   }catch(e){log.textContent=results.join('\n')+'\nStopped: '+e.message;status.textContent='Smoke test stopped. The sample data is safe; inspect the result.'}
   finally{running=false;$('test-smoke').disabled=false}

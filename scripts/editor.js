@@ -417,8 +417,12 @@ function editor(row,initialArc='1',initialForm='normal'){
   const resetButton=action('Reset Current Content',()=>{
    if(saving||lifeModel.invalid)return;const base=activeArc==='1'&&activeForm==='normal',key=activeArc+'/'+activeForm,entry=embeddedEditors.get((base?'':key+':')+activeTab);
    const relationshipKey=activeArc==='1'?'relationships':activeArc+':relationships',resetter=activeTab==='relationships'?embeddedEditors.get(relationshipKey):entry;
-   if(activeTab==='relationships'&&[...embeddedEditors.entries()].some(([id,item])=>id.includes('relationship-shared/')&&(item.changed()||item.externalDirty?.()))){alert('Save or cancel shared relationship drafts first.');return}
-   if(!confirm('Reset '+sections.find(([id])=>id===activeTab)[1]+' in this '+(activeTab==='relationships'?'arc (own perspectives only; shared records are retained)':'version')+'? Changes apply only on Save. Required name, global tags and arc-wide life status are retained.'))return;
+   const sharedPrefix=(activeArc==='1'?'':activeArc+':')+'relationship-shared/';
+   const sharedDrafts=activeTab==='relationships'?[...embeddedEditors.entries()].filter(([id])=>id.startsWith(sharedPrefix)).map(([,item])=>item):[];
+   if(sharedDrafts.some(item=>item.isBusy?.())){alert('A shared relationship save is in progress. Try resetting after it completes.');return}
+   const unsavedShared=sharedDrafts.filter(item=>item.changed()||item.externalDirty?.());
+   if(!confirm('Reset '+sections.find(([id])=>id===activeTab)[1]+' in this '+(activeTab==='relationships'?'arc (own perspectives only; saved shared records are retained)':'version')+'? Changes apply only on Save. Required name, global tags and arc-wide life status are retained.'+(unsavedShared.length?' Unsaved shared descriptions, artwork and timeline changes in this arc will also be discarded. Other arcs are not affected.':'')))return;
+   for(const item of unsavedShared)item.discard?.();
    if(base){if(activeTab==='core'){for(const id of ['nickname','pronouns','age','description','appearance','notes'])controls[id].value='';race.value='';lifeModel.arcs['1'].race=null;lifeChanged=true;gender.reset();pointsEditor.reset()}else if(activeTab==='personality'){controls.personality.value='';personalityEditor.reset();emotion.reset()}else if(activeTab==='backstory')controls.backstory.value='';else if(activeTab==='abilities')controls.abilities.value=''}else versionSessions.get(key)?.resetFields?.(activeTab);
    resetter?.reset?.();lifeChanged=true;status.hidden=false;status.textContent='Current content reset in draft. Save to apply, or Cancel to discard.';
   });resetButton.classList.add('editor-reset-content');

@@ -445,11 +445,12 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
  }
  const changed=()=>dirty||!!timelineEntry?.changed();
  if(embedded){
-  if(ownerId===row.$id)embedded.register({changed,collect:collectShared});
+  const discard=()=>{if(busy)return;pending.clear();embedded.reload()};
+  if(ownerId===row.$id)embedded.register({changed,collect:collectShared,discard,isBusy:()=>busy});
   else{
    const externalSave=action('Save shared record',()=>void persist());
    const saveRow=el('div',undefined,'studio-shared-external-save');saveRow.append(el('p','Shared record stored on the other profile. Save separately here.','studio-shared-note'),externalSave);body.append(saveRow);
-   embedded.register({changed:()=>false,externalDirty:()=>busy||changed()});
+   embedded.register({changed:()=>false,externalDirty:()=>busy||changed(),discard,isBusy:()=>busy});
   }
  }
  async function persist(){
