@@ -33,3 +33,6 @@ Cancel returns to the left, Create/Save to the right, with the existing wide sep
 
 ## 12.1e — repeatable Character suggestion
 Uncategorized Characters groups offer a permanent + Character template. It opens the normal creation dialog with an empty name, Character category, and default green color. It remains available after any number of character folders have been created. Other suggestions still suppress duplicates. Four model checks passed; browser acceptance pending.
+
+## 12.2a — offline image asset management
+The offline preview alone instantiates the asset controller. It supports PNG/JPEG/WebP/GIF decoding, batch upload, drop zones, one image per named slot, unassigned extra images, preview, rename, move, slot reassignment, replacement, copy and removal. Stable IDs survive rename/move/replace. Copies share the same in-memory File object and receive a new asset ID. Session cap 100 MiB / 500 records, per-file cap 5 MiB / 40 megapixels; reported storage counts unique File objects, not network or disk use. Folder deletion or incompatible purpose changes are blocked until affected assets are moved or unassigned. Folder copies remain structure-only. The sample reset clears disposable images; browser reload discards all sample data. No online storage, public sharing, existing artwork changes or Appwrite mutations. Browser acceptance pending.

@@ -5,8 +5,9 @@ function workspaceField(label,control){const wrap=el('label',label,'workspace-fi
 let memory=[];
 const store={async load(){return assetFolderRead(memory)},async save(rows){memory=assetFolderRead(rows);return assetFolderRead(memory)}};
 const host=document.getElementById('folder-preview'),tools=document.getElementById('preview-tools'),result=document.getElementById('preview-results');
-const app=mountAssetFolders(host,store);
-tools.append(action('Load sample folders',async()=>{if(!confirm('Replace temporary folder data?'))return;memory=[{id:'world',parentId:null,name:'Paradox',color:'#e19bbd',category:'World',purpose:''},{id:'ness',parentId:'world',name:'Ness',color:'#25dde8',category:'Character',purpose:''},{id:'sprites',parentId:'ness',name:'Relationship Sprites',color:'#e9bd65',category:'Asset',purpose:'Sprites'},{id:'art',parentId:'ness',name:'Artworks',color:'#bca0ff',category:'None',purpose:''}];await app.reload()}),action('Run folder model checks',()=>{
+const assets=folderAssetController();
+const app=mountAssetFolders(host,store,()=>true,assets);
+tools.append(action('Load sample folders',async()=>{if(app.isBusy()||!confirm('Replace temporary folders and images?'))return;assets.reset();memory=[{id:'world',parentId:null,name:'Paradox',color:'#e19bbd',category:'World',purpose:''},{id:'ness',parentId:'world',name:'Ness',color:'#25dde8',category:'Character',purpose:''},{id:'sprites',parentId:'ness',name:'Relationship Sprites',color:'#e9bd65',category:'Asset',purpose:'Sprites'},{id:'art',parentId:'ness',name:'Artworks',color:'#bca0ff',category:'None',purpose:''}];await app.reload()}),action('Run folder model checks',()=>{
  const rows=assetFolderRead([{id:'a',parentId:null,name:'A',color:'#25dde8',category:'World'},{id:'b',parentId:'a',name:'B',color:'#ffffff',category:'Character'}]);let counter=0,logs=[];function check(name,ok){logs.push((ok?'PASS: ':'FAIL: ')+name)}
  const copy=assetFolderCopy(rows,'a',()=> 'copy'+(++counter));check('Recursive copy has new IDs and correct parent',copy.length===4&&copy[3].parentId===copy[2].id);
  check('Move to root',assetFolderMove(rows,'b',null)[1].parentId===null);try{assetFolderMove(rows,'a','b');check('Reject cyclic move',false)}catch{check('Reject cyclic move',true)}
@@ -30,5 +31,14 @@ tools.append(action('Load sample folders',async()=>{if(!confirm('Replace tempora
  check('Characters group offers Character template',assetFolderSuggestions(characterGroup)[0]?.[1]==='Character');
  check('Character template remains available after creating characters',assetFolderSuggestions(characterGroup,[{parentId:'g',name:'Character',category:'Character',purpose:''}])[0]?.[4]===true);
  check('Artwork named Characters remains free-form',assetFolderSuggestions({id:'g',name:'Characters',category:'Asset',purpose:'Artwork'}).length===0);
+ const fixtureFolders=[{id:'turn',category:'Asset',purpose:'Turnaround'},{id:'art',category:'Asset',purpose:'Artwork'}],file={type:'image/png',size:1024},img={file,name:'test.png',width:32,height:32};
+ const lib=folderAssetModel(()=> 'asset'+(++counter));lib.add([img],'turn','front',fixtureFolders);const id=lib.list()[0].id;
+ check('Asset added to named slot',lib.list()[0].slot==='front');try{lib.add([img],'turn','front',fixtureFolders);check('Duplicate slot rejected',false)}catch{check('Duplicate slot rejected',true)}
+ lib.copy(id,fixtureFolders);check('Copy uses new ID and shares original bytes',lib.count()===2&&lib.usage()===1024&&lib.list()[1].slot===null&&lib.list()[1].id!==id);
+ lib.edit(id,{name:'Renamed',folderId:'art',slot:null},fixtureFolders);check('Move and rename preserve ID',lib.list()[0].id===id&&lib.list()[0].name==='Renamed'&&lib.list()[0].folderId==='art');
+ lib.replace(id,{file:{type:'image/webp',size:512},width:64,height:64},fixtureFolders);check('Replace preserves ID and updates bytes',lib.list()[0].id===id&&lib.usage()===1536);
+ try{lib.validateFolders([fixtureFolders[0]]);check('Prevent deleting occupied folder',false)}catch{check('Prevent deleting occupied folder',true)}
+ lib.remove(id,fixtureFolders);check('Remove preserves copied asset',lib.count()===1&&lib.usage()===1024);
+ try{lib.validateFolders([{id:'turn',category:'Asset',purpose:'Artwork'}]);check('Unassigned asset remains valid after purpose change',true)}catch{check('Unassigned asset remains valid after purpose change',false)}
  result.textContent=logs.join('\n')
 }));
