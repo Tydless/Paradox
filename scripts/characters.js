@@ -220,9 +220,9 @@ function emotionSheetEditor(value,onChange){
 
 const formContentSections=['personality','backstory','abilities','inventory'];
 function readFormContentModes(value){const out={};for(const key of formContentSections){if(['inherit','custom','empty'].includes(value?.[key]))out[key]=value[key]}return out}
-const formCoreFields=['nickname','pronouns','age','description','appearance','notes','gender','appearancePoints','basicPoints'];
+const formCoreFields=['nickname','pronouns','age','race','description','appearance','notes','gender','appearancePoints','basicPoints'];
 function readFormCoreModes(value){const out={};for(const key of formCoreFields){if(['inherit','custom','empty'].includes(value?.[key]))out[key]=value[key]}return out}
-function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'gender','portraitId','profilePoints',...turnaroundImageViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId),backstoryBlocks:readBackstoryBlocks(row?.backstoryBlocks),abilityEntries:readAbilities(row?.abilityEntries),inventory:readInventory(row?.inventory)}}
+function variantData(row){return {...Object.fromEntries([...fields.filter(([k])=>k!=='name').map(([k])=>k),'race','gender','portraitId','profilePoints',...turnaroundImageViews.map(([k])=>k)].map(k=>[k,typeof row?.[k]==='string'?row[k]:null])),profileArtwork:readProfileArtwork(row?.profileArtwork),emotionSheetId:validEmotionSheetId(row?.emotionSheetId),backstoryBlocks:readBackstoryBlocks(row?.backstoryBlocks),abilityEntries:readAbilities(row?.abilityEntries),inventory:readInventory(row?.inventory)}}
 
 function readCharacterVersions(row){
  const fallback={arcs:{'1':{enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'}},defaultArc:'1'};
@@ -234,7 +234,7 @@ function readCharacterVersions(row){
    const a=p.arcs[id];if(!a)continue;
    if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
    const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data),contentModes:readFormContentModes(f.contentModes),coreModes:readFormCoreModes(f.coreModes)}});
-   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks),abilityEntries:readAbilities(a.abilityEntries),inventory:readInventory(a.inventory),rightSideViewId:validEmotionSheetId(a.rightSideViewId)}:{})}
+   arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks),abilityEntries:readAbilities(a.abilityEntries),inventory:readInventory(a.inventory),rightSideViewId:validEmotionSheetId(a.rightSideViewId),race:typeof a.race==='string'?a.race.slice(0,150):null}:{})}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
   return {arcs,defaultArc:arcs[p.defaultArc]?.enabled?p.defaultArc:first[0],relationshipOverview:readRelationshipOverview(p.relationshipOverview),relationshipPairs:readRelationshipPairs(p.relationshipPairs,'1'),relationshipArcOverviews:readRelationshipArcOverviews(p.relationshipArcOverviews),relationshipArcPairs:readRelationshipArcPairs(p.relationshipArcPairs)}
@@ -242,7 +242,7 @@ function readCharacterVersions(row){
 }
 function resolveCharacterVariant(row,v,arc,form='normal'){
  const a=v.arcs[arc];if(!a?.enabled)return row;
- const selected=a.forms.find(f=>f.id===form),data=selected?.data||a.normal||{};const resolved={...row,...data,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),backstoryBlocks:readBackstoryBlocks(arc==='1'&&form==='normal'?a.backstoryBlocks:data.backstoryBlocks),abilityEntries:readAbilities(arc==='1'&&form==='normal'?a.abilityEntries:data.abilityEntries),inventory:readInventory(arc==='1'&&form==='normal'?a.inventory:data.inventory),rightSideViewId:validEmotionSheetId(arc==='1'&&form==='normal'?a.rightSideViewId:data.rightSideViewId),lifeStatus:validLifeStatus(a.lifeStatus)};
+ const selected=a.forms.find(f=>f.id===form),data=selected?.data||a.normal||{};const resolved={...row,...data,race:arc==='1'&&form==='normal'?a.race??null:data.race??null,profileArtwork:readProfileArtwork(arc==='1'&&form==='normal'?a.profileArtwork:data.profileArtwork),emotionSheetId:validEmotionSheetId(arc==='1'&&form==='normal'?a.emotionSheetId:data.emotionSheetId),backstoryBlocks:readBackstoryBlocks(arc==='1'&&form==='normal'?a.backstoryBlocks:data.backstoryBlocks),abilityEntries:readAbilities(arc==='1'&&form==='normal'?a.abilityEntries:data.abilityEntries),inventory:readInventory(arc==='1'&&form==='normal'?a.inventory:data.inventory),rightSideViewId:validEmotionSheetId(arc==='1'&&form==='normal'?a.rightSideViewId:data.rightSideViewId),lifeStatus:validLifeStatus(a.lifeStatus)};
  if(selected){const modes=readFormContentModes(selected.contentModes),normal=resolveCharacterVariant(row,v,arc,'normal');
   const core=readFormCoreModes(selected.coreModes);
   for(const key of formCoreFields.filter(k=>!k.endsWith('Points'))){if(core[key]==='inherit')resolved[key]=normal[key]??null;else if(core[key]==='empty')resolved[key]=null}
@@ -517,7 +517,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   let tags=[],tagFailed=false;const openSections=new Set();let disposeAdaptive=()=>{};
   function draw(){if(!alive(view,user))return;disposeAdaptive();const row=resolveCharacterVariant(original,versions,arc,form),a=versions.arcs[arc];body.replaceChildren();
   const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
-  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));
+  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));const more=el('details',undefined,'profile-more-menu'),summary=el('summary','⋯','action');summary.setAttribute('aria-label','Character actions');more.append(summary,characterDeleteButton(original,view,user));edit.append(more);toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));
   const header=el('div',undefined,'profile-identity');
   if(row.portraitId){const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
   const identity=el('div',undefined,'profile-name-block'),nameLine=el('div',undefined,'profile-name-line');nameLine.append(el('h1',row.name||'Unnamed'));
@@ -528,8 +528,8 @@ async function openCharacter(id,requestedArc,requestedForm){
   let viewer=null;const hasArtwork=turnaroundImageViews.some(([key])=>!!row[key])||a.forms.length>0;if(hasArtwork){viewer=turnaroundViewer(row);const buttons=characterFormButtons(a,form,id=>{form=id;draw()});if(buttons)viewer.querySelector('.profile-illustration').append(buttons);layout.append(viewer);layout.classList.add('with-art')}
   const details=el('div',undefined,'profile-details');
   const facts=el('div',undefined,'profile-facts');
-  const gender=genderBadge(row.gender);if(gender){gender.style.gridArea='gender';facts.append(gender)}else facts.classList.add('no-gender');
-  for(const [key,label] of [['pronouns','Pronouns'],['age','Age']])if(row[key]){const fact=el('div',undefined,'profile-fact');fact.style.gridArea=key;fact.append(el('span',label),el('strong',row[key]));facts.append(fact)}
+  const gender=genderBadge(row.gender);if(gender||row.pronouns){const disclosure=el('details',undefined,'profile-gender-disclosure'),toggle=el('summary');toggle.setAttribute('aria-label','Show gender and pronouns');toggle.append(gender||el('span','?'));disclosure.append(toggle,el('div',(genderOptions.find(([key])=>key===row.gender)?.[1]||'Not specified')+(row.pronouns?' — '+row.pronouns:''),'profile-gender-popover'));disclosure.style.gridArea='gender';facts.append(disclosure)}else facts.classList.add('no-gender');facts.classList.add('profile-facts-race');
+  for(const [key,label] of [['age','Age'],['race','Race']]){const fact=el('div',undefined,'profile-fact');fact.style.gridArea=key;fact.append(el('span',label),el('strong',row[key]||'Not specified'));facts.append(fact)}
   const lifeBadge=lifeStatusBadge(row.lifeStatus);lifeBadge.style.gridArea='life';facts.append(lifeBadge);details.append(facts);
   const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);
   for(const key of ['personality','backstory','abilities','inventory','relationships','notes']){

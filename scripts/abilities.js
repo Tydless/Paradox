@@ -51,7 +51,7 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
  const back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid||!target||!a?.enabled){body.append(el('p','Stored version data cannot be edited safely.'),action('Back to profile',back));return}
  let entries=readAbilities(target.abilityEntries),notes=String((base?row.abilities:target.abilities)??''),dirty=false,busy=false;
- const pending=new Map(),list=el('div',undefined,'ability-editor-list'),status=el('p','','notice'),top=flexBar(),bottom=flexBar();
+ const pending=new Map(),list=el('div',undefined,'ability-editor-list'+(embedded?' editor-ability-grid':'')),status=el('p','','notice'),top=flexBar(),bottom=flexBar();
  status.hidden=true;status.setAttribute('role','status');
  const report=t=>{status.hidden=false;status.textContent=t};
  const mark=()=>{dirty=true;status.hidden=true};

@@ -404,12 +404,12 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
   const nav=flexBar();timelineHost=el('div',undefined,'unified-relationship-timeline');
   const showTimeline=action('Timeline',()=>{sharedHost.hidden=true;timelineHost.hidden=false;showTimeline.disabled=true;showShared.disabled=false});
   const showShared=action('Shared Content',()=>{sharedHost.hidden=false;timelineHost.hidden=true;showShared.disabled=true;showTimeline.disabled=false});nav.append(showShared,showTimeline);showShared.disabled=true;timelineHost.hidden=true;
-  timelineEditor.append(nav,timelineHost);
+  timelineEditor.append(nav,timelineHost);embedded.showMode=mode=>{if(mode==='timeline')showTimeline.click();else showShared.click()};
   editIllustratedBackstory(owner,arc,'normal',{source:row,target,otherId,form},{view,host:timelineHost,register:entry=>{timelineEntry=entry}});
  }
  body.append(el('h3',(relationshipPortraitRow(row,arc).name||'Character')+' & '+(relationshipPortraitRow(target,arc).name||'Character')+' · '+relationshipArcLabel(arc)),top);
  sharedHost.append(arcCopy,spoilerLabel,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles in this arc only.'),workspaceField('Add illustrations',upload),list);
- if(embedded)body.append(timelineEditor,sharedHost,bottom);else body.append(sharedHost,timelineEditor,bottom);status.hidden=true;
+ if(embedded){body.append(timelineEditor,sharedHost,bottom);embedded.showMode?.(embedded.initialMode)}else body.append(sharedHost,timelineEditor,bottom);status.hidden=true;
  function draw(){
   list.replaceChildren();
   draft.artwork.forEach((item,index)=>{
@@ -577,7 +577,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
  if(!authorized)return;const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit relationships'),model=readCharacterVersions(row),back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid){body.append(el('p','Stored character version data could not be read safely.'),action('Back',back));return}
  let draft=relationshipArcOverview(model,arc);const pending=new Map();
- let dirty=false,busy=false,characters=[];
+ let dirty=false,busy=false,characters=[],selectedConnection='',relationshipMode='overview';
  const status=el('p','','notice'),top=flexBar(),bottom=flexBar(),settings=el('section',undefined,'ability-editor-card relationship-settings'),entries=el('div',undefined,'ability-editor-list'),library=el('section',undefined,'ability-editor-card relationship-library-editor'),addBar=el('div',undefined,'relationship-add-bar'),choose=el('select');
  status.hidden=true;status.setAttribute('role','status');choose.setAttribute('aria-label','Character to connect');
  const report=t=>{status.hidden=false;status.textContent=t};
@@ -606,7 +606,9 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
   if(busy||!confirm('Clear this arc’s overview and your character’s perspectives? The shared expression library, other arcs and shared relationship records are retained. Save to apply.'))return;
   const kept=draft.library;draft=newRelationshipOverview();draft.library=kept;for(const key of [...pending.keys()])if(!key.startsWith('library/'))pending.delete(key);mark();drawSettings();drawEntries();drawLibrary()
  }));
- body.append(el('h3',relationshipPortraitRow(row,arc).name||'Character'),top,status,arcPanel,el('p','Relationships belong to the selected story arc, not an individual transformation. The reusable expression library is shared across all arcs.'),settings,library,el('h3','Connections'),addBar,entries,bottom);
+ const connectionSelect=el('select');connectionSelect.setAttribute('aria-label','Select relationship');const modeBar=el('div',undefined,'editor-relationship-modes'),global=el('details',undefined,'editor-relationship-global');global.append(el('summary','Overview settings & expression library'),arcPanel,settings,library);
+ if(embedded){connectionSelect.addEventListener('change',()=>{selectedConnection=connectionSelect.value;drawEntries()});body.append(top,status,addBar,connectionSelect,modeBar,entries,global,bottom)}else body.append(el('h3',relationshipPortraitRow(row,arc).name||'Character'),top,status,arcPanel,el('p','Relationships belong to the selected story arc, not an individual transformation. The reusable expression library is shared across all arcs.'),settings,library,el('h3','Connections'),addBar,entries,bottom);
+ function chooseRelationshipMode(mode){relationshipMode=mode;drawEntries()}
  function field(obj,key,label,limit,multiline=false){
   const input=el(multiline?'textarea':'input');input.maxLength=limit;input.value=obj[key];if(multiline)input.rows=3;
   input.addEventListener('input',()=>{obj[key]=input.value;mark()});return workspaceField(label,input)
@@ -835,12 +837,13 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
  choose.addEventListener('change',()=>{add.disabled=busy||!choose.value});
  function drawEntries(){
 
-  entries.replaceChildren();populate();
+  entries.replaceChildren();populate();if(embedded){const all=relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true);connectionSelect.replaceChildren();for(const entry of all){const target=characters.find(c=>c.$id===entry.targetId),opt=el('option',target?.name||'Unavailable character');opt.value=entry.targetId;connectionSelect.append(opt)}if(!all.some(e=>e.targetId===selectedConnection))selectedConnection=all[0]?.targetId||'';connectionSelect.value=selectedConnection;modeBar.replaceChildren();for(const [mode,label] of [['overview','Overview'],['perspective','Perspective'],['shared','Shared Content'],['timeline','Timeline']]){const btn=action(label,()=>{if(mode==='shared'||mode==='timeline'){const target=characters.find(c=>c.$id===selectedConnection);if(target)embedded.openShared(target,mode);return}chooseRelationshipMode(mode)});btn.setAttribute('aria-pressed',String(relationshipMode===mode));btn.disabled=!selectedConnection;modeBar.append(btn)}}
   for(const incoming of relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true).filter(e=>e.incoming)){
-   const target=characters.find(c=>c.$id===incoming.targetId),card=el('section',undefined,'ability-editor-card');
+   if(embedded&&incoming.targetId!==selectedConnection)continue;const target=characters.find(c=>c.$id===incoming.targetId),card=el('section',undefined,'ability-editor-card');
    card.append(el('h3',target?.name||'Character'),el('p','This character already has a connection to yours. Your perspective is not yet configured.'),action('Set your perspective',()=>{if(busy)return;const {incoming:unused,...entry}=incoming;draft.entries.push(entry);mark();drawEntries()}),action('Edit shared description & artwork',()=>{if(!busy&&target){if(embedded){embedded.openShared(target);return}if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)}}));entries.append(card)
   }
   for(const [index,entry] of draft.entries.entries()){
+   if(embedded&&entry.targetId!==selectedConnection)continue;
    const target=characters.find(c=>c.$id===entry.targetId),card=el('section',undefined,'ability-editor-card relationship-entry-editor'),head=el('div',undefined,'relationship-entry-head'),bar=flexBar();
    const face=portraitImage(target?relationshipPortraitRow(target,arc):{name:'?'},'profile');face.classList.add('relationship-list-portrait');head.append(face,el('h3',target?relationshipPortraitRow(target,arc).name||'Unnamed character':'Unavailable character'));if(target&&!relationshipPresent(target,arc))card.append(el('p','This character has no enabled version in this arc; this connection is hidden from the viewer.'));
    const up=action('Move up',()=>{if(!busy&&relationshipMove(draft.entries,index,-1)){mark();drawEntries()}}),down=action('Move down',()=>{if(!busy&&relationshipMove(draft.entries,index,1)){mark();drawEntries()}});
@@ -918,10 +921,10 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
      if(busy||!confirm('Replace only this perspective in '+relationshipArcLabel(arc)+'? Save to apply.'))return;
      const copied=relationshipArcOverview(model,select.value).entries.find(e=>e.targetId===entry.targetId);if(!copied)return;
      pending.delete('entry/'+entry.targetId);draft.entries[index]=copied;mark();drawEntries();drawLibrary()
-    }));card.append(line)
+    }));if(!embedded||relationshipMode==='perspective')card.append(line)
    }
    const shared=action('Edit shared description & artwork',()=>{if(busy||!target)return;if(embedded){embedded.openShared(target);return}if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)});shared.disabled=!target||!relationshipPresent(target,arc);
-   card.append(head,field(entry,'status','Relationship status',120),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),overviewLayoutEditor(entry),perspective,shared,bar);
+   if(embedded){card.append(head);if(relationshipMode==='overview'){const reverse=target?relationshipReverse(target,row.$id,arc):null,diagram=el('div',undefined,'editor-direction-preview');function paintDirections(){diagram.replaceChildren();const left=el('div',row.name||'Your character','editor-direction-name'),right=el('div',target?.name||'Other character','editor-direction-name'),arrows=el('div',undefined,'editor-direction-arrows'),own=entry.status||'Unspecified',other=reverse?.status||'Unspecified';arrows.append(el('span',own===other?'← '+own+' →':own+' →'));if(own!==other)arrows.append(el('span','← '+other));diagram.append(left,arrows,right)}paintDirections();const statusField=field(entry,'status','Relationship status',120);statusField.querySelector('input').addEventListener('input',paintDirections);card.append(diagram,statusField,color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration',()=>{drawEntries();drawLibrary()}),overviewLayoutEditor(entry),bar)}else{card.append(field(entry,'status','Relationship status',120),perspective,el('p','Other character’s perspective is read-only. Edit it from their own profile.','notice'))}}else card.append(head,field(entry,'status','Relationship status',120),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),overviewLayoutEditor(entry),perspective,shared,bar);
    entries.append(card)
   }
   if(!draft.entries.length)entries.append(el('p','Add a character to begin building the relationship list.'))

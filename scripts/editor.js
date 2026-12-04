@@ -251,9 +251,9 @@ function editor(row,initialArc='1',initialForm='normal'){
   if(!authorized)return;const user=authorized.$id,view=++viewVersion,body=characterShell(row?'Edit character':'New character');
   const embeddedEditors=new Map(),versionSessions=new Map(),arcRelationshipHosts=new Map(),copiedUploads=new Map(),lifePickers=new Map();let artworkDialog=null,versionDialog=null,versionContext=null,activeArc='1',activeForm='normal',activeTab='core';
   const f=el('form');f.style.cssText='display:grid;gap:14px;max-width:900px';
-  const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null;
-  const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topActions.append(topSave,topCancel);imageBar.append(topActions);
-  if(row){imageButton=action('Edit images',()=>{if(!saving){if(activeArc!=='1'||activeForm!=='normal'){openVersions();versionContext?.select?.(activeArc,activeForm)}else openImageDialog(row,view,user,body,imageButton,id=>{if(!lifeModel.invalid&&lifeModel.arcs['1'])lifeModel.arcs['1'].rightSideViewId=id})}});imageBar.append(action('Arcs & forms',()=>{if(saving)return;openVersions()}),imageButton,action('Edit artwork',()=>{if(!saving){const dialog=activeArc==='1'&&activeForm==='normal'?artworkDialog:versionSessions.get(activeArc+'/'+activeForm)?.artworkDialog;if(dialog&&!dialog.open)dialog.showModal()}}))}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
+  const imageBar=el('div',undefined,'editor-image-toolbar'),topActions=el('div',undefined,'editor-top-actions');let imageButton=null,artworkButton=null,manageButton=null;
+  const topSave=action('Save character',()=>f.requestSubmit(save)),topCancel=action('Cancel',()=>cancel.click());topCancel.classList.add('profile-delete');topActions.append(topSave,topCancel);imageBar.append(topActions);
+  if(row){imageButton=action('Edit images',()=>{if(!saving){if(activeArc!=='1'||activeForm!=='normal'){openVersions();versionContext?.select?.(activeArc,activeForm)}else openImageDialog(row,view,user,body,imageButton,id=>{if(!lifeModel.invalid&&lifeModel.arcs['1'])lifeModel.arcs['1'].rightSideViewId=id})}});manageButton=action('Manage versions',()=>{if(saving)return;openVersions()});artworkButton=action('Edit artwork',()=>{if(!saving){const dialog=activeArc==='1'&&activeForm==='normal'?artworkDialog:versionSessions.get(activeArc+'/'+activeForm)?.artworkDialog;if(dialog&&!dialog.open)dialog.showModal()}})}else f.append(el('p','Create the character first to add images.'));body.append(imageBar);
   const controls={},picker=tagPicker(row),gender=genderPicker(row),pointsEditor=profilePointsEditor(row),personalityEditor=profilePointsEditor(row,['personality']);const lifeModel=readCharacterVersions(row);const emotion=emotionSheetEditor(lifeModel.arcs['1']?.emotionSheetId,()=>{});let lifeChanged=false;const lifePicker=lifeStatusPicker(lifeModel.arcs['1']?.lifeStatus,value=>{if(lifeModel.invalid)return;lifeModel.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal'};lifeModel.arcs['1'].lifeStatus=value;lifeChanged=true;syncLifePickers('1')});if(lifeModel.invalid)lifePicker.disabled=true;lifePickers.set('1',[lifePicker]);
   // Keep the original controls mounted so tabs retain input and pending uploads.
   const sections=[['core','Core Info','#65c99d'],['personality','Personality','#36b9bb'],['backstory','Backstory','#7699e0'],['abilities','Abilities','#aa91db'],['inventory','Inventory','#c28bd5'],['relationships','Relationships','#e19bbd'],['misc','Misc.','#d6bb65']];
@@ -267,7 +267,7 @@ function editor(row,initialArc='1',initialForm='normal'){
     if(long)input.rows=key==='backstory'?7:3;
     l.append(input);controls[key]=input;labels[key]=l;
   }
-  const coreGrid=el('div',undefined,'unified-editor-core-grid'),ageStack=el('div',undefined,'unified-editor-stack'),genderBox=el('div',undefined,'unified-editor-gender');ageStack.append(labels.age);genderBox.append(gender.wrap);
+  const coreGrid=el('div',undefined,'unified-editor-core-grid'),ageStack=el('div',undefined,'unified-editor-stack'),genderBox=el('div',undefined,'unified-editor-gender');const race=el('input');race.maxLength=150;race.value=lifeModel.arcs['1']?.race??'';const raceLabel=workspaceField('Race',race);race.addEventListener('input',()=>{if(!lifeModel.invalid){lifeModel.arcs['1'].race=race.value.trim()||null;lifeChanged=true}});ageStack.append(labels.age,raceLabel);genderBox.append(gender.wrap);
   coreGrid.append(labels.name,labels.nickname,labels.pronouns,labels.description,picker.wrap,lifePicker,ageStack,genderBox);
   panels.core.append(coreGrid,pointsEditor.wrap,labels.appearance,labels.notes);labels.appearance.firstChild.textContent='Appearance notes (optional)';
   const personalityGrid=el('div',undefined,'unified-editor-two-col');personalityGrid.append(personalityEditor.wrap,emotion.wrap);panels.personality.append(personalityGrid,labels.personality);labels.personality.firstChild.textContent='Personality notes';
@@ -292,33 +292,33 @@ function editor(row,initialArc='1',initialForm='normal'){
     artworkDialog=el('dialog',undefined,'unified-editor-artwork-dialog');artworkDialog.setAttribute('aria-label','Edit artwork');
     const artworkHost=el('div',undefined,'unified-editor-artwork-content');artworkDialog.append(action('Done — return to editor',()=>artworkDialog.close()),artworkHost);artworkDialog.addEventListener('cancel',e=>{e.preventDefault();artworkDialog.close()});f.append(artworkDialog);
     editProfileArtwork(row,'1','normal',mount('artwork',artworkHost));
-    const inventoryHost=el('div'),layoutHost=el('div'),inventoryNav=flexBar(),inventoryEmpty=el('p','No inventory in this version. Create one to begin.'),inventoryMount=mount('inventory',inventoryHost);
-    const itemsButton=action('Bag & items',()=>{layoutHost.replaceChildren();layoutHost.hidden=true;inventoryHost.hidden=false;inventoryMount.refresh();itemsButton.disabled=true;layoutButton.disabled=false});
-    const layoutButton=action('Layout & preview',()=>{if(saving)return;try{layoutHost.replaceChildren();inventoryMount.layout(layoutHost);inventoryHost.hidden=true;layoutHost.hidden=false;layoutButton.disabled=true;itemsButton.disabled=false}catch(e){layoutHost.replaceChildren(el('p','Check the inventory fields before opening layout: '+String(e.message||e)));layoutHost.hidden=false}});
-    const createButton=action('Create / restore inventory',()=>{inventoryMount.restore();inventoryEmpty.hidden=true;createButton.hidden=true;inventoryNav.hidden=false;itemsButton.click()});
-    inventoryMount.removed=()=>{inventoryEmpty.hidden=false;createButton.hidden=false;inventoryNav.hidden=true;layoutHost.replaceChildren();layoutHost.hidden=true};
-    inventoryNav.append(itemsButton,layoutButton);panels.inventory.append(inventoryEmpty,createButton,inventoryNav,inventoryHost,layoutHost);layoutHost.hidden=true;itemsButton.disabled=true;
-    editInventory(row,'1','normal',null,inventoryMount);
-    if(!inventoryMount.hasInventory?.()){inventoryHost.hidden=true;inventoryNav.hidden=true}else{inventoryEmpty.hidden=true;createButton.hidden=true}
+    mountInventory(row,'1','normal',panels.inventory,mount);
 
     const relationshipHost=el('div'),relationshipSharedHost=el('div'),relationshipBack=action('← Relationships',()=>{relationshipSharedHost.hidden=true;relationshipHost.hidden=false;relationshipBack.hidden=true}),sharedHosts=new Map();
     relationshipBack.hidden=true;relationshipSharedHost.hidden=true;
     const relationshipMount=mount('relationships',relationshipHost);
-    relationshipMount.openShared=target=>{
+    relationshipMount.openShared=(target,mode='shared')=>{
       if(saving)return;const key='relationship-shared/'+target.$id;
       for(const host of sharedHosts.values())host.hidden=true;
       function load(host){
         host.replaceChildren();embeddedEditors.delete(key);
-        const context=mount(key,host);context.reload=()=>load(host);context.isSaving=()=>saving;
+        const context=mount(key,host);context.reload=()=>load(host);context.isSaving=()=>saving;context.initialMode=mode;host.editorContext=context;
         void editRelationshipShared(row,target,'1','normal',context)
       }
       if(!sharedHosts.has(key)){const host=el('div');sharedHosts.set(key,host);relationshipSharedHost.append(host);load(host)}
-      sharedHosts.get(key).hidden=false;relationshipHost.hidden=true;relationshipSharedHost.hidden=false;relationshipBack.hidden=false;
+      sharedHosts.get(key).hidden=false;sharedHosts.get(key).editorContext?.showMode?.(mode);relationshipHost.hidden=true;relationshipSharedHost.hidden=false;relationshipBack.hidden=false;
     };
     panels.relationships.append(relationshipBack,relationshipHost,relationshipSharedHost);
     void editRelationshipOverview(row,'1','normal',relationshipMount);
   }else{for(const key of ['abilities','inventory','relationships'])panels[key].append(el('p','Save the character before configuring this section.'))}
   panels.misc.append(el('p','Additional character modules will be available here.'));
+  function mountInventory(source,arc,form,parent,mount){
+    const ih=el('div'),lh=el('div'),split=el('div',undefined,'editor-inventory-split'),empty=el('p','No inventory in this version. Create one to begin.'),im=mount('inventory',ih);ih.classList.add('editor-inventory-properties');lh.classList.add('editor-inventory-canvas');
+    let needsLayout=true;function renderLayout(){if(!im.hasInventory?.()||split.hidden)return;lh.replaceChildren();try{im.layout(lh);needsLayout=false}catch(err){lh.append(el('p','Complete valid inventory fields before opening layout.'))}}
+    const refresh=action('Refresh layout',renderLayout),create=action('Create / restore inventory',()=>{im.restore();empty.hidden=true;create.hidden=true;split.hidden=false;refresh.hidden=false;renderLayout()});
+    im.removed=()=>{empty.hidden=false;create.hidden=false;split.hidden=true;refresh.hidden=true;lh.replaceChildren()};im.onItemsChanged=()=>{needsLayout=true};ih.addEventListener('change',()=>{if(needsLayout)renderLayout()});ih.addEventListener('click',()=>{if(needsLayout)queueMicrotask(()=>{if(needsLayout)renderLayout()})});
+    split.append(ih,lh);parent.append(empty,create,refresh,split);editInventory(source,arc,form,null,im);if(!im.hasInventory?.()){split.hidden=true;refresh.hidden=true}else{empty.hidden=true;create.hidden=true;renderLayout()}
+  }
   const baseHosts={};
   for(const [key] of sections){const host=el('div',undefined,'unified-version-host');host.append(...panels[key].childNodes);panels[key].append(host);baseHosts[key]=host}
   arcRelationshipHosts.set('1',baseHosts.relationships);
@@ -350,7 +350,7 @@ function editor(row,initialArc='1',initialForm='normal'){
     versionBar.append(characterArcButtons(activeArc,id=>!!lifeModel.arcs[id]?.enabled,id=>chooseVersion(id,'normal')));
     const select=el('select');select.setAttribute('aria-label','Character form');const a=lifeModel.arcs[activeArc];
     for(const entry of [{id:'normal',name:'Normal form'},...(a?.forms||[])]){const opt=el('option',entry.name);opt.value=entry.id;select.append(opt)}select.value=activeForm;
-    select.addEventListener('change',()=>chooseVersion(activeArc,select.value));versionBar.append(select)
+    select.addEventListener('change',()=>chooseVersion(activeArc,select.value));versionBar.append(select,manageButton)
   }
   function chooseVersion(arc,form){
     if(saving||!row||lifeModel.invalid||!lifeModel.arcs[arc]?.enabled||!inventoryVersionTarget(lifeModel,arc,form))return;
@@ -374,7 +374,7 @@ function editor(row,initialArc='1',initialForm='normal'){
       function refresh(){wrap.hidden=select.value!=='custom';note.hidden=select.value==='custom';if(select.value==='inherit'){try{note.textContent='Inherited '+id+': '+format(inheritedValue(id))}catch{note.textContent='Inherited value will resolve after saving.'}}else note.textContent='Intentionally empty.'}
       select.addEventListener('change',()=>{alt.coreModes[id]=select.value;textDirty=true;refresh()});refreshers.push(refresh);refresh();
     }
-    for(const [id,label,limit] of fields.filter(([id])=>id!=='name'&&id!=='abilities')){
+    for(const [id,label,limit] of [...fields.filter(([id])=>id!=='name'&&id!=='abilities'),['race','Race',150]]){
       const input=el(longFields.some(([k])=>k===id)?'textarea':'input');input.maxLength=limit;input.value=target[id]??'';inputs[id]=input;
       input.addEventListener('input',()=>{target[id]=input.value||null;textDirty=true});
       const section=id==='personality'?'personality':id==='backstory'?'backstory':'core';const wrap=workspaceField(id==='personality'?'Personality notes':id==='backstory'?'Backstory notes':label,input);contents[section].append(wrap);if(section==='core')coreControls[id]=wrap
@@ -392,19 +392,14 @@ function editor(row,initialArc='1',initialForm='normal'){
     embeddedEditors.set(key+':fields',{changed:()=>textDirty||gender.changed||points.changed||personality.changed||emotion.changed,collect(model,uploads){const dest=inventoryVersionTarget(model,arc,form);if(!dest)return;if(gender.changed)dest.gender=gender.value;if(emotion.changed){dest.emotionSheetId=emotion.pending?emotion.pending.id:emotion.id;if(emotion.pending)uploads.set(emotion.pending.id,emotion.pending)}}});
     editAbilities(source,arc,form,mount('abilities',contents.abilities));editIllustratedBackstory(source,arc,form,null,mount('backstory',contents.backstory));
     const dialog=el('dialog',undefined,'unified-editor-artwork-dialog'),artHost=el('div',undefined,'unified-editor-artwork-content');dialog.setAttribute('aria-label','Edit version artwork');dialog.append(action('Done — return to editor',()=>dialog.close()),artHost);dialog.addEventListener('cancel',e=>{e.preventDefault();dialog.close()});f.append(dialog);session.artworkDialog=dialog;editProfileArtwork(source,arc,form,mount('artwork',artHost));
-    const ih=el('div'),lh=el('div'),nav=flexBar(),empty=el('p','No inventory in this version. Create one to begin.'),im=mount('inventory',ih);
-    const items=action('Bag & items',()=>{lh.replaceChildren();lh.hidden=true;ih.hidden=false;im.refresh();items.disabled=true;layout.disabled=false});
-    const layout=action('Layout & preview',()=>{if(saving)return;try{lh.replaceChildren();im.layout(lh);ih.hidden=true;lh.hidden=false;layout.disabled=true;items.disabled=false}catch(e){lh.replaceChildren(el('p','Check inventory fields before opening layout.'));lh.hidden=false}});
-    const create=action('Create / restore inventory',()=>{im.restore();empty.hidden=true;create.hidden=true;nav.hidden=false;items.click()});
-    im.removed=()=>{empty.hidden=false;create.hidden=false;nav.hidden=true;lh.replaceChildren();lh.hidden=true};nav.append(items,layout);contents.inventory.append(empty,create,nav,ih,lh);lh.hidden=true;items.disabled=true;
-    editInventory(source,arc,form,null,im);if(!im.hasInventory?.()){ih.hidden=true;nav.hidden=true}else{empty.hidden=true;create.hidden=true}
+    mountInventory(source,arc,form,contents.inventory,mount);
     if(!arcRelationshipHosts.has(arc)){
       const wrap=el('div',undefined,'unified-version-host'),overview=el('div'),shared=el('div'),back=action('← Relationships',()=>{shared.hidden=true;overview.hidden=false;back.hidden=true}),cache=new Map();
       back.hidden=true;shared.hidden=true;wrap.append(back,overview,shared);arcRelationshipHosts.set(arc,wrap);
       const rm={view,host:overview,register:entry=>embeddedEditors.set(arc+':relationships',entry)};
-      rm.openShared=other=>{if(saving)return;const id=arc+':relationship-shared/'+other.$id;for(const host of cache.values())host.hidden=true;
-       function load(host){host.replaceChildren();embeddedEditors.delete(id);void editRelationshipShared(source,other,arc,'normal',{view,host,register:entry=>embeddedEditors.set(id,entry),reload:()=>load(host),isSaving:()=>saving})}
-       if(!cache.has(id)){const host=el('div');cache.set(id,host);shared.append(host);load(host)}cache.get(id).hidden=false;overview.hidden=true;shared.hidden=false;back.hidden=false};
+      rm.openShared=(other,mode='shared')=>{if(saving)return;const id=arc+':relationship-shared/'+other.$id;for(const host of cache.values())host.hidden=true;
+       function load(host){host.replaceChildren();embeddedEditors.delete(id);const ctx={view,host,register:entry=>embeddedEditors.set(id,entry),reload:()=>load(host),isSaving:()=>saving,initialMode:mode};host.editorContext=ctx;void editRelationshipShared(source,other,arc,'normal',ctx)}
+       if(!cache.has(id)){const host=el('div');cache.set(id,host);shared.append(host);load(host)}cache.get(id).hidden=false;cache.get(id).editorContext?.showMode?.(mode);overview.hidden=true;shared.hidden=false;back.hidden=false};
       void editRelationshipOverview(source,arc,'normal',rm);
     }
     contents.relationships.append(el('p','Relationships belong to this story arc and are shared across its forms.'));
@@ -419,11 +414,11 @@ function editor(row,initialArc='1',initialForm='normal'){
     return session;
   }
   const status=el('p', '', 'notice');status.setAttribute('role','status');status.hidden=true;
-  const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>{if(saving)return;const dirty=Object.entries(controls).some(([k,input])=>input.value!==String(row?.[k]??''))||lifeChanged||gender.changed||picker.changed||pointsEditor.changed||personalityEditor.changed||emotion.changed||[...embeddedEditors.values()].some(e=>e.changed()||e.externalDirty?.());if(dirty&&!confirm('Discard all unsaved character changes?'))return;row?void openCharacter(row.$id):show('characters')});bar.append(save,cancel);bar.classList.add('unified-editor-footer');
-  f.append(versionBar,tabs,workspace,status,bar);f.classList.add('unified-editor-form');f.style.cssText='';body.classList.add('unified-editor-body');body.parentElement.classList.add('unified-editor-panel');body.parentElement.parentElement.classList.add('unified-editor-shell');body.append(f);selectTab('core');
+  const bar=flexBar(),save=el('button','Save character','action');save.type='submit';const cancel=action('Cancel',()=>{if(saving)return;const dirty=Object.entries(controls).some(([k,input])=>input.value!==String(row?.[k]??''))||lifeChanged||gender.changed||picker.changed||pointsEditor.changed||personalityEditor.changed||emotion.changed||[...embeddedEditors.values()].some(e=>e.changed()||e.externalDirty?.());if(dirty&&!confirm('Discard all unsaved character changes?'))return;row?void openCharacter(row.$id):show('characters')});cancel.classList.add('profile-delete');const footerLeft=el('div',undefined,'editor-top-actions'),footerRight=el('div',undefined,'editor-top-actions');footerLeft.append(save,cancel);if(row)footerRight.append(imageButton,artworkButton);bar.append(footerLeft,footerRight);bar.classList.add('unified-editor-footer');
+  imageBar.append(versionBar);f.append(tabs,workspace,status,bar);f.classList.add('unified-editor-form');f.style.cssText='';body.classList.add('unified-editor-body');body.parentElement.classList.add('unified-editor-panel');body.parentElement.parentElement.classList.add('unified-editor-shell');body.append(f);selectTab('core');
   controls.name.addEventListener('invalid',()=>{if(row)chooseVersion('1','normal');selectTab('core')});
   const topStatus=el('p','','notice');topStatus.hidden=true;topStatus.setAttribute('role','status');imageBar.after(topStatus);const statusMirror=new MutationObserver(()=>{topStatus.hidden=status.hidden;topStatus.textContent=status.textContent});statusMirror.observe(status,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
-  if(row){const danger=el('div',undefined,'profile-danger');danger.append(characterDeleteButton(row,view,user));body.append(danger)}
+  // Permanent character deletion lives in the profile actions menu.
   let saving=false;let createId=crypto.randomUUID();save.disabled=topSave.disabled=true;void listTags().then(tags=>{if(alive(view,user))picker.populate(tags)}).catch(()=>{if(alive(view,user))picker.fail()}).finally(()=>{if(alive(view,user))save.disabled=topSave.disabled=false});
   refreshVersionBar();if(row&&initialArc!=='1'||row&&initialForm!=='normal')chooseVersion(initialArc,initialForm);
   f.addEventListener('submit',async e=>{

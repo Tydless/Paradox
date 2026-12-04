@@ -441,7 +441,7 @@ function editInventoryLayout(row,arc='1',form='normal',embedded=null){
  function controls(){
   panel.replaceChildren(el('h3','Canvas settings'),slider('Canvas height relative to width',45,400,1,Math.round(draft.canvasHeight),v=>{draft.canvasHeight=v}));
   const toggle=action(open?'Show closed bag':'Show open bag',()=>{if(busy)return;open=!open;paint();controls()});panel.append(toggle);
-  const select=el('select');for(const {id} of inventoryOrderedObjects(draft)){const option=el('option',labelFor(id));option.value=id;select.append(option)}select.value=selected;select.addEventListener('change',()=>{selected=select.value;mode='object';paint();controls()});
+  const select=el('select');for(const {id} of inventoryOrderedObjects(draft)){const option=el('option',labelFor(id));option.value=id;select.append(option)}select.value=selected;select.addEventListener('change',()=>{selected=select.value;mode='object';paint();controls();embedded?.selectItem?.(selected)});
   panel.append(el('h3','Selected object'),workspaceField('Object',select));
   const modes=el('div',undefined,'inventory-layout-mode-buttons');
   for(const [id,label] of [['object','Object'],['drop','Drop area'],['info','Item info']]){
@@ -502,10 +502,10 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
  status.hidden=true;status.setAttribute('role','status');counter.setAttribute('aria-live','polite');
  const report=t=>{status.hidden=false;status.textContent=t};
  function updateCounter(){const state=inventoryCounter(draft);counter.textContent=state.label+(state.over?' — capacity exceeded':'');counter.classList.toggle('inventory-over',state.over)}
- const mark=()=>{dirty=true;status.hidden=true;updateCounter()};
+ const mark=(notify=true)=>{dirty=true;status.hidden=true;updateCounter();if(notify)embedded?.onItemsChanged?.()};
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved inventory changes?')))back()};
  if(!embedded)for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
- body.append(el('h3',(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')),top,status,el('p','Configure the bag and individual items for this arc and form. Edit layout is available in the Profile Editor.'),counter);
+ body.append(el('h3',(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')),top,status,el('p','Choose the bag or an item to edit its properties.'),counter);
  function textField(obj,key,label,limit,multiline=false){
   const control=el(multiline?'textarea':'input');control.maxLength=limit;control.value=obj[key];if(multiline)control.rows=3;
   control.addEventListener('input',()=>{obj[key]=control.value;mark()});return workspaceField(label,control)
@@ -514,12 +514,12 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
  const capacity=el('input');capacity.type='number';capacity.min='0';capacity.step='1';capacity.value=String(draft.capacity);
  capacity.addEventListener('input',()=>{draft.capacity=capacity.valueAsNumber;mark()});
  bag.append(el('h3','Bag'),textField(draft.bag,'name','Bag name',150),workspaceField('Storage capacity (individual items)',capacity),textField(draft.bag,'description','Bag information (optional)',10000,true),bagImages);
- body.append(bag,el('h3','Inventory items'));
+ let selectedItem='bag';const selector=el('select');selector.setAttribute('aria-label','Bag or item to edit');const pick=()=>{selector.replaceChildren();for(const [id,name] of [['bag',draft.bag.name||'Bag'],...draft.items.map((item,n)=>[item.id,item.name||'Item '+(n+1)])]){const opt=el('option',name);opt.value=id;selector.append(opt)}if(![...selector.options].some(o=>o.value===selectedItem))selectedItem='bag';selector.value=selectedItem;bag.hidden=!!embedded&&selectedItem!=='bag'};selector.addEventListener('change',()=>{selectedItem=selector.value;drawItems()});if(embedded)body.append(workspaceField('Selected object',selector));body.append(bag,el('h3','Inventory items'));
  const add=action('+ Add item',()=>{
   if(busy)return;
   const n=draft.items.length,id=crypto.randomUUID();
   draft.items.push({id,name:'',description:'',imageId:null,stored:true,layout:{x:draft.layoutVersion===1?.7:.5,y:draft.layoutVersion===1?Math.min(.9,.25+n*.12):.5,scale:1,rotation:0,layer:Math.max(0,draft.bag.layout.layer,...draft.items.map(i=>i.layout.layer))+1},infoPosition:{x:.5,y:.5},customInfo:false});
-  mark();drawItems();list.lastElementChild?.querySelector('input')?.focus()
+  selectedItem=id;mark();drawItems();list.lastElementChild?.querySelector('input')?.focus()
  });
  body.append(add,list,bottom);
  if(existing||embedded){
@@ -544,8 +544,9 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
  }
  function drawBagImages(){bagImages.replaceChildren(imageEditor(draft.bag,'closedImageId','bag/closedImageId','Closed bag illustration (optional)',drawBagImages),imageEditor(draft.bag,'openImageId','bag/openImageId','Open bag illustration (optional)',drawBagImages))}
  function drawItems(){
-  list.replaceChildren();if(!draft.items.length){list.append(el('p','No individual items yet.'));return}
+  list.replaceChildren();if(embedded)pick();if(!draft.items.length){list.append(el('p','No individual items yet.'));return}
   draft.items.forEach((item,index)=>{
+   if(embedded&&selectedItem!==item.id)return;
    const card=el('section',undefined,'ability-editor-card inventory-editor-item'),bar=flexBar(),stored=el('input');
    const size=el('input');size.type='range';size.min='25';size.max='200';size.step='5';size.value=String(Math.round(Math.min(2,Math.max(.25,item.layout.scale))*100));const sizeValue=el('output',size.value+'%');
    size.addEventListener('input',()=>{item.layout.scale=Number(size.value)/100;sizeValue.textContent=size.value+'%';mark()});const sizeField=workspaceField('Item display size',size);sizeField.append(sizeValue);stored.type='checkbox';stored.checked=item.stored;stored.addEventListener('change',()=>{item.stored=stored.checked;mark()});
@@ -583,9 +584,9 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
  }
  if(embedded){
   embedded.register({changed:()=>dirty,validate(){if(removed||!dirty)return '';if(!draft.bag.name.trim())return 'Please enter a bag name.';if(!Number.isSafeInteger(draft.capacity)||draft.capacity<0)return 'Enter a non-negative whole number for storage capacity.';const i=draft.items.findIndex(item=>!item.name.trim());return i<0?'':'Please enter a name for item '+(i+1)+'.'},collect(model,uploads){const target=inventoryVersionTarget(model,arc,form);if(removed){target.inventory=null;return}const value=readInventory(draft);value.bag.name=value.bag.name.trim();value.bag.description=value.bag.description.trim();for(const key of ['closedImageId','openImageId']){const file=pending.get('bag/'+key);if(file){value.bag[key]=file.id;uploads.set(file.id,file)}}for(const item of value.items){item.name=item.name.trim();item.description=item.description.trim();const file=pending.get('item/'+item.id);if(file){item.imageId=file.id;uploads.set(file.id,file)}}target.inventory=value}});
-  embedded.layout=host=>editInventoryLayout(row,arc,form,{view,host,value:draft,pending,preview:draftPreview,update(value){Object.assign(draft,value);mark()},});
+  embedded.layout=host=>editInventoryLayout(row,arc,form,{view,host,value:draft,pending,preview:draftPreview,selectItem:id=>embedded.selectItem(id),update(value){draft.layoutVersion=value.layoutVersion;draft.canvasHeight=value.canvasHeight;draft.customDrop=value.customDrop;for(const k of ['layout','dropArea','infoPosition','glow'])draft.bag[k]=value.bag[k];for(const item of draft.items){const next=value.items.find(x=>x.id===item.id);if(next)for(const k of ['layout','infoPosition','customInfo','glow'])item[k]=next[k]}mark(false)},});
   embedded.restore=()=>{removed=false;body.hidden=false;dirty=true;drawBagImages();drawItems();updateCounter()};
-  embedded.refresh=()=>{drawBagImages();drawItems();updateCounter()};
+  embedded.refresh=()=>{drawBagImages();drawItems();updateCounter()};embedded.selectItem=id=>{selectedItem=id;drawItems()};
   embedded.hasInventory=()=>!removed&&(!!existing||dirty);
  }
  drawBagImages();drawItems();updateCounter()

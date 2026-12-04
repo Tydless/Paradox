@@ -39,16 +39,19 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,em
  const pending=new Map(),status=el('p','','notice'),list=el('div',undefined,'backstory-editor-list'),preview=el('section',undefined,'backstory-editor-preview profile-info-card'),top=flexBar(),bottom=flexBar();
  status.hidden=true;status.setAttribute('role','status');preview.hidden=true;
  const report=t=>{status.hidden=false;status.textContent=t};
- const mark=()=>{dirty=true;preview.hidden=true;preview.replaceChildren();status.hidden=true};
+ let activeChapter=null,previewChapter=null;const mark=()=>{dirty=true;status.hidden=true;if(!preview.hidden)renderPreview()};
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved '+heading.toLowerCase()+' changes?')))back()};
  body.append(el('h3',relationship?(relationshipPortraitRow(relationship.source,arc).name||'Character')+' & '+(relationshipPortraitRow(relationship.target,arc).name||'Character')+' · '+relationshipArcLabel(arc):(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')));
  const introInput=el('textarea');introInput.rows=5;introInput.maxLength=longFields.find(([key])=>key==='backstory')?.[2]||10000;introInput.value=intro;introInput.addEventListener('input',()=>{intro=introInput.value;mark()});
  if(!embedded)for(const bar of [top,bottom])bar.append(action('Save',()=>void persist()),action('Cancel',leave));
- const add=action('+ Add '+noun,()=>{if(busy)return;blocks.push(readBackstoryBlocks([{id:crypto.randomUUID()}])[0]);mark();draw();list.lastElementChild?.querySelector('input')?.focus()});
- const showPreview=action('Preview '+heading,()=>{if(busy)return;preview.replaceChildren(el('h2',heading+' preview'));preview.append(backstoryVisualContent({backstory:relationship?'':embedded?embedded.intro():intro,backstoryBlocks:blocks},previewArt,relationship?'Relationship event':'Backstory')||el('p','Nothing to preview yet.'));preview.hidden=false;preview.scrollIntoView({block:'nearest'})});
+ const add=action('+ Add '+noun,()=>{if(busy)return;const block=readBackstoryBlocks([{id:crypto.randomUUID()}])[0];blocks.push(block);activeChapter=block.id;mark();draw();list.lastElementChild?.querySelector('input')?.focus()});
+ const closePreview=action('×',()=>{preview.hidden=true;preview.replaceChildren();previewChapter=null});closePreview.setAttribute('aria-label','Close preview');
+ function renderPreview(){const selected=previewChapter?blocks.filter(b=>b.id===previewChapter):blocks;const head=el('div',undefined,'editor-preview-heading');head.append(el('h3',heading+' preview'),closePreview);preview.replaceChildren(head,backstoryVisualContent({backstory:previewChapter||relationship?'':embedded?embedded.intro():intro,backstoryBlocks:selected},previewArt,relationship?'Relationship event':'Backstory')||el('p','Nothing to preview yet.'))}
+ function openPreview(id=null){previewChapter=id;preview.hidden=false;renderPreview()}
+ const showPreview=action('Preview '+heading,()=>{if(!busy)openPreview()});
  body.append(top,status);
  if(!relationship&&!embedded)body.append(workspaceField('Introduction / existing backstory (optional)',introInput));
- body.append(el('p',relationship?'Add events in chronological order for '+relationshipArcLabel(arc)+'. This timeline is shared by both characters. Titles, text, illustrations and backgrounds are optional. Include a chapter number or date in the title if desired.':'Add individual illustrated chapters. Titles, text, illustrations and backgrounds are optional.'),add,list,showPreview,preview,bottom);
+ const split=el('div',undefined,'editor-story-split');split.append(list,preview);body.append(el('p',relationship?'Add events in chronological order for '+relationshipArcLabel(arc)+'. This timeline is shared by both characters. Titles, text, illustrations and backgrounds are optional. Include a chapter number or date in the title if desired.':'Add individual illustrated chapters. Titles, text, illustrations and backgrounds are optional.'),add,showPreview,split,bottom);
  function draftImage(file,title){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=title;const url=URL.createObjectURL(file),release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
  function previewArt(b,key,title){
   const draft=pending.get(b.id+'/'+key);if(!draft&&!b[key])return null;
@@ -69,13 +72,13 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,em
  }
  function draw(){list.replaceChildren();if(!blocks.length)list.append(el('p',relationship?'No relationship events yet.':'No illustrated chapters yet.'));
   blocks.forEach((b,index)=>{
-   const card=el('section',undefined,'backstory-editor-card'),bar=flexBar(),name=el('input'),copy=el('textarea');
-   name.maxLength=150;name.value=b.title;name.placeholder=relationship?'Optional event title / chapter number':'Optional chapter title';name.addEventListener('input',()=>{b.title=name.value;mark()});copy.rows=7;copy.maxLength=30000;copy.value=b.text;copy.addEventListener('input',()=>{b.text=copy.value;mark()});
+   const card=el('section',undefined,'backstory-editor-card'),bar=flexBar(),name=el('input'),copy=el('textarea');const header=el('div',undefined,'editor-chapter-heading'),title=el('strong',b.title||(relationship?'Event ':'Chapter ')+(index+1)),toggle=action(activeChapter===b.id?'Close':'Edit',()=>{activeChapter=activeChapter===b.id?null:b.id;draw()});header.append(title,toggle);card.append(header);
+   name.maxLength=150;name.value=b.title;name.placeholder=relationship?'Optional event title / chapter number':'Optional chapter title';name.addEventListener('input',()=>{b.title=name.value;title.textContent=b.title||(relationship?'Event ':'Chapter ')+(index+1);mark()});copy.rows=7;copy.maxLength=30000;copy.value=b.text;copy.addEventListener('input',()=>{b.text=copy.value;mark()});
    function move(delta){if(busy)return;const next=index+delta;if(next<0||next>=blocks.length)return;[blocks[index],blocks[next]]=[blocks[next],blocks[index]];mark();draw()}
-   const up=action('↑',()=>move(-1)),down=action('↓',()=>move(1)),remove=action('Delete '+noun,()=>{if(busy||!confirm('Delete this '+noun+' and its text? Original images are kept.'))return;pending.delete(b.id+'/imageId');pending.delete(b.id+'/backgroundId');blocks.splice(index,1);mark();draw()});
+   const up=action('↑',()=>move(-1)),down=action('↓',()=>move(1)),remove=action('Delete '+noun,()=>{if(busy||!confirm('Delete this '+noun+' and its text? Original images are kept.'))return;pending.delete(b.id+'/imageId');pending.delete(b.id+'/backgroundId');blocks.splice(index,1);if(activeChapter===b.id)activeChapter=null;if(previewChapter===b.id){preview.hidden=true;previewChapter=null}mark();draw()});
    up.disabled=index===0;down.disabled=index===blocks.length-1;up.setAttribute('aria-label','Move '+noun+' up');down.setAttribute('aria-label','Move '+noun+' down');remove.classList.add('profile-delete');bar.append(up,down,remove);
    const align=[['left','Left'],['center','Centered'],['right','Right']],images=el('div',undefined,'backstory-editor-images');images.append(imageEditor(b,'imageId','Illustration'),imageEditor(b,'backgroundId','Background image'));
-   card.append(el('h3',(relationship?'Event ':'Chapter ')+(index+1)),bar,workspaceField('Title',name),selectField('Title alignment',b,'titleAlign',align),workspaceField(relationship?'Event description':'Story text',copy),selectField('Text alignment',b,'align',align),images);list.append(card)
+   if(!embedded||activeChapter===b.id){bar.append(action('Live preview',()=>openPreview(b.id)));card.append(bar,workspaceField('Title',name),selectField('Title alignment',b,'titleAlign',align),workspaceField(relationship?'Event description':'Story text',copy),selectField('Text alignment',b,'align',align),images)}list.append(card)
   })
  }
  if(embedded)embedded.register({changed:()=>dirty,collect(model,uploads){const draft=readBackstoryBlocks(blocks);for(const block of draft)for(const key of ['imageId','backgroundId']){const item=pending.get(block.id+'/'+key);if(item){block[key]=item.id;uploads.set(item.id,item)}}if(relationship)relationshipSaveTimeline(model,arc,relationship.otherId,draft);else{const destination=inventoryVersionTarget(model,arc,form);if(destination)destination.backstoryBlocks=draft}}});
@@ -92,6 +95,7 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,em
    await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user)){dirty=false;back()}
   }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}finally{busy=false;enabled.forEach(n=>n.disabled=false)}
  }
+ if(embedded&&!relationship){body.parentElement?.addEventListener('input',()=>{if(!preview.hidden)renderPreview()})}
  draw()
 }
 
