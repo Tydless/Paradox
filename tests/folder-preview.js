@@ -17,5 +17,8 @@ tools.append(action('Load sample folders',async()=>{if(!confirm('Replace tempora
  check('Character defaults include Relationships',assetFolderSuggestions(rows[1]).some(s=>s[2]==='Relationships'));
  check('Existing purpose suppresses duplicate suggestion',!assetFolderSuggestions(rows[1],[{parentId:'b',name:'Custom views',category:'Asset',purpose:'Turnaround'}]).some(s=>s[2]==='Turnaround'));
  check('Example is separate from private data',assetFolderRead(assetFolderExample).length===7&&!memory.some(f=>f.id.startsWith('example-')));
+ check('All suggested folders have valid default colors',Object.values(assetFolderTemplates).flat().every(t=>/^#[0-9a-f]{6}$/i.test(t[3])));
+ check('Editor-linked folders match tab colors',assetFolderTemplates.Character.find(t=>t[0]==='Relationships')[3]==='#e19bbd'&&assetFolderTemplates.Character.find(t=>t[0]==='Inventory')[3]==='#c28bd5'&&assetFolderTemplates.Character.find(t=>t[0]==='Backstory')[3]==='#7699e0');
+ check('Custom saved color remains unchanged',assetFolderRead([{id:'custom',parentId:null,name:'Custom',category:'Asset',purpose:'Turnaround',color:'#123456'}])[0].color==='#123456');
  result.textContent=logs.join('\n')
 }));

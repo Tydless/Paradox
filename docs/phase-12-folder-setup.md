@@ -21,3 +21,6 @@ Create column `folders` (large string/text, required, capacity at least 250000 U
 
 ## 12.1a — optional onboarding
 A bundled read-only example library uses illustrative Paradox/Ness folder names, not real account data or artwork. Contextual suggestions prefill the ordinary folder dialog; nothing is automatically created. Specialized asset purposes expose empty named slot previews. Artwork and custom purposes remain free-form. Slots are derived from purpose strings and currently contain no file references; actual assignment/upload is 12.2, editor integration 12.4. No schema change or public storage permissions are required. Model checks executed; browser acceptance pending.
+
+## 12.1b — template colors
+Suggested folders prefill a consistent color, matching editor tabs where applicable. Suggestion buttons preview the color; creators can override it before saving. Existing folders and arbitrary new folders are unchanged. Six model checks passed; browser acceptance pending.

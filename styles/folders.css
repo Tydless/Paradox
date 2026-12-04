@@ -47,3 +47,7 @@
 .asset-folder-example .asset-folder-toolbar{justify-content:space-between;margin-bottom:10px}
 .asset-folder-example .asset-folder-toolbar h3{margin:0}
 .asset-folder-dialog [hidden]{display:none!important}
+
+/* 12.1b — template color hints */
+.asset-folder-suggestions .action{color:var(--folder-suggestion-color,#25dde8);border-color:color-mix(in srgb,var(--folder-suggestion-color,#25dde8) 65%,transparent)}
+.asset-folder-suggestions .action:hover{border-color:var(--folder-suggestion-color,#25dde8);background:color-mix(in srgb,var(--folder-suggestion-color,#25dde8) 12%,#20242b)}
