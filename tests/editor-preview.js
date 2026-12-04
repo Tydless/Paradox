@@ -16,7 +16,9 @@
   const model={defaultArc:'1',arcs:{'1':{enabled:true,normal:null,lifeStatus:'alive',showcase:'normal',inventory:inv,abilityEntries:[{id:'escape',name:'Comic panel escape',description:'Escapes comic panels.',power:3}],backstoryBlocks:[{id:'meeting',title:'First meeting',text:'Two characters meet.'}],forms:id==='a-ness'?[{id:'chaos-form',name:'Chaos Incarnate',symbol:'✦',data:transformed,contentModes:{personality:'inherit',backstory:'inherit'},coreModes:{age:'inherit',pronouns:'inherit',gender:'inherit'}}]:[]},'2':{enabled:true,normal,forms:[],showcase:'normal',lifeStatus:'alive'}},relationshipOverview:{entries:id==='a-ness'?[{targetId:'z-antihero',status:'Rivals',meters:[]},{targetId:'0-rival',status:'Friends'}]:[{targetId:'a-ness',status:'Rivals'}]},relationshipPairs:id==='a-ness'?[{targetId:'z-antihero',dynamic:'An extremely entertaining rivalry.',artwork:[],timeline:[{id:'event-one',title:'First meeting',text:'The chaos begins.'}]}]:id==='0-rival'?[{targetId:'a-ness',dynamic:'An old friendship.',artwork:[],timeline:[]}]:[]};
   row.characterVersions=JSON.stringify(model);return row
  }
- function reset(){rows.clear();files.clear();writes.length=0;serial=0;for(const [id,name,age] of [['a-ness','Ness','20 years old'],['z-antihero','Anti-Hero','22 years old'],['0-rival','Rival','20 years old']])rows.set(id,seed(id,name,age));authorized={$id:'test-creator',name:'Offline tester'};log.textContent='';openEditor()}
+ function reset(stress=false){rows.clear();files.clear();writes.length=0;serial=0;for(const [id,name,age] of [['a-ness','Ness','20 years old'],['z-antihero','Anti-Hero','22 years old'],['0-rival','Rival','20 years old']])rows.set(id,seed(id,name,age));
+  if(stress){const ness=rows.get('a-ness'),model=JSON.parse(ness.characterVersions);for(let i=1;i<=12;i++){const id='test-rel-'+String(i).padStart(2,'0'),sample=seed(id,'Test Relationship '+i,'20 years old'),sampleModel=JSON.parse(sample.characterVersions);sampleModel.relationshipOverview={entries:[]};sampleModel.relationshipPairs=[];sample.characterVersions=JSON.stringify(sampleModel);rows.set(id,sample);model.relationshipOverview.entries.push({targetId:id,status:['Friends','Rivals','Acquaintances'][((i-1)%3)],meters:[]})}ness.characterVersions=JSON.stringify(model)}
+  authorized={$id:'test-creator',name:'Offline tester'};log.textContent='';openEditor()}
  function current(){return rows.get($('test-character').value)}
  function openEditor(arc='1',form='normal'){status.textContent='Editing disposable sample data.';editor(clone(current()),arc,form)}
  // Override production transport, not production editor functions.
@@ -45,6 +47,7 @@
  window.addEventListener('unhandledrejection',e=>{log.textContent+='\nUnhandled rejection: '+(e.reason?.message||String(e.reason))});
  $('test-edit').onclick=()=>openEditor();$('test-profile').onclick=()=>void openCharacter(current().$id);$('test-reset').onclick=()=>{if(confirm('Reset all disposable sample data?'))reset()};
  $('test-character').onchange=()=>openEditor();
+ $('test-relationships').onclick=async()=>{if(running||!confirm('Reset disposable sample data and load 12 test relationships?'))return;$('test-character').value='a-ness';reset(true);try{await wait(()=>!!button('Relationships'));button('Relationships').click();await wait(()=>!!main.querySelector('.studio-scene'));status.textContent='Relationship stress test: 12 temporary connections. Reset or refresh removes them.'}catch(e){status.textContent=e.message}};
  const wait=async(predicate)=>{for(let i=0;i<60;i++){if(predicate())return;await new Promise(r=>setTimeout(r,25))}throw Error('Timed out waiting for editor')};
  function visible(n){return !!n&&!n.closest('[hidden]')&&!n.closest('dialog:not([open])')}
  function button(label,within=main){return [...within.querySelectorAll('button')].find(n=>n.textContent.trim()===label&&visible(n))}
@@ -56,7 +59,7 @@
   running=true;$('test-smoke').disabled=true;const results=[];
   const check=(name,ok)=>{results.push((ok?'PASS: ':'FAIL: ')+name);log.textContent=results.join('\n');if(!ok)throw Error(name)};
   try{
-   $('test-character').value='a-ness';reset();
+   $('test-character').value='a-ness';reset(true);
    await wait(()=>!!button('Save character')&&!button('Save character').disabled);
    check('Seven real editor tabs mounted',main.querySelectorAll('.unified-editor-tab').length===7);
    const desc=findField('Description');input(desc,'Unsaved base description');
@@ -102,11 +105,20 @@
     check('Switching detail tabs preserves control positions',same(before,measure()));
    }
    button('Overview Layout').click();await wait(()=>!!main.querySelector('.studio-scene'));
-   const scene=main.querySelector('.studio-scene'),list=scene.querySelector('.relationship-overview-list'),stage=scene.querySelector('.relationship-reaction-stage'),sceneHeight=scene.getBoundingClientRect().height,stageHeight=stage.getBoundingClientRect().height;
-   const extras=Array.from({length:20},()=>list.querySelector('.relationship-list-row').cloneNode(true));
-   for(const extra of extras)list.append(extra);
-   check('Overview scrolls relationship list only',list.scrollHeight>list.clientHeight&&getComputedStyle(list).overflowY==='scroll'&&Math.abs(scene.getBoundingClientRect().height-sceneHeight)<1&&Math.abs(stage.getBoundingClientRect().height-stageHeight)<1&&getComputedStyle(scene.closest('.unified-editor-workspace')).overflowY==='visible');
-   for(const extra of extras)extra.remove();
+   const overview=()=>main.querySelector('.studio-scene'),getList=()=>overview().querySelector('.relationship-overview-list'),getRows=()=>[...getList().querySelectorAll('.relationship-list-row')],list=getList(),stage=overview().querySelector('.relationship-reaction-stage'),sceneHeight=overview().getBoundingClientRect().height,stageHeight=stage.getBoundingClientRect().height;
+   check('Offline stress fixture contains 12 extra relationships',getRows().length===14);
+   check('Overview scrolls relationship list only',list.scrollHeight>list.clientHeight&&getComputedStyle(list).overflowY==='scroll'&&Math.abs(overview().getBoundingClientRect().height-sceneHeight)<1&&Math.abs(stage.getBoundingClientRect().height-stageHeight)<1&&getComputedStyle(overview().closest('.unified-editor-workspace')).overflowY==='visible');
+   list.scrollTop=0;const originalFirst=getRows()[0].textContent,dragTransfer=new DataTransfer(),rect=list.getBoundingClientRect();
+   getRows()[0].dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dragTransfer}));
+   list.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:dragTransfer,clientX:rect.left+20,clientY:rect.bottom-2}));
+   await wait(()=>list.scrollTop>20);check('Dragging at bottom edge scrolls downward',list.scrollTop>20);
+   list.scrollTop=list.scrollHeight;list.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:dragTransfer,clientX:rect.left+20,clientY:rect.top+2}));
+   const bottom=list.scrollTop;await wait(()=>list.scrollTop<bottom-20);check('Dragging at top edge scrolls upward',list.scrollTop<bottom-20);
+   getRows()[1].dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dragTransfer}));
+   check('Real relationship drag changes ordering',getRows()[1].textContent===originalFirst);
+   getRows()[0].click();check('Relationship selected on click',!!main.querySelector('.studio-scene .relationship-list-row.selected'));
+   overview().dispatchEvent(new MouseEvent('click',{bubbles:true}));
+   check('Empty overview click selects Default',button('Edit Default').getAttribute('aria-pressed')==='true'&&!main.querySelector('.studio-scene .relationship-list-row.selected'));
    button('Core Info').click();button('Save character').click();
    await wait(()=>rows.get('a-ness').description==='Unsaved base description');
    const saved=rows.get('a-ness'),model=readCharacterVersions(saved);
