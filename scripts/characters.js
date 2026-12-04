@@ -44,6 +44,7 @@ function tagPicker(row){
  const status=el('p','Loading available tags…','tag-helper'),choices=el('div',undefined,'tag-options');wrap.append(status,choices);
  const selected=new Set(characterTagIds(row));let loaded=false,changed=false,clearLegacy=null;
  const state={wrap,selected,get loaded(){return loaded},get changed(){return changed},get clearLegacy(){return !!clearLegacy?.checked},
+ reset(){if(!loaded)return;for(const chip of choices.querySelectorAll('[aria-pressed=true]'))chip.click();if(clearLegacy)clearLegacy.checked=true},
  populate(tags){
   loaded=true;choices.replaceChildren();status.hidden=true;status.textContent='';
   for(const t of tags){
@@ -148,7 +149,7 @@ function profilePointsEditor(row,groups=['appearance','basic']){
    wrap.append(section)
   }
  }
- draw();return {wrap,get changed(){return dirty},value:()=>JSON.stringify(points)}
+ draw();return {wrap,get changed(){return dirty},reset(){for(const key of groups)points[key]=[];dirty=true;draw()},value:()=>JSON.stringify(points)}
 }
 function profilePointCards(row){
  const p=readProfilePoints(row.profilePoints),grid=el('div',undefined,'profile-point-grid');
@@ -215,7 +216,7 @@ function emotionSheetEditor(value,onChange){
  }
  file.addEventListener('change',()=>{const image=file.files?.[0];if(!image)return;if(!validPlotImage(image)){status.hidden=false;status.textContent='Choose a supported image up to 5 MB.';file.value='';return}pending={file:image,id:crypto.randomUUID()};changed=true;status.hidden=true;render();onChange()});
  wrap.append(el('p','Upload one complete expression sheet with your own drawings and labels. PNG transparency is preserved. Up to 5 MB.'),preview,workspaceField('Choose or replace emotion sheet',file),remove,status);render();
- return {wrap,get changed(){return changed},get id(){return id},get pending(){return pending}}
+ return {wrap,get changed(){return changed},get id(){return id},get pending(){return pending},reset(){id=null;pending=null;changed=true;file.value='';render();onChange()}}
 }
 
 const formContentSections=['personality','backstory','abilities','inventory'];
@@ -419,7 +420,7 @@ function genderPicker(row){
  group.append(track,choices);wrap.append(group,footer);
  function draw(){const index=genderOptions.findIndex(([key])=>key===selected);knob.hidden=index<0;knob.style.setProperty('--stop',String(Math.max(0,index)));for(const radio of inputs){radio.checked=radio.value===selected;radio.parentElement.classList.toggle('chosen',radio.checked)}status.textContent=index<0?'Not specified':'Selected: '+genderOptions[index][1];clear.disabled=index<0}
  if(row&&!Object.hasOwn(row,'gender'))wrap.append(el('p','The gender column must be added in Appwrite before this selection can be saved. Other profile fields can still be edited.','tag-helper'));
- draw();return {wrap,get value(){return selected},get changed(){return changed}}
+ draw();return {wrap,get value(){return selected},get changed(){return changed},reset(){selected=null;changed=true;draw()}}
 }
 
 

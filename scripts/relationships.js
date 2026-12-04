@@ -121,8 +121,9 @@ function relationshipCompositionSession(cfg,connections){
  }
  return {state,edit,apply}
 }
+function relationshipProfileAccent(row){return relationshipColor(row?.profileAccent,'#25dde8')}
 function relationshipOverviewListRow(entry,resolved){
- const b=el('button',undefined,'relationship-list-row');b.type='button';b.style.setProperty('--relationship-color',entry.color);
+ const b=el('button',undefined,'relationship-list-row');b.type='button';b.style.setProperty('--relationship-color',relationshipProfileAccent(resolved));
  const info=el('div',undefined,'relationship-list-copy');info.append(el('strong',resolved?.name||'Unavailable character'),el('span',entry.status||(entry.incoming?'Perspective not specified':'Relationship not specified')));
  const face=portraitImage(resolved||{name:'?'},'profile');face.classList.add('relationship-list-portrait');
  b.append(info,face);return b
@@ -339,15 +340,15 @@ function relationshipTimelineContent(shared,arc){
 }
 
 function renderRelationshipDetail(row,target,entry,arc,modal,onBack,onPage,reader={animation:true}){
- const reverse=relationshipReverse(target,row.$id,arc),shared=relationshipShared(row,target,arc),leftColor=reverse?.color||'#ed52e4',rightColor=entry.color||'#f4ac52';
+ const reverse=relationshipReverse(target,row.$id,arc),shared=relationshipShared(row,target,arc),leftColor=relationshipProfileAccent(relationshipPortraitRow(row,arc)),rightColor=relationshipProfileAccent(target?relationshipPortraitRow(target,arc):null);
  const leftName=relationshipPortraitRow(row,arc).name||'Unnamed character',rightName=target?relationshipPortraitRow(target,arc).name||'Unnamed character':'Unavailable character';
  const shell=el('div',undefined,'relationship-detail-shell'),title=el('h2','Details'),body=el('div',undefined,'relationship-detail-scroll'),header=el('div',undefined,'relationship-detail-header'),arrows=el('div',undefined,'relationship-detail-arrows');
  title.tabIndex=-1;title.append(el('span',relationshipArcLabel(arc),'relationship-detail-arc-label'));
  title.style.setProperty('--relationship-arc-color',characterArcs.find(([id])=>id===arc)?.[2]||'#25dde8');
  const forward=el('div',undefined,'relationship-direction forward'),backward=el('div',undefined,'relationship-direction backward');
  forward.style.color=leftColor;backward.style.color=rightColor;
- forward.append(el('span',entry.status||'Not specified'),el('i'));backward.append(el('i'),el('span',reverse?.status||'Not specified'));arrows.append(forward,backward);
- header.append(relationshipDetailPortrait(row,leftName,leftColor,entry,arc,modal),arrows,relationshipDetailPortrait(target,rightName,rightColor,reverse,arc,modal));
+ forward.append(el('span',entry.status||'Not specified'),el('i'));backward.append(el('i'),el('span',reverse?.status||'Not specified'));if(entry.status&&entry.status===reverse?.status){forward.classList.add('mutual');arrows.append(forward)}else arrows.append(forward,backward);
+ header.append(relationshipDetailPortrait(row,leftName,leftColor,entry,arc,modal,!!reader.editorPreview,reader.libraryConfig,reader.pending),arrows,relationshipDetailPortrait(target,rightName,rightColor,reverse,arc,modal,!!reader.editorPreview));
  const meters=el('div',undefined,'relationship-detail-perspectives');meters.append(relationshipDetailMeters(leftName,leftColor,entry),relationshipDetailMeters(rightName,rightColor,reverse));body.append(header,meters);
  const dynamic=el('section',undefined,'relationship-detail-dynamic');dynamic.append(el('h3','Relationship dynamic'),el('p',shared?.dynamic||'No shared description yet.'));body.append(dynamic);
  const hidden=el('details',undefined,'relationship-hidden-details'),summary=el('summary','Hidden thoughts & feelings'),secrets=el('div',undefined,'relationship-hidden-content');
@@ -359,8 +360,8 @@ function renderRelationshipDetail(row,target,entry,arc,modal,onBack,onPage,reade
   for(const item of shared.artwork){const b=el('button',undefined,'relationship-shared-artwork-tile');b.type='button';b.setAttribute('aria-label','View '+(item.title||'relationship artwork'));b.append(profileArtworkImage(item.fileId,item.title||'Relationship artwork'));if(item.title)b.append(el('span',item.title));b.addEventListener('click',()=>openProfileArtworkLightbox(item.fileId,item.title,b));gallery.append(b)}body.append(gallery)
  }
  const timeline=relationshipTimelineContent(shared,arc);if(timeline)body.append(timeline);
- const nav=relationshipPageNavigation(row,target,arc,onPage);if(nav)body.append(nav);
- const footer=el('div',undefined,'relationship-detail-footer'),back=action('← Relationships',onBack),close=action('Close',()=>modal.close());const motion=relationshipReaderSwitch('Enable Animation',reader.animation,on=>{reader.animation=on;shell.classList.toggle('reader-motion-off',!on)});shell.classList.toggle('reader-motion-off',!reader.animation);footer.append(back,motion,close);shell.append(title,body,footer);return {shell,back,title}
+ const nav=reader.editorPreview?null:relationshipPageNavigation(row,target,arc,onPage);if(nav)body.append(nav);
+ const footer=el('div',undefined,'relationship-detail-footer'),back=action('← Relationships',onBack),close=action('Close',()=>modal.close());const motion=relationshipReaderSwitch('Enable Animation',reader.animation,on=>{reader.animation=on;shell.classList.toggle('reader-motion-off',!on)});shell.classList.toggle('reader-motion-off',!reader.animation);footer.append(back,motion,close);shell.append(title,body,...(reader.editorPreview?[]:[footer]));return {shell,back,title}
 }
 async function editRelationshipShared(row,target,arc,form,embedded=null){
  if(!authorized||!target||row.$id===target.$id)return;
@@ -577,11 +578,11 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
  if(!authorized)return;const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit relationships'),model=readCharacterVersions(row),back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid){body.append(el('p','Stored character version data could not be read safely.'),action('Back',back));return}
  let draft=relationshipArcOverview(model,arc);const pending=new Map();
- let dirty=false,busy=false,characters=[],selectedConnection='',relationshipMode='overview';
+ let dirty=false,busy=false,characters=[],selectedConnection='',relationshipMode='overview',inlineCleanup=null,detailRefresh=null;
  const status=el('p','','notice'),top=flexBar(),bottom=flexBar(),settings=el('section',undefined,'ability-editor-card relationship-settings'),entries=el('div',undefined,'ability-editor-list'),library=el('section',undefined,'ability-editor-card relationship-library-editor'),addBar=el('div',undefined,'relationship-add-bar'),choose=el('select');
  status.hidden=true;status.setAttribute('role','status');choose.setAttribute('aria-label','Character to connect');
  const report=t=>{status.hidden=false;status.textContent=t};
- const mark=()=>{dirty=true;status.hidden=true};
+ const mark=()=>{dirty=true;status.hidden=true;detailRefresh?.()};
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved relationship changes?')))back()};
  if(!embedded)for(const bar of [top,bottom])bar.append(action('Save relationships',()=>void persist()),action('Cancel',leave));
  
@@ -692,13 +693,13 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    use.addEventListener('change',()=>{if(busy)return;entry.overviewLayout=use.checked?relationshipEffectiveLayout(draft,entry):null;mark();refresh()});
    open.addEventListener('layoutapplied',()=>{use.checked=!!entry.overviewLayout;refresh()})
   }
-  wrap.append(summary,open);refresh();return wrap;
-  function show(){
-   if(busy||!alive(view,user)||document.querySelector('.relationship-layout-dialog'))return;
+  wrap.append(summary,open);refresh();if(embedded&&entry===null)wrap.openInline=host=>show(host);return wrap;
+  function show(inlineHost=null){
+   const inline=!!inlineHost;if(busy||!alive(view,user)||!inline&&document.querySelector('dialog.relationship-layout-dialog'))return;
    const connections=relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true).filter(e=>e.targetId!==row.$id&&relationshipPresent(characters.find(c=>c.$id===e.targetId),arc));
    const session=relationshipCompositionSession(draft,connections);
    let selectedId=entry&&connections.some(e=>e.targetId===entry.targetId)?entry.targetId:null,layout=session.state(selectedId).layout,clean=false,writing=false,showBubbles=true,drag=null,observer=null,applied=false;
-   const modal=el('dialog',undefined,'relationship-overview-dialog relationship-layout-dialog'),scene=el('div',undefined,'relationship-overview-shell'),stage=el('div',undefined,'relationship-reaction-stage'),bg=el('div',undefined,'relationship-reaction-backdrop'),art=el('div',undefined,'relationship-reaction-art'),bubble=el('div',undefined,'relationship-speech'),copy=el('div',undefined,'relationship-speech-text'),right=el('div',undefined,'relationship-overview-right'),title=el('h2','Relationships:'),list=el('div',undefined,'relationship-overview-list'),footer=el('div',undefined,'relationship-overview-footer'),search=el('input');
+   const modal=el(inline?'div':'dialog',undefined,'relationship-overview-dialog relationship-layout-dialog'+(inline?' editor-inline-composition':'')),scene=el('div',undefined,'relationship-overview-shell'),stage=el('div',undefined,'relationship-reaction-stage'),bg=el('div',undefined,'relationship-reaction-backdrop'),art=el('div',undefined,'relationship-reaction-art'),bubble=el('div',undefined,'relationship-speech'),copy=el('div',undefined,'relationship-speech-text'),right=el('div',undefined,'relationship-overview-right'),title=el('h2','Relationships:'),list=el('div',undefined,'relationship-overview-list'),footer=el('div',undefined,'relationship-overview-footer'),search=el('input');
    modal.setAttribute('aria-label','Visual relationship layout editor — '+relationshipArcLabel(arc));
    title.append(el('span',relationshipArcLabel(arc),'relationship-overview-arc-label'));title.style.setProperty('--relationship-arc-color',characterArcs.find(([id])=>id===arc)?.[2]||'#25dde8');
   bg.style.background='linear-gradient(180deg,'+draft.backgroundTop+','+draft.backgroundBottom+')';
@@ -736,7 +737,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    }
    search.addEventListener('input',drawList);drawList();
    const toggle=relationshipReaderSwitch('Enable Bubbles',true,on=>{showBubbles=on;paint()});
-   footer.append(toggle,search,action('Close',()=>modal.close()));right.append(title,list,footer);scene.append(stage,right);
+   footer.append(toggle,search,...(inline?[]:[action('Close',()=>modal.close())]));right.append(title,list,footer);scene.append(stage,right);
    const tools=el('div',undefined,'relationship-layout-tools'),styleSelect=el('select'),help=el('small','Drag artwork or bubble · ↗ resize artwork · choose a tail corner'),buttons=el('div',undefined,'relationship-layout-tool-buttons'),context=el('small',undefined,'relationship-layout-context');
    const neutral=action('Default reaction',()=>selectReaction(null)),write=action('Write',()=>setWriting(!writing));
    write.setAttribute('aria-pressed','false');
@@ -761,16 +762,16 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
     const scroll=list.scrollTop;selectedId=id;layout=session.state(id).layout;styleSelect.value=layout.bubbleStyle;showBubbles=true;showArt();loadWriter();drawList();list.scrollTop=scroll;paint();
     if(writing)writer.focus({preventScroll:true})
    }
-   function changeLayout(value){layout=relationshipLayout(value);session.edit(selectedId,{layout});paint()}
-   writer.addEventListener('input',()=>{session.edit(selectedId,{quote:writer.value});paint()});
+   function changeLayout(value){layout=relationshipLayout(value);session.edit(selectedId,{layout});if(inline&&session.apply())mark();paint()}
+   writer.addEventListener('input',()=>{session.edit(selectedId,{quote:writer.value});if(inline&&session.apply())mark();paint()});
    styleSelect.setAttribute('aria-label','Speech bubble style');
    for(const style of relationshipBubbleStyles){const o=el('option',style[0].toUpperCase()+style.slice(1));o.value=style;styleSelect.append(o)}
    styleSelect.value=layout.bubbleStyle;styleSelect.addEventListener('change',()=>changeLayout({...layout,bubbleStyle:styleSelect.value}));
    const cleanButton=action('Clean preview',()=>{if(writing)setWriting(false);clean=!clean;modal.classList.toggle('clean-layout-preview',clean);cleanButton.textContent=clean?'Edit layout':'Clean preview';paint()});
    const reset=action('Reset layout',()=>{showBubbles=true;changeLayout(relationshipLayout());styleSelect.value=layout.bubbleStyle});
-   const apply=action('Apply layout',()=>{if(busy||!alive(view,user))return;applied=session.apply();if(applied)mark();modal.close()});
-   buttons.append(reset,apply,action('Cancel',()=>modal.close()));tools.append(styleSelect,write,fontTools,directionTools,neutral,context,help,buttons,cleanButton);
-   modal.append(scene,tools);body.append(modal);
+   const apply=action('Apply layout',()=>{if(busy||!alive(view,user))return;applied=session.apply();if(applied)mark();if(!inline)modal.close()});
+   buttons.append(reset,...(inline?[]:[apply,action('Cancel',()=>modal.close())]));tools.append(styleSelect,write,fontTools,directionTools,neutral,context,help,buttons,cleanButton);
+   modal.append(scene,tools);(inline?inlineHost:body).append(modal);
    function paint(){
     relationshipApplyLayout(stage,bubble,layout);
     const state=session.state(selectedId);
@@ -813,7 +814,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    }
    bindDrag(dragSurface,'art');bindDrag(bubble,'bubble');bindDrag(handle,'resize');
    modal.addEventListener('close',()=>{observer?.disconnect();modal.remove();if(applied&&alive(view,user)){drawSettings();drawEntries();drawLibrary();const target=entry?entries:settings;target.querySelector('.relationship-layout-editor>.action')?.focus({preventScroll:true})}else if(open.isConnected)open.focus({preventScroll:true})},{once:true});
-   modal.showModal();loadWriter();paint();observer=new ResizeObserver(paint);observer.observe(stage);cleanButton.focus({preventScroll:true})
+   if(!inline)modal.showModal();loadWriter();paint();observer=new ResizeObserver(paint);observer.observe(stage);if(inline){inlineCleanup=()=>observer.disconnect()}else cleanButton.focus({preventScroll:true})
   }
  }
 
@@ -836,8 +837,9 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
  }
  choose.addEventListener('change',()=>{add.disabled=busy||!choose.value});
  function drawEntries(){
-
-  entries.replaceChildren();populate();if(embedded){const all=relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true);connectionSelect.replaceChildren();for(const entry of all){const target=characters.find(c=>c.$id===entry.targetId),opt=el('option',target?.name||'Unavailable character');opt.value=entry.targetId;connectionSelect.append(opt)}if(!all.some(e=>e.targetId===selectedConnection))selectedConnection=all[0]?.targetId||'';connectionSelect.value=selectedConnection;modeBar.replaceChildren();for(const [mode,label] of [['overview','Overview'],['perspective','Perspective'],['shared','Shared Content'],['timeline','Timeline']]){const btn=action(label,()=>{if(mode==='shared'||mode==='timeline'){const target=characters.find(c=>c.$id===selectedConnection);if(target)embedded.openShared(target,mode);return}chooseRelationshipMode(mode)});btn.setAttribute('aria-pressed',String(relationshipMode===mode));btn.disabled=!selectedConnection;modeBar.append(btn)}}
+  inlineCleanup?.();inlineCleanup=null;detailRefresh=null;
+  entries.replaceChildren();populate();if(embedded){const all=relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true);connectionSelect.replaceChildren();for(const entry of all){const target=characters.find(c=>c.$id===entry.targetId),opt=el('option',target?.name||'Unavailable character');opt.value=entry.targetId;connectionSelect.append(opt)}if(!all.some(e=>e.targetId===selectedConnection))selectedConnection=all[0]?.targetId||'';connectionSelect.value=selectedConnection;modeBar.replaceChildren();for(const [mode,label] of [['overview','Overview Layout'],['perspective','Relationship Detail'],['shared','Shared Content'],['timeline','Timeline']]){const btn=action(label,()=>{if(mode==='shared'||mode==='timeline'){const target=characters.find(c=>c.$id===selectedConnection);if(target)embedded.openShared(target,mode);return}chooseRelationshipMode(mode)});btn.setAttribute('aria-pressed',String(relationshipMode===mode));btn.disabled=mode!=='overview'&&!selectedConnection;modeBar.append(btn)}}
+  if(embedded&&relationshipMode==='overview'){const host=el('div',undefined,'editor-overview-composition'),controls=el('div',undefined,'editor-overview-controls');entries.append(host,controls);overviewLayoutEditor().openInline(host);const order=el('div',undefined,'editor-relationship-order');for(const [index,entry] of draft.entries.entries()){const target=characters.find(c=>c.$id===entry.targetId),line=el('div',undefined,'editor-relationship-order-row'),up=action('↑',()=>{if(relationshipMove(draft.entries,index,-1)){mark();drawEntries()}}),down=action('↓',()=>{if(relationshipMove(draft.entries,index,1)){mark();drawEntries()}});up.disabled=index===0;down.disabled=index===draft.entries.length-1;line.append(el('span',target?.name||'Character'),up,down);order.append(line)}controls.append(order);const entry=draft.entries.find(e=>e.targetId===selectedConnection);if(entry){const reaction=libraryPicker(entry,'reactionLibraryId','art','Reaction from library','Use individual upload / default',drawEntries);controls.append(reaction,imageField(entry,'reactionId','entry/'+entry.targetId,'Reaction illustration',drawEntries))}return}
   for(const incoming of relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true).filter(e=>e.incoming)){
    if(embedded&&incoming.targetId!==selectedConnection)continue;const target=characters.find(c=>c.$id===incoming.targetId),card=el('section',undefined,'ability-editor-card');
    card.append(el('h3',target?.name||'Character'),el('p','This character already has a connection to yours. Your perspective is not yet configured.'),action('Set your perspective',()=>{if(busy)return;const {incoming:unused,...entry}=incoming;draft.entries.push(entry);mark();drawEntries()}),action('Edit shared description & artwork',()=>{if(!busy&&target){if(embedded){embedded.openShared(target);return}if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)}}));entries.append(card)
@@ -924,12 +926,12 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
     }));if(!embedded||relationshipMode==='perspective')card.append(line)
    }
    const shared=action('Edit shared description & artwork',()=>{if(busy||!target)return;if(embedded){embedded.openShared(target);return}if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)});shared.disabled=!target||!relationshipPresent(target,arc);
-   if(embedded){card.append(head);if(relationshipMode==='overview'){const reverse=target?relationshipReverse(target,row.$id,arc):null,diagram=el('div',undefined,'editor-direction-preview');function paintDirections(){diagram.replaceChildren();const left=el('div',row.name||'Your character','editor-direction-name'),right=el('div',target?.name||'Other character','editor-direction-name'),arrows=el('div',undefined,'editor-direction-arrows'),own=entry.status||'Unspecified',other=reverse?.status||'Unspecified';arrows.append(el('span',own===other?'← '+own+' →':own+' →'));if(own!==other)arrows.append(el('span','← '+other));diagram.append(left,arrows,right)}paintDirections();const statusField=field(entry,'status','Relationship status',120);statusField.querySelector('input').addEventListener('input',paintDirections);card.append(diagram,statusField,color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration',()=>{drawEntries();drawLibrary()}),overviewLayoutEditor(entry),bar)}else{card.append(field(entry,'status','Relationship status',120),perspective,el('p','Other character’s perspective is read-only. Edit it from their own profile.','notice'))}}else card.append(head,field(entry,'status','Relationship status',120),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),overviewLayoutEditor(entry),perspective,shared,bar);
+   if(embedded){const live=el('div',undefined,'editor-live-relationship-detail');function refreshDetail(){const result=renderRelationshipDetail(row,target,entry,arc,null,()=>{},()=>{},{animation:true,editorPreview:true,libraryConfig:draft,pending});live.replaceChildren(result.shell)}detailRefresh=refreshDetail;refreshDetail();const statusField=field(entry,'status','Relationship type',120);card.append(live,statusField,perspective,el('p','Other character’s perspective is read-only. Edit it from their own profile.','notice'),remove)} else card.append(head,field(entry,'status','Relationship status',120),color(entry,'color','Other character’s name / portrait accent color'),reactionPicker,imageField(entry,'reactionId','entry/'+entry.targetId,'Optional individual reaction illustration (used when no library reaction is selected)',()=>{drawEntries();drawLibrary()}),overviewLayoutEditor(entry),perspective,shared,bar);
    entries.append(card)
   }
   if(!draft.entries.length)entries.append(el('p','Add a character to begin building the relationship list.'))
  }
- if(embedded)embedded.register({changed:()=>dirty,validate(){return draft.library.some(a=>!a.name.trim()||(!a.fileId&&!pending.has('library/'+a.id)))?'Give every library entry a name and an image, or remove unfinished entries before saving.':''},collect(destination,uploads){
+ if(embedded)embedded.register({changed:()=>dirty,reset(){inlineCleanup?.();detailRefresh=null;const kept=draft.library;draft=newRelationshipOverview();draft.library=kept;for(const key of [...pending.keys()])if(!key.startsWith('library/'))pending.delete(key);selectedConnection='';mark();drawSettings();drawEntries();drawLibrary()},validate(){return draft.library.some(a=>!a.name.trim()||(!a.fileId&&!pending.has('library/'+a.id)))?'Give every library entry a name and an image, or remove unfinished entries before saving.':''},collect(destination,uploads){
   const value=readRelationshipOverview(draft),oldLibrary=relationshipArcOverview(destination,arc).library;
   for(const old of oldLibrary)if(!value.library.some(a=>a.id===old.id))relationshipClearLibraryAcrossArcs(destination,value,arc,old.id);
   for(const a of value.library){a.name=a.name.trim();const file=pending.get('library/'+a.id);if(file){a.fileId=file.id;uploads.set(file.id,file)}}
