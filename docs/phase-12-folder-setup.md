@@ -30,3 +30,6 @@ Fields appear in Name, Category, Asset purpose (when relevant), Parent folder, C
 
 ## 12.1d — dialog button placement
 Cancel returns to the left, Create/Save to the right, with the existing wide separation preserved. The native color picker can obscure the left action, so the primary action is now on the opposite side. All fields and contextual defaults are unchanged. Browser acceptance pending.
+
+## 12.1e — repeatable Character suggestion
+Uncategorized Characters groups offer a permanent + Character template. It opens the normal creation dialog with an empty name, Character category, and default green color. It remains available after any number of character folders have been created. Other suggestions still suppress duplicates. Four model checks passed; browser acceptance pending.

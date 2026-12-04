@@ -26,5 +26,9 @@ tools.append(action('Load sample folders',async()=>{if(!confirm('Replace tempora
  check('Known relationship subfolder receives purpose',assetFolderCreationDefaults({name:'Relationships',category:'Asset',purpose:'Relationships'},'Sprites').purpose==='Relationship sprites');
  check('Unknown character subfolder defaults to Asset',assetFolderCreationDefaults({name:'Ness',category:'Character'},'Custom').category==='Asset');
  check('Free-form artwork and root folders are not forced into categories',assetFolderCreationDefaults({name:'Artwork',category:'Asset',purpose:'Artwork'},'Custom').category==='None'&&assetFolderCreationDefaults(null,'Characters').category==='None');
+ const characterGroup={id:'g',name:'Characters',category:'None'};
+ check('Characters group offers Character template',assetFolderSuggestions(characterGroup)[0]?.[1]==='Character');
+ check('Character template remains available after creating characters',assetFolderSuggestions(characterGroup,[{parentId:'g',name:'Character',category:'Character',purpose:''}])[0]?.[4]===true);
+ check('Artwork named Characters remains free-form',assetFolderSuggestions({id:'g',name:'Characters',category:'Asset',purpose:'Artwork'}).length===0);
  result.textContent=logs.join('\n')
 }));
