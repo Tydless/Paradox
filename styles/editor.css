@@ -318,9 +318,21 @@
 /* 11.2g3g2 — shared baseline for the two detail tabs, with a centered portrait showcase. */
 @media(min-width:851px){
  .relationship-studio{--studio-detail-min-height:calc(clamp(280px,44vh,460px) + 43.2px)}
- .relationship-studio .studio-shared-columns,.relationship-studio .studio-perspective-body{min-height:var(--studio-detail-min-height)}
+ .relationship-studio .studio-perspective-body{min-height:var(--studio-detail-min-height)}
  .relationship-studio .studio-perspective-body{display:grid;grid-template-rows:minmax(178px,1fr) repeat(5,auto);gap:12px;min-width:0}
  .relationship-studio .studio-perspective-body>.studio-detail-preview{display:grid;align-items:center;min-width:0}
  .relationship-studio .studio-perspective-body>.studio-detail-preview .relationship-detail-header{margin:0;min-height:170px}
 }
 @media(max-width:850px){.relationship-studio .studio-perspective-body{display:grid;gap:12px;min-width:0}}
+
+/* 11.2g3g3 — shorten Shared Content rather than stretching Perspective. */
+.relationship-studio .studio-timeline-panel{display:block;height:clamp(256px,calc(44vh - 24px),436px);min-height:0;max-height:none;overflow-y:scroll;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-color:#45434b #29282e;scrollbar-width:thin}
+.relationship-studio .studio-timeline-panel.studio-timeline-overflow{scrollbar-color:#82738a #29282e}
+.relationship-studio .studio-timeline-panel::-webkit-scrollbar{width:9px}
+.relationship-studio .studio-timeline-panel::-webkit-scrollbar-track{background:#29282e;border-radius:4px}
+.relationship-studio .studio-timeline-panel::-webkit-scrollbar-thumb{background:#45434b;border-radius:4px;border:2px solid #29282e}
+.relationship-studio .studio-timeline-panel.studio-timeline-overflow::-webkit-scrollbar-thumb{background:#82738a}
+.relationship-studio .studio-timeline-scroll-content{display:grid;align-content:start;gap:8px;min-width:0}
+.relationship-studio .studio-timeline-panel:focus-visible{outline:1px solid #e19bbd;outline-offset:2px}
+@media(min-width:851px){.relationship-studio .studio-shared-columns{min-height:0}.relationship-studio .studio-shared-columns .studio-shared-spoiler{margin-top:auto;padding-top:8px}}
+@media(max-width:850px){.relationship-studio .studio-timeline-panel{height:clamp(220px,42vh,380px)}}
