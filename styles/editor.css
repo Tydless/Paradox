@@ -265,7 +265,7 @@
 
 /* 11.2g3f — overview-only repeating positional palette. */
 .relationship-studio .studio-scene .relationship-overview-right>h2{position:relative;padding-inline:38px}
-.relationship-studio .studio-scheme-button{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:29px;height:29px;border:1px solid #a57796;border-radius:50%;padding:0!important;background:conic-gradient(#e9bd65 0deg 120deg,#e77bcf 120deg 240deg,#25dde8 240deg 360deg);color:#242729;font-size:16px;line-height:1}
+.relationship-studio .studio-scheme-button{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:29px;height:29px;border:1px solid #a57796;border-radius:50%;padding:0!important;background:conic-gradient(#e9bd65 0deg 120deg,#e77bcf 120deg 240deg,#25dde8 240deg 360deg);color:transparent;font-size:0;line-height:1}
 .relationship-studio .studio-scheme-button:hover,.relationship-studio .studio-scheme-button:focus-visible{outline:2px solid #e19bbd;outline-offset:2px}
 .relationship-studio .studio-scheme-swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .relationship-studio .studio-scheme-swatches label{display:grid;justify-items:center;gap:4px;font-size:12px}
