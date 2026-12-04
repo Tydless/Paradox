@@ -227,3 +227,15 @@
 .relationship-studio input.studio-colored-range[type=range]::-moz-range-progress{height:7px;border-radius:4px;background:var(--meter-fill)}
 .relationship-studio input.studio-colored-range[type=range]::-moz-range-thumb{width:13px;height:13px;border:1.5px solid white;border-radius:50%;background:var(--meter-fill)}
 .relationship-studio input.studio-colored-range[type=range]:focus-visible{outline:2px solid #e19bbd;outline-offset:3px}
+
+/* 11.2g3c — aligned colored upward menus and explicit default reactions. */
+.relationship-studio .studio-default-toggle{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#e19bbd;white-space:nowrap}
+.relationship-studio .studio-default-toggle input{accent-color:#e19bbd}
+.relationship-studio .studio-toolbar .action[aria-pressed=true]{border-color:#e19bbd;color:#e19bbd;background:#443247}
+.relationship-studio .studio-inherited-reaction{cursor:default!important}
+.relationship-studio .studio-detail-controls .studio-colored-select{display:flex;align-items:center;justify-content:space-between;text-align:left;width:100%;min-width:0;background:#1b222a;border:1px solid #80607a;padding:7px 10px!important;font:14px var(--body)}
+.relationship-studio .studio-select-chevron{color:#e19bbd;font-size:18px;line-height:1}
+.relationship-studio .relationship-studio-pop.studio-no-close{padding:5px}
+.relationship-studio .studio-colored-options{display:grid;gap:2px}
+.relationship-studio .studio-colored-options .action{background:transparent;text-align:left;border:1px solid transparent;padding:6px 9px!important;font:14px var(--body)}
+.relationship-studio .studio-colored-options .action:hover,.relationship-studio .studio-colored-options .action:focus-visible,.relationship-studio .studio-colored-options .action[aria-pressed=true]{background:#423444;border-color:#a57796}
