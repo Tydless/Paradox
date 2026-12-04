@@ -414,7 +414,7 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
   editIllustratedBackstory(owner,arc,'normal',{source:row,target,otherId,form})
  }));
  if(embedded){
-  body.classList.add('studio-shared-editor');
+  body.classList.add('studio-shared-editor');spoilerLabel.classList.add('studio-shared-spoiler');
   timelineHost=el('section',undefined,'unified-relationship-timeline studio-timeline-panel');
   const timelineColumn=el('section',undefined,'studio-timeline-column');timelineColumn.append(el('h3','Timeline','studio-shared-title'),timelineHost);
   const split=el('div',undefined,'studio-shared-columns');
@@ -959,9 +959,9 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
   }
   // Details: actual profile portraits/arrows; compact controls edit only this side.
   const selector=studioSelect('Selected relationship',connections.map(e=>[e.targetId,characters.find(c=>c.$id===e.targetId)?.name||'Unavailable character']),selectedConnection,v=>{selectedConnection=v;studioHistory.length=0;studioRedo.length=0;drawEntries()});
-  const selectRow=el('div',undefined,'studio-detail-select');selectRow.append(el('span','Selected relationship'),selector);entries.append(selectRow);
-  const editPortrait=action('Edit Portrait',()=>openPortrait(editPortrait));editPortrait.classList.add('studio-global-portrait-button');selectRow.insertBefore(editPortrait,selector);
-  const sub=el('div',undefined,'studio-subtabs');for(const [id,label] of [['perspective','Perspective'],['shared','Shared Content']]){const btn=action(label,()=>{if(studioDetailMode!==id){studioDetailMode=id;drawEntries()}});btn.disabled=!target;btn.setAttribute('aria-pressed',String(id===studioDetailMode));sub.append(btn)}entries.append(sub);
+  const selectRow=el('div',undefined,'studio-detail-select');entries.append(selectRow);
+  const editPortrait=action('Edit Portrait',()=>openPortrait(editPortrait));editPortrait.classList.add('studio-global-portrait-button');selectRow.append(editPortrait,selector);
+  const sub=el('div',undefined,'studio-subtabs');for(const [id,label] of [['perspective','Perspective'],['shared','Shared Content']]){const btn=action(label,()=>{if(studioDetailMode!==id){studioDetailMode=id;drawEntries()}});btn.disabled=!target;btn.setAttribute('aria-pressed',String(id===studioDetailMode));sub.append(btn)}selectRow.prepend(sub);
   if(!target||!selected){entries.append(el('p','Add a relationship in Overview Layout first.'));return}
   if(studioDetailMode==='shared'){const sharedSlot=el('div',undefined,'studio-shared-slot');entries.append(sharedSlot);embedded.openShared(target,sharedSlot);return}
   if(!entry){entries.append(action('Set your perspective',()=>studioChange(()=>{const {incoming,...own}=selected;draft.entries.push(own)})));return}
