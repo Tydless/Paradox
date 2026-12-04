@@ -79,20 +79,34 @@
    const measure=()=>{const p=main.querySelector('.studio-perspective-body'),base=p.getBoundingClientRect().top;return ['.studio-detail-preview','.studio-detail-controls','.studio-meter-tools','.studio-toolbar'].map(s=>p.querySelector(s).getBoundingClientRect().top-base)};
    const same=(a,b)=>a.every((n,i)=>Math.abs(n-b[i])<1);
    check('New relationship defaults and sample start without barometers',relationshipPerspective().meters.length===0&&main.querySelectorAll('.studio-perspective-body .studio-meter-row').length===0);
-   const before=measure();
-   button('+ Custom').click();
-   await wait(()=>main.querySelectorAll('.studio-perspective-body .studio-meter-row').length===1);
-   const withMeter=measure();
-   check('Adding barometer keeps portrait and upper controls fixed',same(before.slice(0,3),withMeter.slice(0,3)));
-   button('×',main.querySelector('.studio-meter-row')).click();
-   await wait(()=>main.querySelectorAll('.studio-perspective-body .studio-meter-row').length===0);
-   check('Removing barometer keeps portrait and upper controls fixed',same(before.slice(0,3),measure().slice(0,3)));
-   if(innerWidth>850){check('Barometers do not move the Perspective footer',same(before,withMeter)&&same(before,measure()));const height=main.querySelector('.studio-perspective-body').getBoundingClientRect().height;
+   const before=measure(),baseHeight=main.querySelector('.studio-perspective-body').getBoundingClientRect().height;
+   for(let i=0;i<8;i++){button('+ Custom').click();await wait(()=>main.querySelectorAll('.studio-perspective-body .studio-meter-row').length===i+1)}
+   check('Adding barometers keeps portrait and upper controls fixed',same(before.slice(0,3),measure().slice(0,3)));
+   const meterPanel=main.querySelector('.studio-perspective-scroll');
+   check('Barometers expand editor instead of scrolling internally',getComputedStyle(meterPanel).overflowY==='visible'&&main.querySelector('.studio-perspective-body').getBoundingClientRect().height>baseHeight&&meterPanel.scrollHeight<=meterPanel.clientHeight+1);
+   const getMeters=()=>[...main.querySelectorAll('.studio-perspective-body .studio-meter-row')];
+   input(getMeters()[0].querySelector('input:not([type=color]):not([type=range])'),'First test meter');
+   input(getMeters()[1].querySelector('input:not([type=color]):not([type=range])'),'Second test meter');
+   const transfer=new DataTransfer();
+   getMeters()[0].querySelector('.studio-meter-grip').dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:transfer}));
+   getMeters()[1].dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+   check('Drag and drop changes barometer order',getMeters()[0].querySelector('input:not([type=color]):not([type=range])').value==='Second test meter');
+   const grip=getMeters()[0].querySelector('.studio-meter-grip');grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+   check('Keyboard reordering changes barometer order',getMeters()[0].querySelector('input:not([type=color]):not([type=range])').value==='First test meter');
+   for(let i=8;i>0;i--){button('×',getMeters()[0]).click();await wait(()=>getMeters().length===i-1)}
+   check('Removing barometers restores original layout',same(before,measure())&&Math.abs(baseHeight-main.querySelector('.studio-perspective-body').getBoundingClientRect().height)<1);
+   if(innerWidth>850){
     button('Shared Content').click();await wait(()=>!!main.querySelector('.studio-shared-slot .studio-timeline-panel'));
-    check('Perspective and Shared Content use identical viewport heights',Math.abs(height-main.querySelector('.studio-shared-slot').getBoundingClientRect().height)<1);
+    check('Empty Perspective and Shared Content have identical heights',Math.abs(baseHeight-main.querySelector('.studio-shared-slot').getBoundingClientRect().height)<1);
     button('Perspective').click();await wait(()=>!!main.querySelector('.studio-perspective-body'));
     check('Switching detail tabs preserves control positions',same(before,measure()));
    }
+   button('Overview Layout').click();await wait(()=>!!main.querySelector('.studio-scene'));
+   const scene=main.querySelector('.studio-scene'),list=scene.querySelector('.relationship-overview-list'),stage=scene.querySelector('.relationship-reaction-stage'),sceneHeight=scene.getBoundingClientRect().height,stageHeight=stage.getBoundingClientRect().height;
+   const extras=Array.from({length:20},()=>list.querySelector('.relationship-list-row').cloneNode(true));
+   for(const extra of extras)list.append(extra);
+   check('Overview scrolls relationship list only',list.scrollHeight>list.clientHeight&&getComputedStyle(list).overflowY==='scroll'&&Math.abs(scene.getBoundingClientRect().height-sceneHeight)<1&&Math.abs(stage.getBoundingClientRect().height-stageHeight)<1&&getComputedStyle(scene.closest('.unified-editor-workspace')).overflowY==='visible');
+   for(const extra of extras)extra.remove();
    button('Core Info').click();button('Save character').click();
    await wait(()=>rows.get('a-ness').description==='Unsaved base description');
    const saved=rows.get('a-ness'),model=readCharacterVersions(saved);
