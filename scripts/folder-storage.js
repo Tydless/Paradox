@@ -1,6 +1,8 @@
 'use strict';
-/* 12.2b — private Appwrite library. Dedicated bucket; no existing artwork changes. */
-const assetLibraryBucket='/storage/buckets/asset_library/files';
+/* 12.2c — shared physical bucket, separate private file permissions.
+   Deployment interlock: enable only after the backend cutover and two-account tests.
+   This is an accidental-use guard, not a substitute for server-side permissions. */
+const assetLibraryStorageEnabled=false;
 function assetLibraryManifest(raw){
  const list=typeof raw==='string'?JSON.parse(raw):raw;
  if(!Array.isArray(list)||list.length>folderAssetCountLimit)throw Error('Invalid asset manifest.');
@@ -15,12 +17,13 @@ function assetLibraryManifest(raw){
 function assetLibrarySerialize(entries,ids){
  return JSON.stringify(entries.map(a=>({id:a.id,name:a.name,folderId:a.folderId,slot:a.slot,width:a.width,height:a.height,fileId:a.file.remoteId||ids.get(a.file),type:a.file.type,size:a.file.size})))
 }
-function assetLibraryStore(user,api={request:(...args)=>request(...args),file:(...args)=>artworkRequest(...args),guard:()=>authorized?.$id===user,id:()=>crypto.randomUUID()}){
+function assetLibraryStore(user,api={request:(...args)=>request(...args),file:(...args)=>artworkRequest(...args),guard:()=>authorized?.$id===user&&authorized?.labels?.includes('paradoxcreator'),ready:()=>assetLibraryStorageEnabled,id:()=>crypto.randomUUID()}){
+ const assetLibraryBucket=artworkPath;
  const base=workspaceBase+'asset_folders/rows',path=base+'/'+encodeURIComponent(user),permissions=['read','update','delete'].map(p=>p+'("user:'+user+'")');
  let row=null,entries=[],stale=true;
- function guard(){if(!api.guard())throw Error('Account changed.')}
+ function guard(){if(!api.guard())throw Error('Account changed or creator access missing.');if(api.ready?.()===false)throw Error('Private online asset storage is not enabled yet. Complete the 12.2c security cutover first.')}
  function readRow(r){
-  if(!r||r.$id!==user||!Object.hasOwn(r,'assets')||!Array.isArray(r.$permissions)||r.$permissions.length!==permissions.length||!permissions.every(p=>r.$permissions.includes(p)))throw Error('Private asset table is not configured correctly. See the 12.2b setup guide.');
+  if(!r||r.$id!==user||!Object.hasOwn(r,'assets')||!Array.isArray(r.$permissions)||r.$permissions.length!==permissions.length||!permissions.every(p=>r.$permissions.includes(p)))throw Error('Private asset table is not configured correctly. See the 12.2c setup guide.');
   const folders=assetFolderRead(r.folders),items=assetLibraryManifest(r.assets??'[]');folderAssetModel().restore(items,folders);return {folders,items}
  }
  function adopt(r){const value=readRow(r);row=r;entries=value.items;stale=false;return value.folders}
@@ -31,7 +34,7 @@ function assetLibraryStore(user,api={request:(...args)=>request(...args),file:(.
  async save(folders){const valid=assetFolderRead(folders);folderAssetModel().restore(entries,valid);const json=JSON.stringify(valid);if(new TextEncoder().encode(json).length>250000)throw Error('Folder metadata limit exceeded.');return patch({folders:json})},
  async saveAssets(next,folders){await fresh();folderAssetModel().restore(next,folders);const ids=new Map();let uploaded=0;
   try{
-   for(const a of next){const f=a.file;if(f.remoteId||ids.has(f))continue;guard();if(!(f instanceof Blob))throw Error('Missing local image bytes.');const fileId=api.id(),data=new FormData();data.append('fileId',fileId);data.append('file',f,f.name||'image');for(const p of permissions)data.append('permissions[]',p);const response=await api.file(assetLibraryBucket,'POST',data);const saved=await response.json();guard();if(saved.$id!==fileId||saved.sizeOriginal!==f.size||saved.mimeType!==f.type||!Array.isArray(saved.$permissions)||saved.$permissions.length!==permissions.length||!permissions.every(p=>saved.$permissions.includes(p)))throw Error('Uploaded file metadata or permissions did not match.');ids.set(f,fileId);uploaded++}
+   for(const a of next){const f=a.file;if(f.remoteId||ids.has(f))continue;guard();if(!(f instanceof Blob))throw Error('Missing local image bytes.');const fileId=api.id(),data=new FormData();data.append('fileId',fileId);data.append('file',f,f.name||'image');for(const p of permissions)data.append('permissions[]',p);const response=await api.file(assetLibraryBucket,'POST',data);const saved=await response.json();guard();if(saved.$id!==fileId||saved.sizeOriginal!==f.size||saved.mimeType!==f.type||saved.chunksUploaded!==saved.chunksTotal||!Array.isArray(saved.$permissions)||saved.$permissions.length!==permissions.length||!permissions.every(p=>saved.$permissions.includes(p)))throw Error('Uploaded file metadata or permissions did not match.');ids.set(f,fileId);uploaded++}
    const json=assetLibrarySerialize(next,ids);if(new TextEncoder().encode(json).length>250000)throw Error('Asset metadata limit exceeded.');await patch({assets:json});return entries.map(a=>({...a}))
   }catch(e){stale=true;throw Error((e.message||'Asset save failed.')+(uploaded?' Uploaded files may remain privately stored until cleanup.':'')+' Refresh before retrying.')}
  },

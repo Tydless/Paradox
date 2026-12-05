@@ -160,8 +160,7 @@ function openImageDialog(row,view,user,host,trigger,onRightSaved=()=>{}){
     let id=null;
     if(!removing){
      if(!pending||pending.file!==selected)pending={file:selected,id:crypto.randomUUID()};
-     id=pending.id;const data=new FormData();data.append('fileId',id);data.append('file',selected,selected.name);
-     try{await artworkRequest(artworkPath,'POST',data)}catch(e){if(e.status!==409)throw e;const existing=await request(filePath(id));if(existing.sizeOriginal!==selected.size||existing.name!==selected.name||existing.chunksUploaded!==existing.chunksTotal)throw e}
+     id=await uploadPlotImage(selected,pending.id);
     }
     if(!alive(view,user))return;
     const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
