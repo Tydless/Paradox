@@ -6,7 +6,7 @@ let memory=[];
 const store={async load(){return assetFolderRead(memory)},async save(rows){memory=assetFolderRead(rows);return assetFolderRead(memory)}};
 const host=document.getElementById('folder-preview'),tools=document.getElementById('preview-tools'),result=document.getElementById('preview-results');
 const assets=folderAssetController();
-const app=mountAssetFolders(host,store,()=>true,assets);
+const app=mountAssetFolders(host,store,()=>true,assets,async()=>[{$id:'demo-ness',name:'Ness',createdBy:'Sample creator'},{$id:'demo-gauge',name:'Gauge',createdBy:'Sample creator'}]);
 tools.append(action('Load sample folders',async()=>{if(app.isBusy()||!confirm('Replace temporary folders and images?'))return;assets.reset();memory=[{id:'world',parentId:null,name:'Paradox',color:'#e19bbd',category:'World',purpose:''},{id:'ness',parentId:'world',name:'Ness',color:'#25dde8',category:'Character',purpose:''},{id:'sprites',parentId:'ness',name:'Relationship Sprites',color:'#e9bd65',category:'Asset',purpose:'Sprites'},{id:'art',parentId:'ness',name:'Artworks',color:'#bca0ff',category:'None',purpose:''}];await app.reload()}),action('Run folder model checks',()=>{
  const rows=assetFolderRead([{id:'a',parentId:null,name:'A',color:'#25dde8',category:'World'},{id:'b',parentId:'a',name:'B',color:'#ffffff',category:'Character'}]);let counter=0,logs=[];function check(name,ok){logs.push((ok?'PASS: ':'FAIL: ')+name)}
  const copy=assetFolderCopy(rows,'a',()=> 'copy'+(++counter));check('Recursive copy has new IDs and correct parent',copy.length===4&&copy[3].parentId===copy[2].id);
@@ -40,5 +40,11 @@ tools.append(action('Load sample folders',async()=>{if(app.isBusy()||!confirm('R
  try{lib.validateFolders([fixtureFolders[0]]);check('Prevent deleting occupied folder',false)}catch{check('Prevent deleting occupied folder',true)}
  lib.remove(id,fixtureFolders);check('Remove preserves copied asset',lib.count()===1&&lib.usage()===1024);
  try{lib.validateFolders([{id:'turn',category:'Asset',purpose:'Artwork'}]);check('Unassigned asset remains valid after purpose change',true)}catch{check('Unassigned asset remains valid after purpose change',false)}
+ const linked=assetFolderRead([{id:'w',parentId:null,name:'World',category:'World',color:'#abcdef'},{id:'c',parentId:'w',name:'Character',category:'Character',color:'#abcdef',characterId:'demo-ness'},{id:'a',parentId:'c',name:'Art',category:'Asset',purpose:'Artwork',color:'#abcdef'}]);
+ check('Character link survives serialization',assetFolderRead(JSON.stringify(linked))[1].characterId==='demo-ness');
+ check('Asset inherits world and character',assetFolderContext(linked,'a').worldFolderId==='w'&&assetFolderContext(linked,'a').characterId==='demo-ness');
+ check('Moving to root removes inherited context',assetFolderContext(assetFolderMove(linked,'a',null),'a').characterId===null);
+ check('Copied character structure has no explicit link',!assetFolderCopy(linked,'c',()=> 'copy'+(++counter)).find(x=>x.name==='Character (copy)').characterId);
+ check('Catalog uses IDs even for duplicate names',assetFolderCharacterChoices([{$id:'x',name:'Same'},{$id:'y',name:'Same'}]).length===2);
  result.textContent=logs.join('\n')
 }));
