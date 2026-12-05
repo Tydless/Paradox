@@ -48,3 +48,5 @@ tools.append(action('Load sample folders',async()=>{if(app.isBusy()||!confirm('R
  check('Catalog uses IDs even for duplicate names',assetFolderCharacterChoices([{$id:'x',name:'Same'},{$id:'y',name:'Same'}]).length===2);
  result.textContent=logs.join('\n')
 }));
+
+tools.append(action('Test image picker',async()=>{if(app.isBusy())return;const chosen=await assetPickerOpen({load:async()=>({folders:assetFolderRead(memory),entries:assets.model.list(),read:async a=>a.file})});result.textContent=chosen?'Selected: '+chosen.file.name+' · '+folderAssetSize(chosen.file.size)+' — no changes saved.':'Selection cancelled.'}));
