@@ -1,8 +1,7 @@
 'use strict';
-/* 12.2c — shared physical bucket, separate private file permissions.
-   Deployment interlock: enable only after the backend cutover and two-account tests.
-   This is an accidental-use guard, not a substitute for server-side permissions. */
-const assetLibraryStorageEnabled=false;
+/* 12.2f — enabled after 12.2e owner, cross-account and guest security tests.
+   Server-side bucket and row permissions remain the security boundary. */
+const assetLibraryStorageEnabled=true;
 function assetLibraryManifest(raw){
  const list=typeof raw==='string'?JSON.parse(raw):raw;
  if(!Array.isArray(list)||list.length>folderAssetCountLimit)throw Error('Invalid asset manifest.');
