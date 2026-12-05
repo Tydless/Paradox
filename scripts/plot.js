@@ -115,9 +115,22 @@ function plotImageInput(form,label){
  const input=plotField(form,label);input.type='file';input.accept='.jpg,.jpeg,.png,.webp,.gif';return input
 }
 function validPlotImage(file){return file&&imageTypes.has(file.type)&&/\.(jpe?g|png|webp|gif)$/i.test(file.name)&&file.size>0&&file.size<=5000000}
+/* 12.2c: published/legacy artwork stays readable by authorized creators.
+   Private Asset Library uploads deliberately do not use this function. */
+function sharedArtworkPermissions(user){
+ if(typeof user!=='string'||!/^[a-zA-Z0-9._-]{1,36}$/.test(user))throw Error('Missing artwork owner.');
+ return ['read','update','delete'].map(p=>p+'("user:'+user+'")').concat('read("label:paradoxcreator")')
+}
 async function uploadPlotImage(file,id){
+ const user=authorized?.$id,permissions=sharedArtworkPermissions(user);
+ if(!authorized?.labels?.includes('paradoxcreator'))throw Error('Creator access required.');
  const data=new FormData();data.append('fileId',id);data.append('file',file,file.name);
- try{await artworkRequest(artworkPath,'POST',data)}catch(e){if(e.status!==409)throw e;const existing=await request(filePath(id));if(existing.sizeOriginal!==file.size||existing.name!==file.name||existing.chunksUploaded!==existing.chunksTotal)throw e}
+ for(const p of permissions)data.append('permissions[]',p);
+ let saved;
+ try{const response=await artworkRequest(artworkPath,'POST',data);saved=await response.json()}
+ catch(e){if(e.status!==409)throw e;saved=await request(filePath(id))}
+ if(authorized?.$id!==user)throw Error('Account changed.');
+ if(saved?.$id!==id||saved.sizeOriginal!==file.size||saved.name!==file.name||saved.chunksUploaded!==saved.chunksTotal||!Array.isArray(saved.$permissions)||saved.$permissions.length!==permissions.length||!permissions.every(p=>saved.$permissions.includes(p)))throw Error('Artwork upload or shared permissions could not be verified.');
  return id
 }
 async function checkPlotRow(row){
