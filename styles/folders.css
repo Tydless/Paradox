@@ -94,6 +94,9 @@
 .asset-picker-tile strong,.asset-picker-tile small{max-width:100%;font-size:12px;overflow-wrap:anywhere}
 .asset-picker-pages{grid-column:1/-1;justify-content:center!important}
 
-/* 12.4b — suggested image context */
-.asset-picker-context .action[aria-pressed=true]{border-color:#e19bbd;background:#453344;color:#f3b6d6}
-.asset-picker-tile .asset-picker-match{color:#8cdac4;font-weight:600}
+/* 12.4c — search result navigation and automatic slot preview */
+.asset-search-target{outline:2px solid #25dde8;outline-offset:3px}
+.asset-slot-preview-frame{min-height:180px;max-height:48vh;display:grid;place-items:center;background:#20242b;border:1px solid #71536e;overflow:hidden}
+.asset-slot-preview-frame img{display:block;max-width:100%;max-height:46vh;object-fit:contain}
+.asset-slot-preview-frame img[hidden]{display:none}
+.asset-slot-preview .action[aria-pressed=true]{border-color:#e19bbd;background:#453344;color:#f3b6d6}

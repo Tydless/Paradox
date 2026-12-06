@@ -49,6 +49,5 @@ tools.append(action('Load sample folders',async()=>{if(app.isBusy()||!confirm('R
  result.textContent=logs.join('\n')
 }));
 
-tools.append(action('Test image picker',async()=>{if(app.isBusy())return;const chosen=await assetPickerOpen({load:async()=>({folders:assetFolderRead(memory),entries:assets.model.list(),read:async a=>a.file})});result.textContent=chosen?'Selected: '+chosen.file.name+' · '+folderAssetSize(chosen.file.size)+' — no changes saved.':'Selection cancelled.'}));
-
-tools.append(action('Test suggested images',async()=>{if(app.isBusy())return;try{const chosen=await assetPickerTestContext({load:async()=>({folders:assetFolderRead(memory),entries:assets.model.list(),read:async a=>a.file})});result.textContent=chosen?'Selected: '+chosen.file.name+' — no changes saved.':'Selection cancelled.'}catch(e){result.textContent=e.message}}));
+const previewSource=async()=>({folders:assetFolderRead(memory),entries:assets.model.list(),read:async a=>a.file});
+tools.append(action('Search library',async()=>{if(app.isBusy())return;const chosen=await assetPickerOpen({load:previewSource,browseOnly:true});if(chosen)await app.navigateAsset(chosen)}),action('Preview automatic slots',async()=>{if(app.isBusy())return;try{await assetSlotPreview({load:previewSource})}catch(e){result.textContent=e.message}}));
