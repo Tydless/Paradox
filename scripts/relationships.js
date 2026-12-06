@@ -147,8 +147,44 @@ function relationshipArtViewport(art){const clip=el('div',undefined,'relationshi
 function relationshipMirrorIcon(){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','16');svg.setAttribute('height','16');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');const path=document.createElementNS(ns,'path');path.setAttribute('d','M12 3v18 M9 5L3 19h6Z M15 5l6 14h-6Z');svg.append(path);return svg}
 const relationshipTailDirections=[['top-left','↖','Top left'],['top-right','↗','Top right'],['bottom-left','↙','Bottom left'],['bottom-right','↘','Bottom right']];
 function relationshipTailIcon(){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','16');svg.setAttribute('height','16');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');const p=document.createElementNS(ns,'path');p.setAttribute('d','M19 11a7 7 0 1 0-3 6 M19 5v6h-6 M8 10h5v4H9l-2 2v-6Z');svg.append(p);return svg}
+/* 12.4d5 — fit complete dialogue at a readable size, without mutating saved geometry. */
+const relationshipBubbleMinFont=12;
+function relationshipFitFont(preferred,fits,min=relationshipBubbleMinFont){
+ const floor=Math.max(1,min),cap=Math.max(floor,Math.floor(preferred));
+ if(!fits(floor))return null;if(fits(cap))return cap;
+ let lo=floor,hi=cap;while(hi-lo>1){const mid=Math.floor((lo+hi)/2);if(fits(mid))lo=mid;else hi=mid}return lo
+}
+function relationshipFitBubble(stage,bubble,text,more){
+ if(bubble.hidden||!stage.clientWidth||!stage.clientHeight)return true;
+ const scene=stage.parentElement||stage,sw=scene.clientWidth||stage.clientWidth,sh=stage.clientHeight;
+ const css=getComputedStyle(bubble),px=v=>parseFloat(v)||0,pw=px(css.paddingLeft)+px(css.paddingRight),ph=px(css.paddingTop)+px(css.paddingBottom);
+ const preferred=Math.max(relationshipBubbleMinFont,px(css.fontSize)),maxW=Math.max(1,sw-12),maxH=Math.max(1,Math.floor(sh*.72));
+ const initialW=Math.min(maxW,Math.max(120,bubble.offsetWidth)),initialH=Math.min(maxH,Math.max(64,bubble.offsetHeight));
+ const probe=el('div',undefined,'relationship-bubble-measure');probe.textContent=String(text||'');bubble.append(probe);
+ let width=initialW,height=initialH,font=null;
+ function measure(w,h){probe.style.width=Math.max(1,w-pw)+'px';return relationshipFitFont(preferred,size=>{probe.style.fontSize=size+'px';return probe.scrollHeight<=Math.max(0,h-ph-2)&&probe.scrollWidth<=probe.clientWidth})}
+ try{
+  // Auto-height bubbles size naturally for the complete quote before fitting.
+  if(!bubble.style.height){probe.style.width=Math.max(1,width-pw)+'px';probe.style.fontSize=preferred+'px';height=Math.min(maxH,Math.max(height,Math.ceil(probe.scrollHeight+ph+2)))}
+  font=measure(width,height);
+  // Safety override: expand the rendered bubble rather than shrink below 12px.
+  if(font===null){let lo=Math.ceil(height),hi=maxH;if(measure(width,hi)!==null){while(hi-lo>1){const mid=Math.floor((lo+hi)/2);if(measure(width,mid)===null)lo=mid;else hi=mid}height=hi;font=measure(width,height)}else height=maxH}
+  if(font===null){let lo=Math.ceil(width),hi=Math.floor(maxW);if(measure(hi,height)!==null){while(hi-lo>1){const mid=Math.floor((lo+hi)/2);if(measure(mid,height)===null)lo=mid;else hi=mid}width=hi;font=measure(width,height)}else{width=Math.min(maxW,Math.max(initialW,160));height=Math.min(maxH,Math.max(initialH,100));font=null}}
+ }finally{probe.remove()}
+ // Keep the body and its decorative tail in the scene when safety enlargement is needed.
+ const left=Math.max(0,Math.min(bubble.offsetLeft,sw-width-4)),top=Math.max(0,Math.min(bubble.offsetTop,sh-height-Math.ceil(height/6)-3));
+ bubble.style.width=width+'px';bubble.style.height=height+'px';bubble.style.left=left+'px';bubble.style.top=top+'px';bubble.style.maxHeight='none';bubble.style.minHeight='0';bubble.style.fontSize=(font??relationshipBubbleMinFont)+'px';
+ bubble.dataset.fitOverflow=String(font===null);if(more)more.hidden=font!==null;return font!==null
+}
+function relationshipDialogueDialog(anchor,text,save=null){
+ const d=el('dialog',undefined,'relationship-full-dialogue');d.setAttribute('aria-label',save?'Edit full dialogue':'Full dialogue');const heading=el('h3',save?'Edit dialogue':'Full dialogue'),body=save?el('textarea'):el('p',String(text||''),'relationship-full-dialogue-text');
+ if(save){body.value=String(text||'');body.maxLength=500;body.rows=8;body.setAttribute('aria-label','Dialogue')}
+ const footer=el('div',undefined,'asset-folder-toolbar');footer.append(action(save?'Cancel':'Close',()=>d.close()));if(save)footer.append(action('Apply dialogue',()=>{save(body.value.slice(0,500));d.close()}));d.append(heading,body,footer);d.addEventListener('close',()=>{d.remove();if(anchor?.isConnected&&!anchor.hidden)anchor.focus({preventScroll:true})},{once:true});document.body.append(d);try{d.showModal()}catch{d.remove()}
+}
 function relationshipApplyLayout(stage,bubble,layout){
  const v=relationshipLayout(layout);
+ // Reset previous render-only fitting before measuring the saved layout again.
+ for(const prop of ['left','top','fontSize','maxHeight','minHeight'])bubble.style[prop]='';
  stage.style.setProperty('--reaction-scale',String(v.artScale/100));
  stage.style.setProperty('--reaction-mirror',v.artMirrored?'-1':'1');
  stage.style.setProperty('--reaction-x',v.artX+'%');stage.style.setProperty('--reaction-y',v.artY+'%');
@@ -600,18 +636,18 @@ function openRelationshipOverview(row,arc,form,host,view,user,trigger){
  search.type='search';search.placeholder='Search…';search.setAttribute('aria-label','Search relationships in '+relationshipArcLabel(arc));status.setAttribute('role','status');
  backdrop.style.background='linear-gradient(180deg,'+cfg.backgroundTop+','+cfg.backgroundBottom+')';
  if(cfg.backgroundId)backdrop.append(profileArtworkImage(cfg.backgroundId,'Relationship background'));
- const bubbleText=el('div',undefined,'relationship-speech-text'),dismiss=action('×',()=>{dismissed=true;stopTyping();bubble.hidden=true;spoken.textContent=''});dismiss.className='relationship-speech-dismiss';dismiss.setAttribute('aria-label','Dismiss speech bubble');bubble.append(bubbleText,dismiss);
+ const bubbleText=el('div',undefined,'relationship-speech-text'),dismiss=action('×',()=>{dismissed=true;stopTyping();bubble.hidden=true;spoken.textContent=''});dismiss.className='relationship-speech-dismiss';dismiss.setAttribute('aria-label','Dismiss speech bubble');const more=action('Read full dialogue',()=>relationshipDialogueDialog(more,currentQuote));more.className='relationship-bubble-more';more.hidden=true;bubble.append(bubbleText,more,dismiss);
  bubble.setAttribute('aria-live','off');const spoken=el('span','','sr');spoken.setAttribute('aria-live','polite');
  stage.append(backdrop,relationshipArtViewport(art),bubble,spoken);right.append(title,list,footer);list.append(status);
  const reader={bubbles:true,animation:true};
  const bubbleSwitch=relationshipReaderSwitch('Enable Bubbles',true,on=>{reader.bubbles=on;dismissed=false;lastQuote=null;typeQuote(currentQuote)});
  const close=action('Close',()=>modal.close());footer.append(bubbleSwitch,search,close);shell.append(stage,right);modal.append(shell);host.append(modal);
- let timer=null,active=null,lastQuote=null,lastArt=undefined,rows=new Map(),mode='list',closed=false,detailShell=null,dismissed=false,currentQuote='';
+ let timer=null,active=null,lastQuote=null,lastArt=undefined,rows=new Map(),mode='list',closed=false,detailShell=null,dismissed=false,currentQuote='',readerLayout=relationshipEffectiveLayout(cfg,null),fitObserver=null;
  const frames=new Map(),buttons=new Map(),spriteSession=relationshipSpriteSession(row,user);let spriteCleanup=null;
  function stopTyping(){if(timer!==null){clearTimeout(timer);timer=null}}
- function dispose(){if(closed)return;closed=true;stopTyping();spriteCleanup?.();modal.remove();if(alive(view,user)&&trigger.isConnected)trigger.focus({preventScroll:true})}
+ function dispose(){if(closed)return;closed=true;stopTyping();fitObserver?.disconnect();spriteCleanup?.();modal.remove();if(alive(view,user)&&trigger.isConnected)trigger.focus({preventScroll:true})}
  modal.addEventListener('close',dispose,{once:true});
- const removal=new MutationObserver(()=>{if(!modal.isConnected){stopTyping();spriteCleanup?.();closed=true;removal.disconnect()}});
+ const removal=new MutationObserver(()=>{if(!modal.isConnected){stopTyping();fitObserver?.disconnect();spriteCleanup?.();closed=true;removal.disconnect()}});
  removal.observe(main,{childList:true,subtree:true});modal.addEventListener('close',()=>removal.disconnect(),{once:true});
  function showArt(id,entry){
   const key=id||'fallback',expression=relationshipSpriteExpression(cfg,entry),signature=key+'|'+expression;if(lastArt===signature)return;lastArt=signature;spriteCleanup?.();
@@ -622,9 +658,11 @@ function openRelationshipOverview(row,arc,form,host,view,user,trigger){
   for(const [k,frame] of frames)frame.hidden=k!==key;
   spriteCleanup=relationshipSpritePaint(spriteSession,art,frames.get(key),expression,()=>!closed&&alive(view,user)&&lastArt===signature)
  }
+ function fitReader(){if(bubble.hidden||!modal.open||shell.hidden)return true;relationshipApplyLayout(stage,bubble,readerLayout);const fit=relationshipFitBubble(stage,bubble,currentQuote,more);bubbleText.hidden=!fit;if(!fit)stopTyping();return fit}
  function typeQuote(quote){
-  currentQuote=quote;if(quote===lastQuote)return;lastQuote=quote;stopTyping();bubble.hidden=!quote||!reader.bubbles||dismissed;spoken.textContent=bubble.hidden?'':quote;
+  currentQuote=quote;if(quote===lastQuote){const wasHidden=bubbleText.hidden;if(fitReader()&&wasHidden)bubbleText.textContent=quote;return}lastQuote=quote;stopTyping();bubble.hidden=!quote||!reader.bubbles||dismissed;spoken.textContent=bubble.hidden?'':quote;
   if(bubble.hidden){bubbleText.textContent='';return}
+  if(!fitReader()){bubbleText.textContent=quote;return}
   if(!cfg.typing||matchMedia('(prefers-reduced-motion: reduce)').matches){bubbleText.textContent=quote;return}
   const chars=Array.from(quote);let n=0;bubbleText.textContent='';
   const tick=()=>{if(closed||!modal.isConnected||bubble.hidden)return;n=Math.min(chars.length,n+(chars.length>160?3:1));bubbleText.textContent=chars.slice(0,n).join('');if(n<chars.length)timer=setTimeout(tick,18);else timer=null};
@@ -632,7 +670,7 @@ function openRelationshipOverview(row,arc,form,host,view,user,trigger){
  }
  function react(entry){
   const next=entry?.targetId||null;if(active!==next){dismissed=false;lastQuote=null}active=next;
-  relationshipApplyLayout(stage,bubble,relationshipEffectiveLayout(cfg,entry));
+  readerLayout=relationshipEffectiveLayout(cfg,entry);relationshipApplyLayout(stage,bubble,readerLayout);
   const background=relationshipReactionBackground(cfg,entry),bgId=background.id;backdrop.style.background='linear-gradient(180deg,'+background.top+','+background.bottom+')';if(backdrop.dataset.asset!==(bgId||'')){backdrop.replaceChildren();if(bgId)backdrop.append(profileArtworkImage(bgId,'Relationship background'));backdrop.dataset.asset=bgId||''}
   showArt(relationshipReactionArt(cfg,entry),entry);typeQuote(relationshipReactionEntry(entry)?.quote||cfg.neutralQuote);
   for(const [id,b] of buttons){b.classList.toggle('selected',id===active);b.setAttribute('aria-current',id===active?'true':'false')}
@@ -672,7 +710,7 @@ function openRelationshipOverview(row,arc,form,host,view,user,trigger){
   react(matches.find(e=>e.targetId===active)||matches[0]||null)
  }
  search.addEventListener('input',draw);
- react(null);modal.showModal();close.focus();
+ react(null);modal.showModal();fitReader();fitObserver=new ResizeObserver(()=>{if(!closed&&!bubble.hidden){const wasHidden=bubbleText.hidden;if(fitReader()&&wasHidden)bubbleText.textContent=currentQuote}});fitObserver.observe(stage);close.focus();
  void listCharacters().then(data=>{if(closed||!alive(view,user))return;rows=new Map(data.map(r=>[r.$id,r]));draw()}).catch(e=>{if(!closed&&alive(view,user)){status.textContent=charsError(e);list.replaceChildren(status)}})
 }
 function relationshipEditorLink(row,arc,form,canLeave){
@@ -833,7 +871,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    showArt();
    const writer=el('textarea',undefined,'relationship-bubble-writer');writer.maxLength=500;writer.rows=1;writer.hidden=true;writer.setAttribute('aria-label','Write speech bubble dialogue');
    const dismiss=action('×',()=>{showBubbles=false;paint()});dismiss.className='relationship-speech-dismiss';dismiss.setAttribute('aria-label','Dismiss preview speech bubble');
-   bubble.append(copy,writer,dismiss);const dragSurface=el('div',undefined,'relationship-art-drag-surface');dragSurface.tabIndex=0;dragSurface.setAttribute('aria-label','Drag artwork or move with arrow keys');stage.append(bg,relationshipArtViewport(art),dragSurface,bubble);
+   const more=action('Read full dialogue',()=>relationshipDialogueDialog(more,session.state(selectedId).quote||session.state(selectedId).display,clean?null:value=>{if(busy||!alive(view,user)||!stage.isConnected)return;session.edit(selectedId,{quote:value});if(inline&&session.apply())mark();loadWriter();paint()}));more.className='relationship-bubble-more';more.hidden=true;bubble.append(copy,writer,more,dismiss);const dragSurface=el('div',undefined,'relationship-art-drag-surface');dragSurface.tabIndex=0;dragSurface.setAttribute('aria-label','Drag artwork or move with arrow keys');stage.append(bg,relationshipArtViewport(art),dragSurface,bubble);
    const handle=action('↗',()=>{});handle.className='relationship-art-resize';handle.title='Drag up or down to resize artwork';handle.setAttribute('aria-label','Resize artwork, use up and down arrow keys');stage.append(handle);
    bubble.tabIndex=0;bubble.setAttribute('aria-label','Move speech bubble with arrow keys');
    search.type='search';search.placeholder='Search…';search.setAttribute('aria-label','Search preview relationships');
@@ -860,7 +898,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
     button.title='Tail: '+label;button.setAttribute('aria-label','Speech bubble tail: '+label);directionButtons.set(id,button);directionTools.append(button)
    }
    function setWriting(on){
-    writing=on;modal.classList.toggle('is-writing-dialogue',on);write.setAttribute('aria-pressed',String(on));write.textContent=on?'Done writing':'Write';
+    if(on&&!more.hidden){more.click();return}writing=on;modal.classList.toggle('is-writing-dialogue',on);write.setAttribute('aria-pressed',String(on));write.textContent=on?'Done writing':'Write';
     if(on){showBubbles=true;loadWriter();paint();writer.focus();writer.setSelectionRange(writer.value.length,writer.value.length)}else{paint()}
    }
    function loadWriter(){
@@ -885,13 +923,13 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
     relationshipApplyLayout(stage,bubble,layout);
     const state=session.state(selectedId);
     bubble.hidden=!showBubbles||(clean&&!state.display);copy.hidden=writing;writer.hidden=!writing;
-    copy.textContent=state.display||'Speech bubble preview';
+    copy.textContent=state.display||'Speech bubble preview';const fitted=relationshipFitBubble(stage,bubble,writing?(writer.value||writer.placeholder):copy.textContent,more);copy.hidden=writing||!fitted;writer.hidden=!writing||!fitted;if(writing&&!fitted){writing=false;modal.classList.remove('is-writing-dialogue');write.setAttribute('aria-pressed','false');write.textContent='Write'}
     context.textContent=selectedId===null?'Editing: Default reaction':'Editing: '+(relationshipPortraitRow(characters.find(c=>c.$id===selectedId),arc).name||'Character');
     neutral.classList.toggle('selected',selectedId===null);mirrorArt.disabled=clean||relationshipEffectiveLocks(draft,connections.find(e=>e.targetId===selectedId)).image;mirrorArt.setAttribute('aria-pressed',String(layout.artMirrored));
     fontValue.textContent=layout.bubbleTextScale+'%';
     const bubbleLocked=relationshipEffectiveLocks(draft,connections.find(e=>e.targetId===selectedId)).bubble;styleSelect.disabled=connections.find(e=>e.targetId===selectedId)?.useDefaultReaction===true;smaller.disabled=bubbleLocked||layout.bubbleTextScale<=60;larger.disabled=bubbleLocked||layout.bubbleTextScale>=180;
     for(const [id,button] of directionButtons){button.disabled=bubbleLocked;button.setAttribute('aria-pressed',String(id===layout.bubbleDirection));button.classList.toggle('selected',id===layout.bubbleDirection)}
-    if(writing&&!bubble.hidden){writer.style.height='auto';writer.style.height=Math.max(24,Math.min(writer.scrollHeight,Math.max(24,stage.clientHeight*.55)))+'px'}
+    if(writing&&!bubble.hidden){writer.style.height='auto';writer.style.height=Math.max(16,writer.scrollHeight)+'px'}
     // The resize grip follows the rendered artwork box, but remains within reach.
     const sr=stage.getBoundingClientRect(),ar=art.getBoundingClientRect();
     const x=Math.max(12,Math.min(sr.width-16,ar.right-sr.left-10)),y=Math.max(12,Math.min(sr.height-16,ar.top-sr.top+12));
@@ -900,7 +938,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    }
    function bindDrag(node,kind){
     node.addEventListener('pointerdown',e=>{
-     if(clean||busy||e.button!==0||e.target.closest('.relationship-speech-dismiss,.relationship-bubble-writer')||(writing&&kind==='bubble')||relationshipEffectiveLocks(draft,connections.find(x=>x.targetId===selectedId))[kind==='bubble'?'bubble':'image'])return;
+     if(clean||busy||e.button!==0||e.target.closest('.relationship-speech-dismiss,.relationship-bubble-writer,.relationship-bubble-more')||(writing&&kind==='bubble')||relationshipEffectiveLocks(draft,connections.find(x=>x.targetId===selectedId))[kind==='bubble'?'bubble':'image'])return;
      if(drag)return;e.preventDefault();e.stopPropagation();
      const dims=kind==='bubble'?stage:art;
      const start={...layout};
@@ -1003,22 +1041,22 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    function paintBackground(){const selected=draft.entries.find(e=>e.targetId===selectedConnection)||null,background=relationshipReactionBackground(draft,selected),key=relationshipReactionEntry(selected)?'reaction-bg/'+selected.targetId:'background',backdrop=pending.get(key)||(!background.own?pending.get('background'):null),bgId=background.id;bg.style.background='linear-gradient(180deg,'+background.top+','+background.bottom+')';bg.replaceChildren();if(backdrop)bg.append(studioFrame(backdrop,'Background'));else if(bgId)bg.append(profileArtworkImage(bgId,'Background'))}paintBackground();
    const quote=()=>relationshipReactionEntry(ownRead())?.quote??draft.neutralQuote??'';
    const ownRead=()=>draft.entries.find(e=>e.targetId===selectedConnection)||null;
-   bubble.append(copy);stage.append(bg,relationshipArtViewport(art),bubble);
+   const more=action('Read / edit full dialogue',()=>relationshipDialogueDialog(more,quote(),busy||inheriting?null:value=>{if(busy||!alive(view,user)||!stage.isConnected)return;rememberStudio();const e=own();if(e)e.quote=value;else draft.neutralQuote=value;mark();paint();hist.update()}));more.className='relationship-bubble-more';more.hidden=true;bubble.append(copy,more);stage.append(bg,relationshipArtViewport(art),bubble);
    const grip=action('↗',()=>{}),bubbleGrip=action('↘',()=>{}),mirror=action('',()=>{if(busy||inheriting||locks().image)return;rememberStudio();assignLayout({...layout,artMirrored:!layout.artMirrored});hist.update()});grip.className='studio-art-grip';bubbleGrip.className='studio-bubble-grip';mirror.className='studio-art-mirror';mirror.append(relationshipMirrorIcon());mirror.title='Mirror image horizontally';mirror.setAttribute('aria-label','Mirror image horizontally');grip.setAttribute('aria-label','Resize artwork proportionally');bubbleGrip.setAttribute('aria-label','Resize speech bubble');const tailGrip=action('',()=>{if(busy||inheriting||locks().bubble)return;if(tailPop?.isConnected){tailPop.remove();tailGrip.setAttribute('aria-expanded','false');return}const dirs=el('div',undefined,'studio-bubble-directions');for(const [id,symbol,label] of relationshipTailDirections){const button=action(symbol,()=>{if(busy||inheriting||locks().bubble)return;rememberStudio();assignLayout({...layout,bubbleDirection:id});hist.update();tailPop?.remove();tailGrip.setAttribute('aria-expanded','false');tailGrip.focus({preventScroll:true})});button.setAttribute('aria-label','Bubble tail '+label);button.title=label;button.setAttribute('aria-pressed',String(layout.bubbleDirection===id));dirs.append(button)}tailPop=studioPopup(tailGrip,dirs,{upward:true,closeButton:false,manualDismiss:true})});let tailPop=null;tailGrip.className='studio-bubble-tail';tailGrip.append(relationshipTailIcon());tailGrip.title='Change bubble pointer direction';tailGrip.setAttribute('aria-label',tailGrip.title);tailGrip.setAttribute('aria-expanded','false');stage.append(grip,bubbleGrip,mirror,tailGrip);
    function paint(){
-    relationshipApplyLayout(stage,bubble,layout);if(!editingQuote)copy.textContent=quote()||'Click to write dialogue';art.classList.toggle('studio-picked',selectedElement==='art');bubble.classList.toggle('studio-picked',selectedElement==='bubble');
+    relationshipApplyLayout(stage,bubble,layout);if(!editingQuote)copy.textContent=quote()||'Click to write dialogue';const fitted=relationshipFitBubble(stage,bubble,editingQuote?copy.innerText:copy.textContent,more);copy.hidden=!fitted&&!editingQuote;if(editingQuote&&!fitted){copy.blur();return}art.classList.toggle('studio-picked',selectedElement==='art');bubble.classList.toggle('studio-picked',selectedElement==='bubble');
     grip.hidden=mirror.hidden=selectedElement!=='art'||locks().image||inheriting;mirror.setAttribute('aria-pressed',String(layout.artMirrored));bubbleGrip.hidden=tailGrip.hidden=selectedElement!=='bubble'||locks().bubble||inheriting;if(tailGrip.hidden&&tailPop?.isConnected){tailPop.remove();tailGrip.setAttribute('aria-expanded','false')}art.classList.toggle('studio-position-locked',locks().image);bubble.classList.toggle('studio-position-locked',locks().bubble);
     const sr=stage.getBoundingClientRect(),ar=art.getBoundingClientRect(),br=bubble.getBoundingClientRect();tailGrip.style.left=Math.max(15,Math.min(sr.width-15,(br.left+br.right)/2-sr.left))+'px';tailGrip.style.top=Math.max(15,Math.min(sr.height-15,br.bottom-sr.top))+'px';const left=Math.max(sr.left,ar.left),right=Math.min(sr.right,ar.right);mirror.style.left=Math.max(15,Math.min(sr.width-15,(left+right)/2-sr.left))+'px';mirror.style.top=Math.max(15,Math.min(sr.height-15,ar.bottom-sr.top-15))+'px';for(const [node,handle,upper] of [[art,grip,true],[bubble,bubbleGrip,false]]){const rect=node.getBoundingClientRect();handle.style.left=Math.max(12,Math.min(sr.width-12,rect.right-sr.left))+'px';handle.style.top=Math.max(12,Math.min(sr.height-12,(upper?rect.top:rect.bottom)-sr.top))+'px'}
    }
    function assignLayout(next){const e=own();relationshipStoreLayout(draft,e,next);layout=relationshipEffectiveLayout(draft,e);mark();paint()}
    function startQuoteEdit(){
-    if(editingQuote||busy||inheriting)return;rememberStudio();editingQuote=true;selectedElement='bubble';copy.textContent=quote();copy.contentEditable='plaintext-only';copy.setAttribute('role','textbox');copy.setAttribute('aria-label','Speech bubble dialogue');copy.setAttribute('aria-multiline','true');copy.spellcheck=true;paint();copy.focus({preventScroll:true});const range=document.createRange();range.selectNodeContents(copy);range.collapse(false);const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range);hist.update()
+    if(editingQuote||busy||inheriting)return;if(!more.hidden){more.click();return}rememberStudio();editingQuote=true;selectedElement='bubble';copy.textContent=quote();copy.contentEditable='plaintext-only';copy.setAttribute('role','textbox');copy.setAttribute('aria-label','Speech bubble dialogue');copy.setAttribute('aria-multiline','true');copy.spellcheck=true;paint();copy.focus({preventScroll:true});const range=document.createRange();range.selectNodeContents(copy);range.collapse(false);const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range);hist.update()
    }
-   copy.addEventListener('input',()=>{if(!editingQuote)return;let value=copy.innerText.replace(/\r/g,'');if(value.length>500){value=value.slice(0,500);copy.textContent=value;const range=document.createRange();range.selectNodeContents(copy);range.collapse(false);const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range)}const e=own();if(e)e.quote=value;else draft.neutralQuote=value;mark();hist.update()});
+   copy.addEventListener('input',()=>{if(!editingQuote)return;let value=copy.innerText.replace(/\r/g,'');if(value.length>500){value=value.slice(0,500);copy.textContent=value;const range=document.createRange();range.selectNodeContents(copy);range.collapse(false);const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range)}const e=own();if(e)e.quote=value;else draft.neutralQuote=value;mark();paint();hist.update()});
    copy.addEventListener('keydown',ev=>{if(!editingQuote)return;if(ev.key==='Escape'||ev.key==='Enter'&&(ev.ctrlKey||ev.metaKey)){ev.preventDefault();ev.stopPropagation();copy.blur()}});
    copy.addEventListener('blur',()=>{if(!editingQuote)return;editingQuote=false;copy.contentEditable='false';copy.removeAttribute('role');copy.removeAttribute('aria-multiline');paint()});
    function bubbleOptions(anchor){if(busy||inheriting)return;const panel=el('div',undefined,'studio-pop-fields');panel.append(workspaceField('Bubble type',studioSelect('Bubble style',relationshipBubbleStyles.map(s=>[s,s[0].toUpperCase()+s.slice(1)]),layout.bubbleStyle,v=>{if(busy||inheriting)return;rememberStudio();assignLayout({...layout,bubbleStyle:v});hist.update()})));studioPopup(anchor,panel)}
-   function bind(node,kind){node.tabIndex=0;node.addEventListener('pointerdown',ev=>{if(ev.button!==0||busy||inheriting)return;if(kind==='bubble'&&editingQuote&&copy.contains(ev.target)){ev.stopPropagation();return}if(editingQuote)copy.blur();ev.stopPropagation();if(positionLocked(kind)){if(kind==='bubble')startQuoteEdit();return}ev.preventDefault();selectedElement=kind==='art'||kind==='resize'?'art':'bubble';paint();const rect=stage.getBoundingClientRect(),ar=art.getBoundingClientRect(),br=bubble.getBoundingClientRect();drag={node,id:ev.pointerId,kind,x:ev.clientX,y:ev.clientY,start:{...layout},w:rect.width,h:rect.height,aw:ar.width,ah:ar.height,bw:br.width,bh:br.height,moved:false};try{node.setPointerCapture(ev.pointerId)}catch{}});
+   function bind(node,kind){node.tabIndex=0;node.addEventListener('pointerdown',ev=>{if(ev.button!==0||busy||inheriting||ev.target.closest('.relationship-bubble-more'))return;if(kind==='bubble'&&editingQuote&&copy.contains(ev.target)){ev.stopPropagation();return}if(editingQuote)copy.blur();ev.stopPropagation();if(positionLocked(kind)){if(kind==='bubble')startQuoteEdit();return}ev.preventDefault();selectedElement=kind==='art'||kind==='resize'?'art':'bubble';paint();const rect=stage.getBoundingClientRect(),ar=art.getBoundingClientRect(),br=bubble.getBoundingClientRect();drag={node,id:ev.pointerId,kind,x:ev.clientX,y:ev.clientY,start:{...layout},w:rect.width,h:rect.height,aw:ar.width,ah:ar.height,bw:br.width,bh:br.height,moved:false};try{node.setPointerCapture(ev.pointerId)}catch{}});
     node.addEventListener('pointermove',ev=>{if(!drag||drag.id!==ev.pointerId||drag.node!==node||positionLocked(kind))return;const d=drag,dx=ev.clientX-d.x,dy=ev.clientY-d.y;if(!d.moved&&Math.hypot(dx,dy)<4)return;if(!d.moved){rememberStudio();d.moved=true;body.querySelector('.relationship-studio-pop')?.remove()}let next=d.start;if(d.kind==='bubble-size')next={...next,bubbleWidth:Math.max(20,(d.bw+dx)/Math.max(1,d.w)*100),bubbleHeight:Math.max(8,(d.bh+dy)/Math.max(1,d.h)*100)};else if(d.kind==='resize')next=relationshipStudioScale(next,dx,dy,d.aw,d.ah);else next=relationshipDragLayout(next,d.kind,dx,dy,d.kind==='art'?Math.max(1,d.aw/(d.start.artScale/100)):d.w,d.kind==='art'?Math.max(1,d.ah/(d.start.artScale/100)):d.h);assignLayout(next);hist.update()});
     const finish=ev=>{if(!drag||drag.id!==ev.pointerId||drag.node!==node)return;const click=!drag.moved;drag=null;if(click&&kind==='bubble'&&ev.type==='pointerup'){body.querySelector('.relationship-studio-pop')?.remove();startQuoteEdit()}};for(const name of ['pointerup','pointercancel','lostpointercapture'])node.addEventListener(name,finish)
    }
