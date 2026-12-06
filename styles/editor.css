@@ -394,3 +394,14 @@
 .relationship-studio .studio-status-control.is-custom>.studio-colored-select{flex:0 0 22px;width:22px;align-self:stretch;justify-content:center;min-height:0;border:0;background:transparent;padding:0!important;box-shadow:none}
 .relationship-studio .studio-status-control.is-custom>.studio-colored-select>span:first-child{display:none}
 .relationship-studio .studio-status-control.is-custom:focus-within{outline:1px solid #a57796;outline-offset:1px}
+
+/* 12.4d1 — independent overview position locks */
+.relationship-studio .studio-position-lock-button{display:inline-flex;align-items:center;justify-content:center;min-width:30px;padding:4px 6px!important}
+.relationship-studio .studio-position-lock-button[data-locked=true],.relationship-studio .studio-position-lock-menu [data-locked=true]{color:#ff737f;border-color:#a75760}
+.relationship-studio .studio-position-lock-button[data-locked=false],.relationship-studio .studio-position-lock-menu [data-locked=false]{color:#69dba6;border-color:#498b70}
+.relationship-studio .studio-position-lock-button[data-locked=mixed]{color:#e9bd65;border-color:#9c7945}
+.relationship-studio .studio-position-lock-menu{display:grid;gap:5px}
+.relationship-studio .studio-position-lock-menu .action{display:flex;align-items:center;justify-content:flex-start;gap:9px;width:100%;text-align:left}
+.relationship-studio .studio-position-lock-menu svg,.relationship-studio .studio-position-lock-button svg{flex-shrink:0;pointer-events:none}
+.relationship-studio .relationship-reaction-art.studio-position-locked{cursor:default}
+.relationship-studio .relationship-speech.studio-position-locked{cursor:text}
