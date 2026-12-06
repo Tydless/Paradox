@@ -93,3 +93,7 @@
 .asset-picker-thumb img{width:100%;height:100%;object-fit:contain;min-height:0;min-width:0;font:12px sans-serif}
 .asset-picker-tile strong,.asset-picker-tile small{max-width:100%;font-size:12px;overflow-wrap:anywhere}
 .asset-picker-pages{grid-column:1/-1;justify-content:center!important}
+
+/* 12.4b — suggested image context */
+.asset-picker-context .action[aria-pressed=true]{border-color:#e19bbd;background:#453344;color:#f3b6d6}
+.asset-picker-tile .asset-picker-match{color:#8cdac4;font-weight:600}
