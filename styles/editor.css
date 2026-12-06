@@ -412,3 +412,9 @@
 .relationship-studio .studio-art-mirror[hidden]{display:none!important}
 .relationship-studio .studio-art-mirror[aria-pressed=true]{background:#55394c;border-color:#25dde8;color:#25dde8}
 .relationship-studio .studio-art-mirror svg{pointer-events:none}
+
+/* 12.4d3 — on-bubble pointer direction grip */
+.relationship-studio .studio-bubble-tail{position:absolute;z-index:12;transform:translate(-50%,-50%);width:27px;height:23px;padding:0!important;background:#49354d;color:#f8c7e4;border:1px solid #e19bbd;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto!important;cursor:pointer}
+.relationship-studio .studio-bubble-tail[hidden]{display:none!important}
+.relationship-studio .studio-bubble-tail[aria-expanded=true]{background:#55394c;border-color:#25dde8;color:#25dde8}
+.relationship-studio .studio-bubble-tail svg{pointer-events:none}
