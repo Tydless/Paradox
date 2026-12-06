@@ -405,3 +405,10 @@
 .relationship-studio .studio-position-lock-menu svg,.relationship-studio .studio-position-lock-button svg{flex-shrink:0;pointer-events:none}
 .relationship-studio .relationship-reaction-art.studio-position-locked{cursor:default}
 .relationship-studio .relationship-speech.studio-position-locked{cursor:text}
+
+/* 12.4d2 — horizontal mirror grip, kept inside the artwork column. */
+.relationship-studio .studio-scene .relationship-art-viewport>.relationship-reaction-art{inset:2% 0 0}
+.relationship-studio .studio-art-mirror{position:absolute;z-index:12;transform:translate(-50%,-50%);width:27px;height:23px;padding:0!important;background:#49354d;color:#f8c7e4;border:1px solid #e19bbd;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto!important;cursor:pointer}
+.relationship-studio .studio-art-mirror[hidden]{display:none!important}
+.relationship-studio .studio-art-mirror[aria-pressed=true]{background:#55394c;border-color:#25dde8;color:#25dde8}
+.relationship-studio .studio-art-mirror svg{pointer-events:none}

@@ -1227,3 +1227,8 @@ html[data-paradox-theme=custom] .backstory-editor-card{background:var(--panel)}
 .relationship-layout-tools .relationship-bubble-direction-tools .action{font:17px/1 system-ui,sans-serif;min-width:28px}
 .relationship-layout-tools .relationship-bubble-direction-tools .action[aria-pressed=true]{border-color:var(--cyan);background:#23525a;color:var(--cyan);box-shadow:0 0 5px #25dde844}
 @media(max-width:680px){.relationship-overview-shell .relationship-speech{font-size:calc(13px * var(--bubble-text-scale,1));padding:16px 19px;overflow:visible}.relationship-bubble-font-value{font-size:11px;min-width:32px}.relationship-layout-tools .relationship-bubble-direction-tools .action{font-size:14px;min-width:24px;padding:4px}}
+
+/* 12.4d2 — constrain the artwork layer to its scene column; bubbles remain independent. */
+.relationship-art-viewport{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1}
+.relationship-reaction-stage>.relationship-art-viewport>.relationship-reaction-art{inset:2% 0 0;}
+.relationship-art-viewport .relationship-reaction-image{transform:scaleX(var(--reaction-mirror,1));transform-origin:center center}

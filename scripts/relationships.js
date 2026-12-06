@@ -112,11 +112,11 @@ function relationshipBubbleDirection(value={}){
 }
 function relationshipLayout(value={}){
  const number=(v,f,min,max)=>typeof v==='number'&&Number.isFinite(v)?Math.max(min,Math.min(max,Math.round(v))):f;
- return {bubbleStyle:relationshipBubbleStyles.includes(value?.bubbleStyle)?value.bubbleStyle:'neutral',bubbleX:number(value?.bubbleX,65,0,95),bubbleY:number(value?.bubbleY,3,0,85),artScale:number(value?.artScale,100,50,175),artX:number(value?.artX,0,-100,100),artY:number(value?.artY,0,-100,100),bubbleDirection:relationshipBubbleDirection(value),bubbleTextScale:number(value?.bubbleTextScale,100,60,180),bubbleWidth:number(value?.bubbleWidth,0,0,90),bubbleHeight:number(value?.bubbleHeight,0,0,65)}
+ return {bubbleStyle:relationshipBubbleStyles.includes(value?.bubbleStyle)?value.bubbleStyle:'neutral',bubbleX:number(value?.bubbleX,65,0,95),bubbleY:number(value?.bubbleY,3,0,85),artScale:number(value?.artScale,100,50,175),artX:number(value?.artX,0,-40,40),artY:number(value?.artY,0,-100,100),artMirrored:value?.artMirrored===true,bubbleDirection:relationshipBubbleDirection(value),bubbleTextScale:number(value?.bubbleTextScale,100,60,180),bubbleWidth:number(value?.bubbleWidth,0,0,90),bubbleHeight:number(value?.bubbleHeight,0,0,65)}
 }
-const relationshipImageGeometry=['artX','artY','artScale'],relationshipBubbleGeometry=['bubbleX','bubbleY','bubbleWidth','bubbleHeight','bubbleTextScale'];
+const relationshipImageGeometry=['artX','artY','artScale','artMirrored'],relationshipBubbleGeometry=['bubbleX','bubbleY','bubbleWidth','bubbleHeight','bubbleTextScale'];
 function relationshipLocks(value,fallback={image:true,bubble:true}){return {image:typeof value?.image==='boolean'?value.image:fallback.image,bubble:typeof value?.bubble==='boolean'?value.bubble:fallback.bubble}}
-function relationshipEffectiveLocks(cfg,entry){return relationshipLocks(relationshipReactionEntry(entry)?.positionLocks,relationshipLocks(cfg.positionLocks))}
+function relationshipEffectiveLocks(cfg,entry){return entry?entry.useDefaultReaction?relationshipLocks():relationshipLocks(entry.positionLocks):{image:false,bubble:false}}
 function relationshipEffectiveLayout(cfg,entry){
  const base=relationshipLayout(cfg.overviewLayout),own=relationshipReactionEntry(entry);
  if(!own)return base;
@@ -131,8 +131,8 @@ function relationshipStoreLayout(cfg,entry,next){
  entry.overviewLayout=value
 }
 function relationshipTogglePositionLock(cfg,entry,kind){
- if(!['image','bubble'].includes(kind))return;
- const locks=relationshipEffectiveLocks(cfg,entry),target=entry||cfg;
+ if(!entry||entry.useDefaultReaction||!['image','bubble'].includes(kind))return;
+ const locks=relationshipEffectiveLocks(cfg,entry),target=entry;
  if(entry&&!entry.overviewLayout)entry.overviewLayout=relationshipLayout(cfg.overviewLayout);
  target.positionLocks={...locks,[kind]:!locks[kind]}
 }
@@ -141,9 +141,13 @@ function relationshipLockIcon(locked){
  const rect=document.createElementNS(ns,'rect');for(const [k,v] of Object.entries({x:5,y:11,width:14,height:10,rx:2}))rect.setAttribute(k,v);
  const path=document.createElementNS(ns,'path');path.setAttribute('d',locked?'M8 11V7a4 4 0 0 1 8 0v4':'M8 11V7a4 4 0 0 1 7.8-1.2');svg.append(rect,path);return svg
 }
+/* Clip only artwork, not dialogue, to the left-hand scene column. */
+function relationshipArtViewport(art){const clip=el('div',undefined,'relationship-art-viewport');clip.append(art);return clip}
+function relationshipMirrorIcon(){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','16');svg.setAttribute('height','16');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('aria-hidden','true');const path=document.createElementNS(ns,'path');path.setAttribute('d','M12 3v18 M9 5L3 19h6Z M15 5l6 14h-6Z');svg.append(path);return svg}
 function relationshipApplyLayout(stage,bubble,layout){
  const v=relationshipLayout(layout);
  stage.style.setProperty('--reaction-scale',String(v.artScale/100));
+ stage.style.setProperty('--reaction-mirror',v.artMirrored?'-1':'1');
  stage.style.setProperty('--reaction-x',v.artX+'%');stage.style.setProperty('--reaction-y',v.artY+'%');
  stage.style.setProperty('--bubble-x',v.bubbleX+'%');stage.style.setProperty('--bubble-y',v.bubbleY+'%');
  bubble.style.setProperty('--bubble-text-scale',String(v.bubbleTextScale/100));bubble.style.width=v.bubbleWidth?v.bubbleWidth+'%':'';bubble.style.height=v.bubbleHeight?v.bubbleHeight+'%':'';if(v.bubbleWidth||v.bubbleHeight)bubble.style.setProperty('--bubble-text-scale',String(Math.max(.6,Math.min(1.8,(v.bubbleWidth||48)/48*(v.bubbleHeight?Math.sqrt(v.bubbleHeight/22):1)))));
@@ -179,7 +183,7 @@ function relationshipCompositionSession(cfg,connections){
   for(const [id,c] of changes){
    if(id===null){if(Object.hasOwn(c,'quote'))cfg.neutralQuote=c.quote;if(c.layout)cfg.overviewLayout=c.layout;continue}
    let entry=cfg.entries.find(e=>e.targetId===id);
-   if(!entry){const source=byId.get(id);if(!source)continue;const {incoming,...own}=source;entry={...own,positionLocks:relationshipLocks(own.positionLocks,relationshipLocks(cfg.positionLocks))};cfg.entries.push(entry)}
+   if(!entry){const source=byId.get(id);if(!source)continue;const {incoming,...own}=source;entry={...own,positionLocks:relationshipLocks(own.positionLocks)};cfg.entries.push(entry)}
    if(Object.hasOwn(c,'quote'))entry.quote=c.quote;
    if(c.layout)relationshipStoreLayout(cfg,entry,c.layout)
   }
@@ -559,9 +563,9 @@ function readRelationshipOverview(value){
  const seen=new Set(),entries=value.entries.map(e=>{
   if(!e||typeof e.targetId!=='string'||!/^[a-zA-Z0-9._-]{1,36}$/.test(e.targetId)||seen.has(e.targetId))throw Error('Invalid relationship target');
   seen.add(e.targetId);
-  return {targetId:e.targetId,...relationshipStatusState(e),quote:str(e.quote,500),color:color(e.color,'#ff83ef'),reactionId:validEmotionSheetId(e.reactionId),...relationshipPerspective(e),positionLocks:relationshipLocks(e.positionLocks,relationshipLocks(value.positionLocks))}
+  return {targetId:e.targetId,...relationshipStatusState(e),quote:str(e.quote,500),color:color(e.color,'#ff83ef'),reactionId:validEmotionSheetId(e.reactionId),...relationshipPerspective(e),positionLocks:relationshipLocks(e.positionLocks)}
  });
- return {positionLocks:relationshipLocks(value.positionLocks),spriteExpression:relationshipSpriteValue(value.spriteExpression)==='inherit'?'default':relationshipSpriteValue(value.spriteExpression)||'default',overviewColors:relationshipOverviewColors(value.overviewColors),portraitSettings:relationshipPortraitSettings(value.portraitSettings),artId:validEmotionSheetId(value.artId),backgroundId:validEmotionSheetId(value.backgroundId),backgroundTop:color(value.backgroundTop,'#360d46'),backgroundBottom:color(value.backgroundBottom,'#b52da9'),neutralQuote:str(value.neutralQuote,500),typing:value.typing!==false,overviewLayout:relationshipLayout(value.overviewLayout),library:readRelationshipLibrary(value.library),defaultReactionLibraryId:validEmotionSheetId(value.defaultReactionLibraryId),entries}
+ return {spriteExpression:relationshipSpriteValue(value.spriteExpression)==='inherit'?'default':relationshipSpriteValue(value.spriteExpression)||'default',overviewColors:relationshipOverviewColors(value.overviewColors),portraitSettings:relationshipPortraitSettings(value.portraitSettings),artId:validEmotionSheetId(value.artId),backgroundId:validEmotionSheetId(value.backgroundId),backgroundTop:color(value.backgroundTop,'#360d46'),backgroundBottom:color(value.backgroundBottom,'#b52da9'),neutralQuote:str(value.neutralQuote,500),typing:value.typing!==false,overviewLayout:relationshipLayout(value.overviewLayout),library:readRelationshipLibrary(value.library),defaultReactionLibraryId:validEmotionSheetId(value.defaultReactionLibraryId),entries}
 }
 function newRelationshipOverview(){return readRelationshipOverview({entries:[]})}
 function relationshipMove(entries,index,delta){
@@ -595,7 +599,7 @@ function openRelationshipOverview(row,arc,form,host,view,user,trigger){
  if(cfg.backgroundId)backdrop.append(profileArtworkImage(cfg.backgroundId,'Relationship background'));
  const bubbleText=el('div',undefined,'relationship-speech-text'),dismiss=action('×',()=>{dismissed=true;stopTyping();bubble.hidden=true;spoken.textContent=''});dismiss.className='relationship-speech-dismiss';dismiss.setAttribute('aria-label','Dismiss speech bubble');bubble.append(bubbleText,dismiss);
  bubble.setAttribute('aria-live','off');const spoken=el('span','','sr');spoken.setAttribute('aria-live','polite');
- stage.append(backdrop,art,bubble,spoken);right.append(title,list,footer);list.append(status);
+ stage.append(backdrop,relationshipArtViewport(art),bubble,spoken);right.append(title,list,footer);list.append(status);
  const reader={bubbles:true,animation:true};
  const bubbleSwitch=relationshipReaderSwitch('Enable Bubbles',true,on=>{reader.bubbles=on;dismissed=false;lastQuote=null;typeQuote(currentQuote)});
  const close=action('Close',()=>modal.close());footer.append(bubbleSwitch,search,close);shell.append(stage,right);modal.append(shell);host.append(modal);
@@ -826,7 +830,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    showArt();
    const writer=el('textarea',undefined,'relationship-bubble-writer');writer.maxLength=500;writer.rows=1;writer.hidden=true;writer.setAttribute('aria-label','Write speech bubble dialogue');
    const dismiss=action('×',()=>{showBubbles=false;paint()});dismiss.className='relationship-speech-dismiss';dismiss.setAttribute('aria-label','Dismiss preview speech bubble');
-   bubble.append(copy,writer,dismiss);const dragSurface=el('div',undefined,'relationship-art-drag-surface');dragSurface.tabIndex=0;dragSurface.setAttribute('aria-label','Drag artwork or move with arrow keys');stage.append(bg,art,dragSurface,bubble);
+   bubble.append(copy,writer,dismiss);const dragSurface=el('div',undefined,'relationship-art-drag-surface');dragSurface.tabIndex=0;dragSurface.setAttribute('aria-label','Drag artwork or move with arrow keys');stage.append(bg,relationshipArtViewport(art),dragSurface,bubble);
    const handle=action('↗',()=>{});handle.className='relationship-art-resize';handle.title='Drag up or down to resize artwork';handle.setAttribute('aria-label','Resize artwork, use up and down arrow keys');stage.append(handle);
    bubble.tabIndex=0;bubble.setAttribute('aria-label','Move speech bubble with arrow keys');
    search.type='search';search.placeholder='Search…';search.setAttribute('aria-label','Search preview relationships');
@@ -841,7 +845,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    const toggle=relationshipReaderSwitch('Enable Bubbles',true,on=>{showBubbles=on;paint()});
    footer.append(toggle,search,...(inline?[]:[action('Close',()=>modal.close())]));right.append(title,list,footer);scene.append(stage,right);
    const tools=el('div',undefined,'relationship-layout-tools'),styleSelect=el('select'),help=el('small','Drag artwork or bubble · ↗ resize artwork · choose a tail corner'),buttons=el('div',undefined,'relationship-layout-tool-buttons'),context=el('small',undefined,'relationship-layout-context');
-   const neutral=action('Default reaction',()=>selectReaction(null)),write=action('Write',()=>setWriting(!writing));
+   const neutral=action('Default reaction',()=>selectReaction(null)),write=action('Write',()=>setWriting(!writing)),mirrorArt=action('Mirror image',()=>changeLayout({...layout,artMirrored:!layout.artMirrored}));
    write.setAttribute('aria-pressed','false');
    const fontTools=el('div',undefined,'relationship-bubble-font-tools'),fontValue=el('output',undefined,'relationship-bubble-font-value'),smaller=action('A−',()=>changeLayout({...layout,bubbleTextScale:layout.bubbleTextScale-10})),larger=action('A+',()=>changeLayout({...layout,bubbleTextScale:layout.bubbleTextScale+10}));
    fontTools.setAttribute('role','group');fontTools.setAttribute('aria-label','Speech bubble text size');
@@ -872,7 +876,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    const cleanButton=action('Clean preview',()=>{if(writing)setWriting(false);clean=!clean;modal.classList.toggle('clean-layout-preview',clean);cleanButton.textContent=clean?'Edit layout':'Clean preview';paint()});
    const reset=action('Reset layout',()=>{showBubbles=true;changeLayout(relationshipLayout());styleSelect.value=layout.bubbleStyle});
    const apply=action('Apply layout',()=>{if(busy||!alive(view,user))return;applied=session.apply();if(applied)mark();if(!inline)modal.close()});
-   buttons.append(reset,...(inline?[]:[apply,action('Cancel',()=>modal.close())]));tools.append(styleSelect,write,fontTools,directionTools,neutral,context,help,buttons,cleanButton);
+   buttons.append(reset,...(inline?[]:[apply,action('Cancel',()=>modal.close())]));tools.append(styleSelect,write,fontTools,directionTools,mirrorArt,neutral,context,help,buttons,cleanButton);
    modal.append(scene,tools);(inline?inlineHost:body).append(modal);
    function paint(){
     relationshipApplyLayout(stage,bubble,layout);
@@ -880,7 +884,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
     bubble.hidden=!showBubbles||(clean&&!state.display);copy.hidden=writing;writer.hidden=!writing;
     copy.textContent=state.display||'Speech bubble preview';
     context.textContent=selectedId===null?'Editing: Default reaction':'Editing: '+(relationshipPortraitRow(characters.find(c=>c.$id===selectedId),arc).name||'Character');
-    neutral.classList.toggle('selected',selectedId===null);
+    neutral.classList.toggle('selected',selectedId===null);mirrorArt.disabled=clean||relationshipEffectiveLocks(draft,connections.find(e=>e.targetId===selectedId)).image;mirrorArt.setAttribute('aria-pressed',String(layout.artMirrored));
     fontValue.textContent=layout.bubbleTextScale+'%';
     smaller.disabled=layout.bubbleTextScale<=60;larger.disabled=layout.bubbleTextScale>=180;
     for(const [id,button] of directionButtons){button.setAttribute('aria-pressed',String(id===layout.bubbleDirection));button.classList.toggle('selected',id===layout.bubbleDirection)}
@@ -929,7 +933,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
  }
  const add=action('+ Add connection',()=>{
   if(busy||!choose.value||draft.entries.some(e=>e.targetId===choose.value)||!characters.some(c=>c.$id===choose.value))return;
-  draft.entries.push({targetId:choose.value,status:'',quote:'',color:'#ff83ef',reactionId:null,...relationshipPerspective(),positionLocks:relationshipLocks(draft.positionLocks)});mark();drawEntries()
+  draft.entries.push({targetId:choose.value,status:'',quote:'',color:'#ff83ef',reactionId:null,...relationshipPerspective(),positionLocks:relationshipLocks()});mark();drawEntries()
  });
  addBar.append(workspaceField('Connect an existing character',choose),add);
  function populate(){
@@ -987,8 +991,8 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    title.append(el('span',relationshipArcLabel(arc),'relationship-overview-arc-label'));
    const inheriting=entry?.useDefaultReaction===true,current=relationshipReactionEntry(entry)||null,slot=current?'entry/'+current.targetId:'neutral',bgSlot=current?'reaction-bg/'+current.targetId:'background';
    let layout=relationshipEffectiveLayout(draft,current),selectedElement='',drag=null,editingQuote=false;
-   const locks=()=>relationshipEffectiveLocks(draft,ownRead()),positionLocked=kind=>kind==='art'||kind==='resize'?locks().image:locks().bubble;
-   const own=()=>{if(!selectedConnection)return null;let found=draft.entries.find(e=>e.targetId===selectedConnection);if(!found){found={targetId:selectedConnection,status:'',quote:'',color:'#ff83ef',reactionId:null,...relationshipPerspective(),positionLocks:relationshipLocks(draft.positionLocks)};draft.entries.push(found)}return found};
+   const locks=()=>relationshipEffectiveLocks(draft,selectedConnection?(ownRead()||selected||{}):null),positionLocked=kind=>kind==='art'||kind==='resize'?locks().image:locks().bubble;
+   const own=()=>{if(!selectedConnection)return null;let found=draft.entries.find(e=>e.targetId===selectedConnection);if(!found){found={targetId:selectedConnection,status:'',quote:'',color:'#ff83ef',reactionId:null,...relationshipPerspective(),positionLocks:relationshipLocks()};draft.entries.push(found)}return found};
    const artwork=relationshipLibraryAsset(draft,current?.reactionLibraryId,'art'),fallback=relationshipLibraryAsset(draft,draft.defaultReactionLibraryId,'art');
    const file=pending.get(slot)||pending.get('neutral'),artId=relationshipReactionArt(draft,current);
    const frame=artwork&&(artwork.fileId||pending.has('library/'+artwork.id))?relationshipLibraryFrame(artwork,pending):pending.has(slot)?studioFrame(pending.get(slot),'Reaction artwork'):!current?.reactionId&&fallback&&(fallback.fileId||pending.has('library/'+fallback.id))?relationshipLibraryFrame(fallback,pending):!current?.reactionId&&file?studioFrame(file,'Reaction artwork'):artId?profileArtworkImage(artId,'Reaction artwork'):fullBodyFrame(resolveCharacterVariant(row,model,arc,form));
@@ -996,12 +1000,12 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    function paintBackground(){const selected=draft.entries.find(e=>e.targetId===selectedConnection)||null,background=relationshipReactionBackground(draft,selected),key=relationshipReactionEntry(selected)?'reaction-bg/'+selected.targetId:'background',backdrop=pending.get(key)||(!background.own?pending.get('background'):null),bgId=background.id;bg.style.background='linear-gradient(180deg,'+background.top+','+background.bottom+')';bg.replaceChildren();if(backdrop)bg.append(studioFrame(backdrop,'Background'));else if(bgId)bg.append(profileArtworkImage(bgId,'Background'))}paintBackground();
    const quote=()=>relationshipReactionEntry(ownRead())?.quote??draft.neutralQuote??'';
    const ownRead=()=>draft.entries.find(e=>e.targetId===selectedConnection)||null;
-   bubble.append(copy);stage.append(bg,art,bubble);
-   const grip=action('↗',()=>{}),bubbleGrip=action('↘',()=>{});grip.className='studio-art-grip';bubbleGrip.className='studio-bubble-grip';grip.setAttribute('aria-label','Resize artwork proportionally');bubbleGrip.setAttribute('aria-label','Resize speech bubble');stage.append(grip,bubbleGrip);
+   bubble.append(copy);stage.append(bg,relationshipArtViewport(art),bubble);
+   const grip=action('↗',()=>{}),bubbleGrip=action('↘',()=>{}),mirror=action('',()=>{if(busy||inheriting||locks().image)return;rememberStudio();assignLayout({...layout,artMirrored:!layout.artMirrored});hist.update()});grip.className='studio-art-grip';bubbleGrip.className='studio-bubble-grip';mirror.className='studio-art-mirror';mirror.append(relationshipMirrorIcon());mirror.title='Mirror image horizontally';mirror.setAttribute('aria-label','Mirror image horizontally');grip.setAttribute('aria-label','Resize artwork proportionally');bubbleGrip.setAttribute('aria-label','Resize speech bubble');stage.append(grip,bubbleGrip,mirror);
    function paint(){
     relationshipApplyLayout(stage,bubble,layout);if(!editingQuote)copy.textContent=quote()||'Click to write dialogue';art.classList.toggle('studio-picked',selectedElement==='art');bubble.classList.toggle('studio-picked',selectedElement==='bubble');
-    grip.hidden=selectedElement!=='art'||locks().image||inheriting;bubbleGrip.hidden=selectedElement!=='bubble'||locks().bubble||inheriting;art.classList.toggle('studio-position-locked',locks().image);bubble.classList.toggle('studio-position-locked',locks().bubble);
-    const sr=stage.getBoundingClientRect();for(const [node,handle,upper] of [[art,grip,true],[bubble,bubbleGrip,false]]){const rect=node.getBoundingClientRect();handle.style.left=Math.max(12,Math.min(sr.width-12,rect.right-sr.left))+'px';handle.style.top=Math.max(12,Math.min(sr.height-12,(upper?rect.top:rect.bottom)-sr.top))+'px'}
+    grip.hidden=mirror.hidden=selectedElement!=='art'||locks().image||inheriting;mirror.setAttribute('aria-pressed',String(layout.artMirrored));bubbleGrip.hidden=selectedElement!=='bubble'||locks().bubble||inheriting;art.classList.toggle('studio-position-locked',locks().image);bubble.classList.toggle('studio-position-locked',locks().bubble);
+    const sr=stage.getBoundingClientRect(),ar=art.getBoundingClientRect();const left=Math.max(sr.left,ar.left),right=Math.min(sr.right,ar.right);mirror.style.left=Math.max(15,Math.min(sr.width-15,(left+right)/2-sr.left))+'px';mirror.style.top=Math.max(15,Math.min(sr.height-15,ar.bottom-sr.top-15))+'px';for(const [node,handle,upper] of [[art,grip,true],[bubble,bubbleGrip,false]]){const rect=node.getBoundingClientRect();handle.style.left=Math.max(12,Math.min(sr.width-12,rect.right-sr.left))+'px';handle.style.top=Math.max(12,Math.min(sr.height-12,(upper?rect.top:rect.bottom)-sr.top))+'px'}
    }
    function assignLayout(next){const e=own();relationshipStoreLayout(draft,e,next);layout=relationshipEffectiveLayout(draft,e);mark();paint()}
    function startQuoteEdit(){
@@ -1054,7 +1058,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    const defaultToggle=el('input');defaultToggle.type='checkbox';defaultToggle.checked=inheriting;defaultToggle.disabled=!selectedConnection;defaultToggle.setAttribute('aria-label','Use default reaction');defaultToggle.addEventListener('change',()=>studioChange(()=>{const e=own();if(e)e.useDefaultReaction=defaultToggle.checked}));const defaultLabel=el('label',' Use Default','studio-default-toggle');defaultLabel.prepend(defaultToggle);
    imageButton.disabled=bubbleButton.disabled=backgroundButton.disabled=inheriting;art.classList.toggle('studio-inherited-reaction',inheriting);bubble.classList.toggle('studio-inherited-reaction',inheriting);
    if(inheriting){const clear=hist.bar.lastElementChild;clear.disabled=true;clear.title='Uncheck Use Default to edit or clear this reaction.'}
-   const lockButton=action('',()=>{if(busy||inheriting)return;if(lockPop?.isConnected){lockPop.remove();lockButton.setAttribute('aria-expanded','false');return}
+   const lockButton=action('',()=>{if(busy||inheriting||!selectedConnection)return;if(lockPop?.isConnected){lockPop.remove();lockButton.setAttribute('aria-expanded','false');return}
     const panel=el('div',undefined,'studio-position-lock-menu');
     const choices=[['image','Image'],['bubble','Bubble']].map(([kind,label])=>{const b=action('',()=>{if(busy||inheriting)return;studioChange(()=>relationshipTogglePositionLock(draft,own(),kind),false);layout=relationshipEffectiveLayout(draft,ownRead());selectedElement='';paint();hist.update();syncLocks()});b.dataset.lockKind=kind;panel.append(b);return {b,kind,label}});
     function syncLocks(){const value=locks();for(const {b,kind,label} of choices){const locked=value[kind];b.replaceChildren(relationshipLockIcon(locked),el('span',label));b.dataset.locked=String(locked);b.setAttribute('aria-pressed',String(locked));b.setAttribute('aria-label',label+' position '+(locked?'locked':'unlocked'))}paintLockButton()}
@@ -1062,7 +1066,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    });let lockPop=null;
    function paintLockButton(){const value=locks(),all=value.image&&value.bubble,none=!value.image&&!value.bubble;lockButton.replaceChildren(relationshipLockIcon(all));lockButton.dataset.locked=all?'true':none?'false':'mixed';lockButton.title='Position locks: Image '+(value.image?'locked':'unlocked')+', Bubble '+(value.bubble?'locked':'unlocked');lockButton.setAttribute('aria-label',lockButton.title)}
    lockButton.classList.add('studio-position-lock-button');lockButton.setAttribute('aria-expanded','false');lockButton.disabled=inheriting;paintLockButton();
-   toolbar.append(imageButton,bubbleButton,backgroundButton,editDefault,defaultLabel,lockButton);
+   toolbar.append(imageButton,bubbleButton,backgroundButton,editDefault,defaultLabel);if(selectedConnection)toolbar.append(lockButton);
    if(arc!=='1'){const options=action('⋯',()=>{const panel=el('div',undefined,'studio-pop-fields');panel.append(arcPanel);studioPopup(options,panel)});options.setAttribute('aria-label','Arc options');toolbar.append(options)}
    toolbar.append(hist.bar);paint();const observer=new ResizeObserver(paint);observer.observe(stage);inlineCleanup=()=>{spriteCleanup();observer.disconnect();endListDrag()};return
   }
@@ -1073,7 +1077,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
   const sub=el('div',undefined,'studio-subtabs');for(const [id,label] of [['perspective','Perspective'],['shared','Shared Content']]){const btn=action(label,()=>{if(studioDetailMode!==id){studioDetailMode=id;drawEntries()}});btn.disabled=!target;btn.setAttribute('aria-pressed',String(id===studioDetailMode));sub.append(btn)}selectRow.prepend(sub);
   if(!target||!selected){entries.append(el('p','Add a relationship in Overview Layout first.'));return}
   if(studioDetailMode==='shared'){const sharedSlot=el('div',undefined,'studio-shared-slot');entries.append(sharedSlot);embedded.openShared(target,sharedSlot);return}
-  if(!entry){entries.append(action('Set your perspective',()=>studioChange(()=>{const {incoming,...own}=selected;draft.entries.push({...own,positionLocks:relationshipLocks(draft.positionLocks)})})));return}
+  if(!entry){entries.append(action('Set your perspective',()=>studioChange(()=>{const {incoming,...own}=selected;draft.entries.push({...own,positionLocks:relationshipLocks()})})));return}
   const perspective=el('div',undefined,'studio-perspective-body');entries.append(perspective);
   const live=el('div',undefined,'studio-detail-preview'),reverse=relationshipReverse(target,row.$id,arc);
   function refresh(){const render=renderRelationshipDetail(row,target,entry,arc,null,()=>{},()=>{},{animation:true,editorPreview:true,libraryConfig:{...draft,portraitSettings:globalPortrait.value},pending:new Map([...pending,...globalPortrait.files])});const head=render.shell.querySelector('.relationship-detail-header');if(head){const ownPortrait=head.firstElementChild?.querySelector('.relationship-portrait-button');if(ownPortrait){ownPortrait.classList.add('studio-editable-portrait');ownPortrait.tabIndex=0;ownPortrait.setAttribute('role','button');ownPortrait.setAttribute('aria-label','Change Portrait');ownPortrait.append(el('span','Change Portrait','relationship-profile-tooltip'));ownPortrait.addEventListener('click',()=>openPortrait(ownPortrait));ownPortrait.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();openPortrait(ownPortrait)}})}live.replaceChildren(head)}}
@@ -1138,7 +1142,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
   if(embedded&&relationshipMode==='overview'){const host=el('div',undefined,'editor-overview-composition'),controls=el('div',undefined,'editor-overview-controls');entries.append(host,controls);overviewLayoutEditor().openInline(host);const order=el('div',undefined,'editor-relationship-order');for(const [index,entry] of draft.entries.entries()){const target=characters.find(c=>c.$id===entry.targetId),line=el('div',undefined,'editor-relationship-order-row'),up=action('↑',()=>{if(relationshipMove(draft.entries,index,-1)){mark();drawEntries()}}),down=action('↓',()=>{if(relationshipMove(draft.entries,index,1)){mark();drawEntries()}});up.disabled=index===0;down.disabled=index===draft.entries.length-1;line.append(el('span',target?.name||'Character'),up,down);order.append(line)}controls.append(order);const entry=draft.entries.find(e=>e.targetId===selectedConnection);if(entry){const reaction=libraryPicker(entry,'reactionLibraryId','art','Reaction from library','Use individual upload / default',drawEntries);controls.append(reaction,imageField(entry,'reactionId','entry/'+entry.targetId,'Reaction illustration',drawEntries))}return}
   for(const incoming of relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true).filter(e=>e.incoming)){
    if(embedded&&incoming.targetId!==selectedConnection)continue;const target=characters.find(c=>c.$id===incoming.targetId),card=el('section',undefined,'ability-editor-card');
-   card.append(el('h3',target?.name||'Character'),el('p','This character already has a connection to yours. Your perspective is not yet configured.'),action('Set your perspective',()=>{if(busy)return;const {incoming:unused,...entry}=incoming;draft.entries.push({...entry,positionLocks:relationshipLocks(draft.positionLocks)});mark();drawEntries()}),action('Edit shared description & artwork',()=>{if(!busy&&target){if(embedded){embedded.openShared(target);return}if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)}}));entries.append(card)
+   card.append(el('h3',target?.name||'Character'),el('p','This character already has a connection to yours. Your perspective is not yet configured.'),action('Set your perspective',()=>{if(busy)return;const {incoming:unused,...entry}=incoming;draft.entries.push({...entry,positionLocks:relationshipLocks()});mark();drawEntries()}),action('Edit shared description & artwork',()=>{if(!busy&&target){if(embedded){embedded.openShared(target);return}if(dirty){report('Save or cancel your perspective changes before editing the shared relationship.');return}void editRelationshipShared(row,target,arc,form)}}));entries.append(card)
   }
   for(const [index,entry] of draft.entries.entries()){
    if(embedded&&entry.targetId!==selectedConnection)continue;
