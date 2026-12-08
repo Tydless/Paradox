@@ -287,15 +287,30 @@ function duplicateCharacterForm(model,sourceArc,sourceForm,targetArc,id){
  target.forms.push(form);return form
 }
 
-function fullBodyFrame(row,key='fullBodyId'){
+/* Private library bindings are render-only, never written to shared profiles. */
+async function characterArtworkSource(user){try{return await assetPickerReadOnlySource(user)}catch{return null}}
+function characterArtworkDisplay(row,arc,form,source){
+ if(!source)return {...row,showcaseImage:row.fullBodyId||null};
+ const result={...row},bindings={};
+ const fields=[['portraitId','Portraits','portrait'],['showcaseImage','Portraits','showcase'],['fullBodyId','Turnaround','front'],['sideViewId','Turnaround','side-left'],['rightSideViewId','Turnaround','side-right'],['backViewId','Turnaround','back']];
+ for(const [key,purpose,slot] of fields){
+  const found=assetSlotResolve(source.entries,source.folders,{characterId:row.$id,arc,form,purpose,slot});
+  if(found.status==='bound'){result[key]=found.asset.file.remoteId;bindings[key]={source,asset:found.asset}}
+ }
+ // Dedicated library artwork takes precedence; legacy profile art remains a fallback.
+ if(bindings.showcaseImage&&!bindings.fullBodyId){result.fullBodyId=result.showcaseImage;bindings.fullBodyId=bindings.showcaseImage}
+ if(!result.showcaseImage){result.showcaseImage=result.fullBodyId||null;if(bindings.fullBodyId)bindings.showcaseImage=bindings.fullBodyId}
+ result.privateArtwork=bindings;return result
+}
+function fullBodyFrame(row,key='fullBodyId',placeholder=true){
  const frame=el('div',undefined,'showcase-figure');
- frame.innerHTML='<svg viewBox="0 0 140 320" aria-hidden="true" fill="currentColor"><ellipse cx="70" cy="30" rx="21" ry="25"/><path d="M65 51h10v14l23 8 9 67-7 43-8-1 2-43-8-48-5 82 14 120 29 10v5l-43-1-13-112-13 112-43 4v-5l30-13 15-120-6-82-8 48 2 43-8 1-7-43 9-67 23-8Z"/></svg>';
- if(row[key]&&authorized){portraitNodes.set(frame,{id:row[key],user:authorized.$id,url:''});portraitObserver.observe(frame)}
+ if(placeholder)frame.innerHTML='<svg viewBox="0 0 140 320" aria-hidden="true" fill="currentColor"><ellipse cx="70" cy="30" rx="21" ry="25"/><path d="M65 51h10v14l23 8 9 67-7 43-8-1 2-43-8-48-5 82 14 120 29 10v5l-43-1-13-112-13 112-43 4v-5l30-13 15-120-6-82-8 48 2 43-8 1-7-43 9-67 23-8Z"/></svg>';
+ if(row[key]&&authorized){portraitNodes.set(frame,{id:row[key],user:authorized.$id,url:'',privateBinding:row.privateArtwork?.[key]});portraitObserver.observe(frame)}
  return frame
 }
 function showcaseCard(row,arc,form){
  const card=el('button',undefined,'showcase-card');card.type='button';card.setAttribute('aria-label','Open '+(row.name||'Unnamed')+' profile');
- card.append(el('strong',row.name||'Unnamed','showcase-name'),fullBodyFrame(row));
+ card.append(el('strong',row.name||'Unnamed','showcase-name'),fullBodyFrame(row,'showcaseImage'));
  card.addEventListener('click',()=>void openCharacter(row.$id,arc,form));return card
 }
 function sortShowcase(items,sort){
@@ -314,11 +329,11 @@ async function renderCharacters(view){
  const next=action('↓',()=>{showcasePage++;draw()}),prev=action('↑',()=>{showcasePage--;draw()});next.className='showcase-arrow showcase-next';prev.className='showcase-arrow showcase-prev';next.innerHTML='<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><path fill="currentColor" d="M13 3h14v18h9L20 38 4 21h9z"/></svg>';prev.innerHTML='<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20 2 36 19h-9v18H13V19H4z"/></svg>';next.setAttribute('aria-label','Next characters');prev.setAttribute('aria-label','Previous characters');next.title='Next characters';prev.title='Previous characters';next.disabled=prev.disabled=true;
  const page=el('span','','showcase-page');paging.append(next,prev,page);
  actions.append(action('+ Add character',()=>editor(null)),action('Refresh',()=>show('characters')));bottom.append(paging,actions);wrap.append(bottom);const loading=beginPageLoad(view,user,'Loading characters…');
- let rows=[],tags=[];let loaded=false;
+ let rows=[],tags=[],artSource=null;let loaded=false;
  function draw(){
   if(!loaded||!alive(view,user))return;
   arcFilters.replaceChildren(characterArcButtons(showcaseArc,()=>true,id=>{showcaseArc=showcaseArc===id?null:id;showcasePage=0;draw()},true));
-  const term=showcaseSearch.toLowerCase().trim(),variants=rows.flatMap(row=>{const v=readCharacterVersions(row),arc=showcaseArc||v.defaultArc,a=v.arcs[arc];return a?.enabled?[{...resolveCharacterVariant(row,v,arc,a.showcase),arc,form:a.showcase}]:[]}),items=sortShowcase(variants.filter(r=>{const ids=characterTagIds(r);const matchesText=[r.name,r.nickname,r.category,r.pronouns,...tagsFor(r,tags).map(t=>t.name)].some(v=>String(v??'').toLowerCase().includes(term));const matchesTags=!showcaseTags.size||(showcaseTagMode==='all'?[...showcaseTags].every(id=>ids.includes(id)):[...showcaseTags].some(id=>ids.includes(id)));return matchesText&&matchesTags}),showcaseSort);
+  const term=showcaseSearch.toLowerCase().trim(),variants=rows.flatMap(row=>{const v=readCharacterVersions(row),arc=showcaseArc||v.defaultArc,a=v.arcs[arc];return a?.enabled?[{...characterArtworkDisplay(resolveCharacterVariant(row,v,arc,a.showcase),arc,a.showcase,artSource),arc,form:a.showcase}]:[]}),items=sortShowcase(variants.filter(r=>{const ids=characterTagIds(r);const matchesText=[r.name,r.nickname,r.category,r.pronouns,...tagsFor(r,tags).map(t=>t.name)].some(v=>String(v??'').toLowerCase().includes(term));const matchesTags=!showcaseTags.size||(showcaseTagMode==='all'?[...showcaseTags].every(id=>ids.includes(id)):[...showcaseTags].some(id=>ids.includes(id)));return matchesText&&matchesTags}),showcaseSort);
   const pages=Math.max(1,Math.ceil(items.length/4));showcasePage=Math.max(0,Math.min(showcasePage,pages-1));
   grid.replaceChildren(...items.slice(showcasePage*4,showcasePage*4+4).map(r=>showcaseCard(r,r.arc,r.form)));
   status.textContent=rows.length===0?'No characters yet. Add your first character!':items.length===0?'No matching characters.':items.length+' character'+(items.length===1?'':'s')+(rows.length===1000?' · First 1,000 loaded':'');
@@ -326,7 +341,7 @@ async function renderCharacters(view){
  }
  search.addEventListener('input',()=>{showcaseSearch=search.value;showcasePage=0;draw()});sort.addEventListener('change',()=>{showcaseSort=sort.value;showcasePage=0;draw()});
  try{
- rows=await listCharacters();if(!alive(view,user))return;
+ rows=await listCharacters();if(!alive(view,user))return;artSource=await characterArtworkSource(user);if(!alive(view,user))return;
  try{
   tags=await listTags();if(!alive(view,user))return;
   showcaseTags=new Set([...showcaseTags].filter(id=>tags.some(t=>t.$id===id&&!t.isArchived)));
@@ -371,7 +386,7 @@ function turnaroundViewer(row){
  const buttons=new Map(),sideButtons=new Map();
  function draw(){
   const group=turnaroundGroup(current),label=group==='sideViewId'?(current==='rightSideViewId'?'Right side':'Left side'):turnaroundViews.find(([key])=>key===current)[1];
-  const frame=fullBodyFrame(row,current);frame.setAttribute('aria-label',label+' view of '+(row.name||'character'));
+  const frame=fullBodyFrame(row,current,false);frame.hidden=!row[current];frame.setAttribute('aria-label',label+' view of '+(row.name||'character'));
   const previous=illustration.querySelector('.showcase-figure');if(previous)previous.replaceWith(frame);else illustration.prepend(frame);
   status.textContent=label+' view';
   for(const [key,button] of buttons){const selected=key===group;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));button.disabled=!turnaroundAvailable(row,key)}
@@ -516,8 +531,8 @@ async function openCharacter(id,requestedArc,requestedForm){
  const loadingTimer=setTimeout(mount,200);
  try{
   const original=await request(profilePath(id));if(!alive(view,user))return;const versions=readCharacterVersions(original);let arc=versions.arcs[requestedArc]?.enabled?requestedArc:versions.defaultArc,form=versions.arcs[arc].forms.some(f=>f.id===requestedForm)?requestedForm:(requestedArc?'normal':versions.arcs[arc].showcase);status.remove();
-  let tags=[],tagFailed=false;const openSections=new Set();let disposeAdaptive=()=>{};
-  function draw(){if(!alive(view,user))return;disposeAdaptive();const row=resolveCharacterVariant(original,versions,arc,form),a=versions.arcs[arc];body.replaceChildren();
+  const artSource=await characterArtworkSource(user);if(!alive(view,user))return;let tags=[],tagFailed=false;const openSections=new Set();let disposeAdaptive=()=>{};
+  function draw(){if(!alive(view,user))return;disposeAdaptive();const row=characterArtworkDisplay(resolveCharacterVariant(original,versions,arc,form),arc,form,artSource),a=versions.arcs[arc];body.replaceChildren();
   const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
   toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));const more=el('details',undefined,'profile-more-menu'),summary=el('summary','⋯','action');summary.setAttribute('aria-label','Character actions');more.append(summary,characterDeleteButton(original,view,user));edit.append(more);toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));
   const header=el('div',undefined,'profile-identity');
@@ -550,11 +565,11 @@ async function openCharacter(id,requestedArc,requestedForm){
 
 async function renderRecent(view){
   const user=authorized.$id;
-  try{const rows=await listCharacters(3);if(!alive(view,user))return;if(!rows.length)return;
+  try{const rows=await listCharacters(3);if(!alive(view,user))return;if(!rows.length)return;const artSource=await characterArtworkSource(user);if(!alive(view,user))return;
     const left=main.querySelector('.left');if(!left)return;
     const recent=left.querySelectorAll('.panel-inner')[1];if(!recent)return;recent.replaceChildren();
     const bar=el('div',undefined,'portraits');
-    for(const row of rows){const link=el('a',undefined,'portrait');link.href='#characters/profile/'+encodeURIComponent(row.$id);link.setAttribute('aria-label','Open '+(row.name||'Unnamed')+' profile');link.style.cssText='color:white;overflow-wrap:anywhere';const icon=el('span',String(row.name||'?').slice(0,1).toUpperCase());icon.style.cssText='display:grid;place-items:center;background:#90C1CE;color:#173d49;border-radius:50%;aspect-ratio:1;font:36px var(--heading);max-width:100px;margin:0 auto 8px';const versions=readCharacterVersions(row),display=resolveCharacterVariant(row,versions,versions.defaultArc,versions.arcs[versions.defaultArc].showcase);link.append(display.portraitId?portraitImage(display,'home'):icon,el('span',row.name));bar.append(link)}
+    for(const row of rows){const link=el('a',undefined,'portrait');link.href='#characters/profile/'+encodeURIComponent(row.$id);link.setAttribute('aria-label','Open '+(row.name||'Unnamed')+' profile');link.style.cssText='color:white;overflow-wrap:anywhere';const icon=el('span',String(row.name||'?').slice(0,1).toUpperCase());icon.style.cssText='display:grid;place-items:center;background:#90C1CE;color:#173d49;border-radius:50%;aspect-ratio:1;font:36px var(--heading);max-width:100px;margin:0 auto 8px';const versions=readCharacterVersions(row),display=characterArtworkDisplay(resolveCharacterVariant(row,versions,versions.defaultArc,versions.arcs[versions.defaultArc].showcase),versions.defaultArc,versions.arcs[versions.defaultArc].showcase,artSource);link.append(display.portraitId?portraitImage(display,'home'):icon,el('span',row.name));bar.append(link)}
     recent.append(bar)
   }catch{}
 }
