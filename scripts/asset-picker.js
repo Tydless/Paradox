@@ -21,6 +21,7 @@ function assetSlotResolve(entries,folders,context){
   const f=byId.get(a.folderId);if(!f||a.slot!==slot||!assetFolderSlots(f).some(x=>x[0]===slot)||assetPickerPurpose(f.purpose)!==purpose)return false;
   const actual=assetFolderContext(folders,f.id);
   if(c.characterId?actual.characterId!==c.characterId:actual.characterFolderId!==null)return false;
+  if(c.characterId){const version=assetFolderVersionContext(folders,f.id);if(version.arc!==(c.arc||'1')||version.form!==(c.form||'normal'))return false}
   return !c.worldFolderId||actual.worldFolderId===c.worldFolderId
  });
  return {status:matches.length===1?'bound':matches.length?'conflict':'empty',asset:matches.length===1?matches[0]:null,matches}
