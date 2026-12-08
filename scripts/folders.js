@@ -283,11 +283,12 @@ function mountAssetFolders(host,store,isCurrent=()=>true,assets=null,loadCharact
    const dest=assetFolderCharacterDestination(rows,target);
    targetStatus.textContent=dest.status==='unlinked'?'No Character folder is linked to this profile ID. Create or link a Character folder, then choose Current character folder.':dest.status==='ambiguous'?'Several Character folders link to this profile. Choose the intended folder manually; duplicate slot assignments can conflict.':dest.status==='missing-version'?'This Arc/Form folder is not available in the saved character yet. Save the character first if this is a new draft version, then reopen Manage Folders.':current===dest.id?'Current character Arc/Form folder. Folder changes are independent of your character draft.':'Use Current character folder to return to the selected Arc/Form.';
    if(dest.status==='exact'&&current===dest.id&&assets){
-    const checks=el('section',undefined,'asset-folder-guide'),items=assets.model.list();checks.append(el('h3','Profile artwork bindings'),el('p','These are the named slots resolved for this character version, including inheritance. Empty or conflicting slots use saved profile artwork when available.','tag-helper'));
+    const checks=el('section',undefined,'asset-folder-guide'),items=assets.model.list();checks.append(el('h3','Profile artwork bindings'),el('p','These are the named slots resolved for this character version, including inheritance. Empty or conflicting slots do not display old profile artwork. Showcase and Front may substitute for each other.','tag-helper'));
     for(const purpose of ['Portraits','Turnaround'])for(const [slot,label] of assetFolderSlots({category:'Asset',purpose})){
      const found=assetSlotResolve(items,rows,{...target,purpose,slot});
      checks.append(el('p',label+': '+(found.status==='bound'?'Linked — '+found.asset.name:found.status==='conflict'?'Conflict — '+found.matches.length+' assignments':found.status==='empty'?'No named image assigned':found.status)));
-    }guidance.append(checks)
+    }
+    const gallery=assetProfileGalleryResolve(items,rows,target);checks.append(el('p','Additional Artwork: '+(gallery.status==='resolved'?gallery.assets.length+' image(s) · follows this Arc’s Normal Form':gallery.status)));guidance.append(checks)
    }
   }
   if(current===null){const intro=el('div',undefined,'asset-folder-guide');intro.append(el('h3','Not sure where to start?'),el('p','Explore the Paradox / Ness example library. Create only the folders you need.'),action('Explore example',()=>assetFolderShowExample(root)));guidance.append(intro)}

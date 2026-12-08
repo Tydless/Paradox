@@ -31,6 +31,26 @@ function assetSlotResolve(entries,folders,context){
  });
  return {status:matches.length===1?'bound':matches.length?'conflict':'empty',asset:matches.length===1?matches[0]:null,matches}
 }
+/* Additional profile artwork belongs to the normal form of the selected arc.
+   Only the effective collection contributes; empty collections are authoritative.
+   Uncategorized subfolders inherit their nearest Asset purpose. */
+function assetProfileGalleryResolve(entries,folders,context){
+ const roots=folders.filter(f=>f.category==='Character'&&f.characterId===context.characterId);
+ if(!roots.length)return {status:'unlinked',assets:[]};
+ if(roots.length!==1)return {status:'ambiguous',assets:[]};
+ const root=roots[0],arc=context.arc||'1';
+ const version=folders.find(f=>f.versionArc===arc&&f.versionForm==='normal'&&assetFolderContext(folders,f.id).characterFolderId===root.id);
+ if(!version)return {status:'missing-version',assets:[]};
+ const effective=assetFolderArtResolve(folders,version.id);
+ if(!effective.source)return {status:effective.status,assets:[]};
+ const byId=new Map(folders.map(f=>[f.id,f]));
+ const assets=entries.filter(a=>{
+  const folder=byId.get(a.folderId);if(!folder)return false;
+  const actual=assetFolderContext(folders,folder.id);
+  return actual.characterFolderId===root.id&&assetPickerPurpose(actual.purpose)==='artwork'&&assetFolderManagedForm(folders,folder.id)?.id===effective.source.id;
+ });
+ return {status:'resolved',assets}
+}
 async function assetSlotRead(source,context,isCurrent=()=>true){
  if(!isCurrent())return {status:'cancelled',asset:null,matches:[]};
  const binding=assetSlotResolve(source.entries,source.folders,context);

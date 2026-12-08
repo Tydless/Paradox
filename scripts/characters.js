@@ -291,16 +291,27 @@ function duplicateCharacterForm(model,sourceArc,sourceForm,targetArc,id){
 async function characterArtworkSource(user){try{return await assetPickerReadOnlySource(user)}catch(error){console.warn('Private character artwork library unavailable:',error?.message||'Unknown error');return null}}
 function characterArtworkDisplay(row,arc,form,source){
  if(!source)return {...row,showcaseImage:row.fullBodyId||null};
+ const roots=source.folders.filter(f=>f.category==='Character'&&f.characterId===row.$id);
+ if(!roots.length)return {...row,showcaseImage:row.fullBodyId||null};
  const result={...row},bindings={};
  const fields=[['portraitId','Portraits','portrait'],['showcaseImage','Portraits','showcase'],['fullBodyId','Turnaround','front'],['sideViewId','Turnaround','side-left'],['rightSideViewId','Turnaround','side-right'],['backViewId','Turnaround','back']];
+ // A connected private library is authoritative even when slots are empty.
+ // Do not display obsolete shared references, and do not persist this projection.
  for(const [key,purpose,slot] of fields){
+  result[key]=null;
+  if(roots.length!==1)continue;
+  const requestedForm=assetFolderTransformationPurpose(purpose)?form:'normal';
+  const version=source.folders.find(f=>f.versionArc===arc&&f.versionForm===requestedForm&&assetFolderContext(source.folders,f.id).characterFolderId===roots[0].id);
+  if(!version||!assetFolderArtResolve(source.folders,version.id).source)continue;
   const found=assetSlotResolve(source.entries,source.folders,{characterId:row.$id,arc,form,purpose,slot});
-  if(found.status==='bound'){result[key]=found.asset.file.remoteId;bindings[key]={source,asset:found.asset,legacyId:key==='showcaseImage'?row.fullBodyId||null:row[key]||null}}
+  if(found.status==='bound'){result[key]=found.asset.file.remoteId;bindings[key]={source,asset:found.asset}}
  }
- // Dedicated library artwork takes precedence; legacy profile art remains a fallback.
- if(bindings.showcaseImage&&!bindings.fullBodyId){result.fullBodyId=result.showcaseImage;bindings.fullBodyId={...bindings.showcaseImage,legacyId:row.fullBodyId||null}}
- if(!result.showcaseImage){result.showcaseImage=result.fullBodyId||null;if(bindings.fullBodyId)bindings.showcaseImage={...bindings.fullBodyId,legacyId:row.fullBodyId||null}}
- result.privateArtwork=bindings;return result
+ if(bindings.showcaseImage&&!bindings.fullBodyId){result.fullBodyId=result.showcaseImage;bindings.fullBodyId=bindings.showcaseImage}
+ if(!result.showcaseImage&&bindings.fullBodyId){result.showcaseImage=result.fullBodyId;bindings.showcaseImage=bindings.fullBodyId}
+ const gallery=assetProfileGalleryResolve(source.entries,source.folders,{characterId:row.$id,arc,form});
+ result.privateGallery=gallery.assets.map(asset=>({id:asset.id,fileId:asset.file.remoteId,title:asset.name,privateBinding:{source,asset}}));
+ result.privateGalleryStatus=gallery.status;result.privateArtwork=bindings;
+ return result
 }
 function fullBodyFrame(row,key='fullBodyId',placeholder=true){
  const frame=el('div',undefined,'showcase-figure');
@@ -534,7 +545,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   const artSource=await characterArtworkSource(user);if(!alive(view,user))return;let tags=[],tagFailed=false;const openSections=new Set();let disposeAdaptive=()=>{};
   function draw(){if(!alive(view,user))return;disposeAdaptive();const row=characterArtworkDisplay(resolveCharacterVariant(original,versions,arc,form),arc,form,artSource),a=versions.arcs[arc];body.replaceChildren();
   const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
-  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));const more=el('details',undefined,'profile-more-menu'),summary=el('summary','⋯','action');summary.setAttribute('aria-label','Character actions');more.append(summary,characterDeleteButton(original,view,user));edit.append(more);toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));if(!artSource)body.append(el('p','Private library artwork could not be loaded. Saved profile artwork is shown where available. Open Manage Folders to check your library connection.','notice'));
+  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));const more=el('details',undefined,'profile-more-menu'),summary=el('summary','⋯','action');summary.setAttribute('aria-label','Character actions');more.append(summary,characterDeleteButton(original,view,user));edit.append(more);toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));if(!artSource)body.append(el('p','Private library artwork could not be loaded. Saved profile artwork is shown where available. Open Manage Folders to check your library connection.','notice'));else if(row.privateGalleryStatus&&row.privateGalleryStatus!=='resolved')body.append(el('p','The connected private artwork collection is unavailable ('+row.privateGalleryStatus+'). Open Manage Folders to repair the connection. Legacy profile artwork is not shown.','notice'));
   const header=el('div',undefined,'profile-identity');
   if(row.portraitId){const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
   const identity=el('div',undefined,'profile-name-block'),nameLine=el('div',undefined,'profile-name-line');nameLine.append(el('h1',row.name||'Unnamed'));
