@@ -16,11 +16,15 @@ assetFolderTemplates.Transformation=assetFolderTemplates.Character.filter(t=>ass
 const assetFolderPurposes=[...new Set(Object.values(assetFolderTemplates).flat().map(x=>x[2]).filter(Boolean))];
 const assetFolderMoodSlots=[['happy','Happy'],['sad','Sad'],['angry','Angry'],['confused','Confused'],['love','In love'],['nervous','Nervous'],['surprised','Surprised']];
 const assetFolderSlotSchemas={
+ 'portraits':[['showcase','Showcase Illustration'],['portrait','Portrait']],
+ 'inventory items':[['bag-open','Open Bag'],['bag-closed','Closed Bag']],
  'turnaround':[['front','Front'],['side-left','Side-Left'],['side-right','Side-Right'],['back','Back']],
  'relationship sprites':[['default','Default'],...assetFolderMoodSlots],
  'sprites':[['default','Default'],...assetFolderMoodSlots],
  'relationship emotions':assetFolderMoodSlots
 };
+function assetFolderFixedOnly(folder){return folder?.category==='Asset'&&String(folder.purpose).trim().toLowerCase()==='portraits'}
+function assetFolderInventory(folder){return folder?.category==='Asset'&&String(folder.purpose).trim().toLowerCase()==='inventory items'}
 function assetFolderSlots(folder){return folder?.category==='Asset'?(assetFolderSlotSchemas[String(folder.purpose).trim().toLowerCase()]||[]):[]}
 /* 12.1c: infer defaults only for new folders; explicit choices take precedence. */
 function assetFolderCreationDefaults(parent,name=''){
