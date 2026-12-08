@@ -418,3 +418,7 @@
 .relationship-studio .studio-bubble-tail[hidden]{display:none!important}
 .relationship-studio .studio-bubble-tail[aria-expanded=true]{background:#55394c;border-color:#25dde8;color:#25dde8}
 .relationship-studio .studio-bubble-tail svg{pointer-events:none}
+
+.unified-editor-folders-dialog{width:min(1400px,96vw);max-width:96vw;max-height:92dvh;overflow:auto;background:var(--panel,#25262c);color:var(--ink,#e8e8ed);border:1px solid var(--cyan,#32dce7);padding:16px;box-sizing:border-box}
+.unified-editor-folders-dialog::backdrop{background:#000a}
+.unified-editor-folders-dialog>.action{margin-bottom:12px}

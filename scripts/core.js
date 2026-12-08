@@ -66,7 +66,18 @@ function portraitImage(row,mode){
 }
 async function loadPortrait(node){
   const state=portraitNodes.get(node);if(!state||!node.isConnected||authorized?.$id!==state.user)return;
-  try{const blob=state.privateBinding?await state.privateBinding.source.read(state.privateBinding.asset):await (await artworkRequest(filePath(state.id)+'/view')).blob();
+  try{let blob;
+    if(state.privateBinding){
+      try{blob=await state.privateBinding.source.read(state.privateBinding.asset);if(!imageTypes.has(blob.type.split(';')[0]))throw Error('Unexpected image type')}
+      catch(error){
+        if(!node.isConnected||portraitNodes.get(node)!==state||authorized?.$id!==state.user)return;
+        console.warn('Private character artwork could not be read:',error?.message||'Unknown error');
+        const legacy=state.privateBinding.legacyId;
+        if(!legacy||legacy===state.id)throw error;
+        node.title='Private library image unavailable; showing saved profile artwork.';
+        blob=await (await artworkRequest(filePath(legacy)+'/view')).blob();
+      }
+    }else blob=await (await artworkRequest(filePath(state.id)+'/view')).blob();
     if(!imageTypes.has(blob.type.split(';')[0]))throw Error('Unexpected image type');
     if(!node.isConnected||portraitNodes.get(node)!==state||authorized?.$id!==state.user)return;
     const url=URL.createObjectURL(blob);state.url=url;const img=el('img');img.alt=node.classList.contains('creator-header-avatar')||node.classList.contains('creator-avatar-preview')?'':node.classList.contains('showcase-figure')?'Full-body character artwork':node.classList.contains('plot-decoration')||node.classList.contains('plot-wallpaper')||node.classList.contains('plot-preview-image')?'':'Character portrait';img.style.cssText='width:100%;height:100%;object-fit:'+(node.classList.contains('showcase-figure')?'contain':'cover')+';position:absolute;inset:0';
