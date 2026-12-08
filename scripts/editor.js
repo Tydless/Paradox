@@ -276,7 +276,7 @@ function editor(row,initialArc='1',initialForm='normal'){
   function openFolders(){
     if(!row||saving||folderDialog?.open||!alive(view,user))return;
     const target={characterId:row.$id,arc:activeArc,form:activeForm};
-    const d=el('dialog',undefined,'unified-editor-folders-dialog'),host=el('div'),heading=el('h3','Manage Folders — '+(row.name||'Character')),note=el('p','Folder changes save directly to your private library. Your character draft stays here; Save or Cancel applies only to character edits.','notice');
+    const d=el('dialog',undefined,'unified-editor-folders-dialog'),host=el('div'),heading=el('h3','Manage Folders — '+(row.name||'Character')),note=el('p','Only folders connected to this character are shown. Folder changes save directly to your private library. Your character draft stays here; Save or Cancel applies only to character edits.','notice');
     d.setAttribute('aria-label','Manage character folders');
     let library=null;
     const current=()=>alive(view,user)&&d.isConnected&&d.open&&authorized?.labels?.includes('paradoxcreator');
