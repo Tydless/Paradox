@@ -68,19 +68,20 @@ function assetFolderRead(raw){
   if(!f||!assetFolderId(f.id)||ids.has(f.id)||typeof f.name!=='string'||!f.name.trim()||f.name.length>100||!assetFolderCategories.includes(f.category)||!/^#[0-9a-f]{6}$/i.test(f.color)||!(f.parentId===null||assetFolderId(f.parentId)))throw Error('Invalid folder record.');
   if(f.characterId!=null&&(!assetFolderId(f.characterId)||f.category!=='Character'))throw Error('Invalid character folder link.');
   if(f.versionArc!=null&&(!assetFolderId(f.versionArc)||f.category!=='None'||!(f.versionForm===null||assetFolderId(f.versionForm))))throw Error('Invalid managed version folder.');if(f.versionArc==null&&f.versionForm!=null)throw Error('Missing version arc.');
+  if(f.versionLineage!=null&&(!f.versionForm||f.versionForm==='normal'||!assetFolderId(f.versionLineage)))throw Error('Invalid transformation lineage.');
   if(f.artMode!=null&&(!f.versionForm||!['auto','custom','own'].includes(f.artMode)))throw Error('Invalid artwork mode.');
   if(f.artSource!=null&&(f.artMode!=='custom'||!assetFolderId(f.artSource)))throw Error('Invalid artwork source.');
-  ids.add(f.id);return {id:f.id,parentId:f.parentId,name:f.name.trim(),color:f.color,category:f.category,purpose:f.category==='Asset'&&typeof f.purpose==='string'?f.purpose.slice(0,100):'',...(f.category==='Character'&&f.characterId?{characterId:f.characterId}:{}),...(f.versionArc!=null?{versionArc:f.versionArc,versionForm:f.versionForm,...(f.versionInactive===true?{versionInactive:true}:{}),...(f.versionForm&&f.artMode?{artMode:f.artMode,...(f.artMode==='custom'?{artSource:f.artSource||null}:{})}:{})}:{})}
+  ids.add(f.id);return {id:f.id,parentId:f.parentId,name:f.name.trim(),color:f.color,category:f.category,purpose:f.category==='Asset'&&typeof f.purpose==='string'?f.purpose.slice(0,100):'',...(f.category==='Character'&&f.characterId?{characterId:f.characterId}:{}),...(f.versionArc!=null?{versionArc:f.versionArc,versionForm:f.versionForm,...(f.versionLineage?{versionLineage:f.versionLineage}:{}),...(f.versionInactive===true?{versionInactive:true}:{}),...(f.versionForm&&f.artMode?{artMode:f.artMode,...(f.artMode==='custom'?{artSource:f.artSource||null}:{})}:{})}:{})}
  });
  const byId=new Map(out.map(f=>[f.id,f]));
  for(const f of out){let cursor=f,seen=new Set();while(cursor){if(seen.has(cursor.id)||seen.size>=assetFolderDepth)throw Error('Folder nesting is invalid or too deep.');seen.add(cursor.id);if(cursor.parentId===null)break;cursor=byId.get(cursor.parentId);if(!cursor)throw Error('Folder parent is missing.')}}
- const managed=new Set();for(const f of out.filter(r=>r.versionArc!=null)){const parent=byId.get(f.parentId);if(!parent||(f.versionForm===null?parent.category!=='Character':f.versionArc==='1'?parent.category!=='Character':parent.versionArc!==f.versionArc||parent.versionForm!==null))throw Error('Invalid managed version folder parent.');const key=f.parentId+'/'+f.versionArc+'/'+(f.versionForm??'');if(managed.has(key))throw Error('Duplicate managed version folder.');managed.add(key)}
+ const managed=new Set();for(const f of out.filter(r=>r.versionArc!=null)){const parent=byId.get(f.parentId);if(!parent||(f.versionForm===null?parent.category!=='Character':(f.versionArc==='1'&&parent.category==='Character')?false:parent.versionArc!==f.versionArc||parent.versionForm!==null))throw Error('Invalid managed version folder parent.');const owner=f.versionForm&&parent.versionForm===null?parent.parentId:parent.id;const key=owner+'/'+f.versionArc+'/'+(f.versionForm??'');if(managed.has(key))throw Error('Duplicate managed version folder.');managed.add(key)}
  return out
 }
 /* 12.4e1 — synchronize only folder metadata from successfully saved profile versions.
    Existing folders and files keep their IDs. No upload, deletion or inheritance yet. */
 function assetFolderSyncVersions(rows,records=[],readVersions=null,makeId=()=>crypto.randomUUID(),entries=[]){
- const next=assetFolderRead(rows),catalog=new Map(records.filter(r=>assetFolderId(r?.$id)).map(r=>[r.$id,r]));
+ const next=assetFolderRead(rows),catalog=new Map(records.filter(r=>assetFolderId(r?.$id)).map(r=>[r.$id,r])),pendingLineages=new Map();
  function ensure(parentId,arc,form,name,color){
   let folder=next.find(f=>f.parentId===parentId&&f.versionArc===arc&&f.versionForm===form);
   if(!folder){folder={id:makeId(),parentId,name,category:'None',purpose:'',color,versionArc:arc,versionForm:form};next.push(folder)}
@@ -88,29 +89,52 @@ function assetFolderSyncVersions(rows,records=[],readVersions=null,makeId=()=>cr
   return folder
  }
  for(const root of next.filter(f=>f.category==='Character')){
-  const normal=ensure(root.id,'1','normal','Normal Form','#78cbdc');
+  const row=catalog.get(root.characterId),model=row&&readVersions?readVersions(row):null,valid=model&&!model.invalid;
+  // A legacy profile with additional saved arcs is treated as timeline-tagged.
+  // Once wrapped, retain Arc I until a future explicit tag assignment says otherwise.
+  const tagged=next.some(f=>f.parentId===root.id&&f.versionArc==='1'&&f.versionForm===null)||next.some(f=>f.parentId===root.id&&f.versionArc!=null&&f.versionArc!=='1')||(valid&&Object.keys(model.arcs||{}).some(id=>id!=='1'));
+  const baseParent=tagged?ensure(root.id,'1',null,'Arc I','#e9c374'):root;
+  if(tagged)for(const f of next)if(f.parentId===root.id&&f.versionArc==='1'&&f.versionForm)f.parentId=baseParent.id;
+  const normal=ensure(baseParent.id,'1','normal','Normal Form','#78cbdc');
   // Existing purpose-tagged folders belong to the legacy base appearance.
   for(const child of next)if(child.parentId===root.id&&child.category==='Asset'&&child.versionArc==null&&assetFolderArtMode(normal)==='own')child.parentId=normal.id;
-  const row=catalog.get(root.characterId);if(!row||!readVersions)continue;
-  const model=readVersions(row);if(!model||model.invalid)continue;
+  if(!valid)continue;
   for(const [arc,data] of Object.entries(model.arcs||{})){
    if(!assetFolderId(arc)||!data?.enabled)continue;
-   const parent=arc==='1'?root:ensure(root.id,arc,null,'Arc '+({2:'II',3:'III',4:'IV'}[arc]||arc),'#e9c374');
+   const parent=arc==='1'?baseParent:ensure(root.id,arc,null,'Arc '+({2:'II',3:'III',4:'IV'}[arc]||arc),'#e9c374');
    ensure(parent.id,arc,'normal','Normal Form','#78cbdc');
-   for(const form of data.forms||[])if(assetFolderId(form.id)&&form.id!=='normal')ensure(parent.id,arc,form.id,String(form.name||'Transformation').trim().slice(0,100)||'Transformation','#e58bb4')
+   for(const form of data.forms||[])if(assetFolderId(form.id)&&form.id!=='normal'){
+    const folder=ensure(parent.id,arc,form.id,String(form.name||'Transformation').trim().slice(0,100)||'Transformation','#e58bb4');
+    if(assetFolderId(form.artLineageId)&&!folder.versionLineage)pendingLineages.set(folder.id,form.artLineageId);
+   }
   }
  }
- // Preserve explicit settings and pre-existing independent contents. A newly
- // generated normal form inherits by chronology; transformations are independent.
- for(const f of next.filter(r=>r.versionForm)){
-  if(!f.artMode){const contents=next.some(r=>r.parentId===f.id)||entries.some(a=>a.folderId===f.id);f.artMode=f.versionForm==='normal'&&f.versionArc!=='1'&&!contents?'auto':'own'}
- }
+
  // Missing/disabled versions are marked, never inferred from a failed catalog.
  for(const f of next.filter(r=>r.versionArc!=null)){
   const owner=next.find(r=>r.id===assetFolderContext(next,f.id).characterFolderId),record=catalog.get(owner?.characterId);
   if(!record||!readVersions)continue;const model=readVersions(record);if(!model||model.invalid)continue;
   const arc=model.arcs?.[f.versionArc],exists=!!arc&&(f.versionForm==null||f.versionForm==='normal'||arc.forms?.some(x=>x.id===f.versionForm));
   if(!exists||!arc.enabled)f.versionInactive=true;else delete f.versionInactive;
+ }
+ // Match legacy/new single transformations once, not by a mutable name.
+ // Multiple forms require an explicit copy lineage or a unique name match.
+ for(const f of next.filter(r=>r.versionForm&&r.versionForm!=='normal').sort((a,b)=>Number(a.versionArc)-Number(b.versionArc))){
+  const owner=assetFolderContext(next,f.id).characterFolderId,peers=next.filter(r=>r.versionForm&&r.versionForm!=='normal'&&assetFolderContext(next,r.id).characterFolderId===owner);
+  if(f.versionLineage)continue;
+  if(pendingLineages.has(f.id)){const raw=pendingLineages.get(f.id),origin=peers.find(r=>r.versionForm===raw);f.versionLineage=origin?.versionLineage||raw;continue}
+  const previous=assetFolderPreviousForm(next,{...f,versionForm:'normal'});
+  const prior=previous?peers.filter(r=>r.versionArc===previous.versionArc&&!r.versionInactive):[],local=peers.filter(r=>r.versionArc===f.versionArc&&!r.versionInactive);
+  const named=prior.filter(r=>r.name.trim().toLowerCase()===f.name.trim().toLowerCase());
+  const match=prior.length===1&&local.length===1?prior[0]:named.length===1&&local.filter(r=>r.name.trim().toLowerCase()===f.name.trim().toLowerCase()).length===1?named[0]:null;
+  const lineage=match?.versionLineage||match?.versionForm;
+  f.versionLineage=lineage&&!local.some(r=>r.id!==f.id&&r.versionLineage===lineage)?lineage:f.versionForm;
+ }
+ // Preserve prior explicit modes and local content. New matching transformations
+ // inherit only from the directly preceding active arc's corresponding form.
+ for(const f of next.filter(r=>r.versionForm))if(!f.artMode){
+  const contents=next.some(r=>r.parentId===f.id)||entries.some(a=>a.folderId===f.id);
+  f.artMode=!contents&&(f.versionForm==='normal'?f.versionArc!=='1':!!assetFolderPreviousForm(next,f))?'auto':'own';
  }
  return assetFolderRead(next)
 }
@@ -122,12 +146,24 @@ function assetFolderManagedForm(rows,id){
 }
 function assetFolderArtMode(f){return f?.artMode||'own'}
 function assetFolderArtPeer(rows,a,b){return !!(a?.versionForm&&b?.versionForm&&assetFolderContext(rows,a.id).characterFolderId===assetFolderContext(rows,b.id).characterFolderId&&(a.versionForm==='normal')===(b.versionForm==='normal'))}
+function assetFolderPreviousForm(rows,f,order=null){
+ const ids=order||[...new Set(rows.filter(r=>r.versionArc!=null).map(r=>r.versionArc))].sort((a,b)=>Number(a)-Number(b)||a.localeCompare(b));
+ const at=ids.indexOf(f.versionArc);if(at<=0)return null;
+ const owner=assetFolderContext(rows,f.id).characterFolderId;
+ for(let i=at-1;i>=0;i--){
+  const candidates=rows.filter(r=>r.versionForm&&!r.versionInactive&&r.versionArc===ids[i]&&assetFolderContext(rows,r.id).characterFolderId===owner);
+  if(!candidates.some(r=>r.versionForm==='normal'))continue;
+  if(f.versionForm==='normal')return candidates.find(r=>r.versionForm==='normal');
+  const matches=candidates.filter(r=>r.versionForm!=='normal'&&((r.versionLineage||r.versionForm)===(f.versionLineage||f.versionForm)||r.versionForm===f.versionLineage||r.versionLineage===f.versionForm));
+  return matches.length===1?matches[0]:null;
+ }return null
+}
+function assetFolderArcNormal(rows,folder){return folder?.versionForm===null&&folder.versionArc!=null?rows.find(r=>r.parentId===folder.id&&r.versionForm==='normal'):null}
+function assetFolderArcLabel(f){return 'Arc '+({1:'I',2:'II',3:'III',4:'IV'}[f.versionArc]||f.versionArc)}
 function assetFolderArtEdge(rows,f,order=null){
  if(!f?.versionForm||f.versionInactive||assetFolderArtMode(f)==='own')return null;
  if(f.artMode==='custom'){const target=rows.find(r=>r.id===f.artSource);return target&&!target.versionInactive&&assetFolderArtPeer(rows,f,target)?target.id:null}
- const ids=order||[...new Set(rows.filter(r=>r.versionArc!=null).map(r=>r.versionArc))].sort((a,b)=>Number(a)-Number(b)||a.localeCompare(b));
- const at=ids.indexOf(f.versionArc);if(at<=0)return null;
- for(let i=at-1;i>=0;i--){const target=rows.find(r=>!r.versionInactive&&r.versionArc===ids[i]&&r.versionForm===f.versionForm&&assetFolderArtPeer(rows,f,r));if(target)return target.id}return null
+ return assetFolderPreviousForm(rows,f,order)?.id||null
 }
 function assetFolderArtResolve(rows,id,order=null){
  const seen=new Set(),chain=[];let f=rows.find(r=>r.id===id);
@@ -153,7 +189,7 @@ function assetFolderDeletedVersions(rows,records,readVersions){
   if(!arc||(f.versionForm&&f.versionForm!=='normal'&&!arc.forms?.some(x=>x.id===f.versionForm)))for(const id of assetFolderSubtree(rows,f.id))removed.add(id)
  }return removed
 }
-function assetFolderArtLabel(f){return 'Arc '+({1:'I',2:'II',3:'III',4:'IV'}[f.versionArc]||f.versionArc)+' · '+f.name}
+function assetFolderArtLabel(f){return assetFolderArcLabel(f)+(f.versionForm==='normal'?'':' · '+f.name)}
 function assetFolderVersionContext(rows,id){
  const byId=new Map(rows.map(f=>[f.id,f]));let f=byId.get(id),seen=new Set();
  while(f&&!seen.has(f.id)){seen.add(f.id);if(f.versionArc!=null&&f.versionForm)return {arc:f.versionArc,form:f.versionForm};if(f.category==='Character'||f.category==='World')break;f=byId.get(f.parentId)}
@@ -209,23 +245,27 @@ function mountAssetFolders(host,store,isCurrent=()=>true,assets=null,loadCharact
   const home=action('My folders',()=>open(null));home.classList.add('asset-folder-tree-root');home.setAttribute('aria-current',current===null?'page':'false');tree.append(home);
   function branch(parent,depth){for(const f of children(parent)){const line=el('div',undefined,'asset-folder-tree-line');line.style.setProperty('--folder-depth',depth);const toggle=action(expanded.has(f.id)?'▾':'▸',()=>{expanded.has(f.id)?expanded.delete(f.id):expanded.add(f.id);draw()});toggle.classList.add('asset-folder-tree-toggle');toggle.setAttribute('aria-label','Expand or collapse '+f.name);toggle.setAttribute('aria-expanded',String(expanded.has(f.id)));toggle.style.visibility=children(f.id).length?'visible':'hidden';const link=action(f.name,()=>open(f.id));link.classList.add('asset-folder-tree-link');link.prepend(assetFolderIcon(f.color));link.setAttribute('aria-current',current===f.id?'page':'false');line.append(toggle,link);tree.append(line);if(expanded.has(f.id))branch(f.id,depth+1)}}
   branch(null,0);breadcrumbs.append(action('My folders',()=>open(null)));const path=[];let f=rows.find(r=>r.id===current);while(f){path.unshift(f);f=rows.find(r=>r.id===f.parentId)}for(const item of path)breadcrumbs.append(el('span','/'),action(item.name,()=>open(item.id)));
-  const active=rows.find(f=>f.id===current),managed=assetFolderManagedForm(rows,current),writable=assetFolderArtWritable(rows,current),binding=managed?assetFolderArtResolve(rows,managed.id):null,inherited=!!managed&&!writable,displayFolder=inherited&&active?.id===managed.id?binding?.source:null,suggestions=!writable||active?.category==='Character'&&rows.some(r=>r.parentId===active.id&&r.versionForm==='normal')?[]:assetFolderSuggestions(active,rows),slots=assetFolderSlotOverview(active);
+  const active=rows.find(f=>f.id===current),managed=assetFolderManagedForm(rows,current),writable=assetFolderArtWritable(rows,current),binding=managed?assetFolderArtResolve(rows,managed.id):null,inherited=!!managed&&!writable,displayFolder=inherited&&active?.id===managed.id?binding?.source:null,suggestions=!writable||active?.category==='Character'&&rows.some(r=>r.parentId===active.id&&(r.versionForm==='normal'||r.versionArc!=null&&r.versionForm===null))?[]:assetFolderSuggestions(active,rows),slots=assetFolderSlotOverview(active);
   if(current===null){const intro=el('div',undefined,'asset-folder-guide');intro.append(el('h3','Not sure where to start?'),el('p','Explore the Paradox / Ness example library. Create only the folders you need.'),action('Explore example',()=>assetFolderShowExample(root)));guidance.append(intro)}
   if(active){const context=assetFolderContext(rows,active.id),section=el('section',undefined,'asset-folder-guide');section.append(el('h3','Folder connections'));
    const world=rows.find(f=>f.id===context.worldFolderId),character=rows.find(f=>f.id===context.characterFolderId);
    section.append(el('p','World: '+(world?world.name+(world.id===active.id?' (this folder)':' (inherited)'):'Not connected')));
    section.append(el('p','Character: '+(context.characterId?characterLabel(context.characterId)+(character?.id===active.id?' (linked)':' (inherited)'):character?'Not linked · '+character.name:'Not connected')));
-   if(context.purpose)section.append(el('p','Asset purpose: '+context.purpose));if(active.versionArc!=null)section.append(el('p','Managed character version · Arc '+active.versionArc+(active.versionForm?' · '+active.name:''),'tag-helper'));
+   if(context.purpose)section.append(el('p','Asset purpose: '+context.purpose));if(active.versionArc!=null){const tagged=active.versionForm===null||rows.some(r=>r.id===active.parentId&&r.versionArc!=null&&r.versionForm===null);section.append(el('p','Managed character version'+(tagged?' · '+assetFolderArcLabel(active):' · No timeline assigned')+(active.versionForm?' · '+active.name:''),'tag-helper'))}
    if(active.category==='Character')section.append(action('Edit character connection',()=>edit(active)));
-   if(active.versionForm){const mode=assetFolderArtMode(active);section.append(el('p','Artwork: '+({own:'Custom Artwork',auto:'Automatic Inheritance',custom:'Custom Inheritance'}[mode])));if(active.versionInactive)section.append(el('p','This version is not active in the saved character. Disabled versions retain their artwork; deleted versions can be removed on refresh.','tag-helper'));else{const edge=assetFolderArtEdge(rows,active);if(mode!=='own')section.append(el('p',binding?.source?'Source: '+assetFolderArtLabel(binding.source)+(edge!==binding.source.id?' (through inheritance chain)':''):binding?.status==='cycle'?'Circular inheritance detected. Choose a different source or Custom Artwork.':'No source currently available. The inheritance setting is retained.','tag-helper'));section.append(action('Artwork settings',()=>editArt(active)));if(mode!=='own'){section.append(action('Use Custom Artwork',()=>void commit(()=>assetFolderArtSet(rows,active.id,'own'),'Independent artwork enabled.')));if(binding?.source)section.append(action('Open source collection',()=>open(binding.source.id)))}}}
+   const arcNormal=assetFolderArcNormal(rows,active),setting=arcNormal||active;
+   if(setting.versionForm){const mode=assetFolderArtMode(setting),settingBinding=assetFolderArtResolve(rows,setting.id),arcParent=rows.find(r=>r.id===setting.parentId&&r.versionForm===null&&r.versionArc!=null);section.append(el('p','Artwork: '+({own:'Custom Artwork',auto:'Automatic Inheritance',custom:'Custom Inheritance'}[mode])));if(setting.versionInactive)section.append(el('p','This version is not active in the saved character. Disabled versions retain their artwork; deleted versions can be removed on refresh.','tag-helper'));else{const edge=assetFolderArtEdge(rows,setting);if(mode!=='own')section.append(el('p',settingBinding?.source?'Source: '+assetFolderArtLabel(settingBinding.source)+(edge!==settingBinding.source.id?' (through inheritance chain)':''):settingBinding?.status==='cycle'?'Circular inheritance detected. Choose a different source or Custom Artwork.':'No source currently available. The inheritance setting is retained.','tag-helper'));
+    if(active.versionForm==='normal'&&arcParent)section.append(action('Open Arc artwork settings',()=>open(arcParent.id)));
+    else if(arcNormal||setting.versionForm!=='normal'){section.append(action('Artwork settings',()=>editArt(setting)));if(mode!=='own')section.append(action('Use Custom Artwork',()=>void commit(()=>assetFolderArtSet(rows,setting.id,'own'),'Independent artwork enabled.')))}
+    if(mode!=='own'&&settingBinding?.source)section.append(action('Open source collection',()=>open(settingBinding.source.id)))}}
    if(catalogFailed)section.append(el('p','Character list unavailable. Existing links are preserved; refresh to retry.','tag-helper'));
    guidance.append(section)
   }
   if(suggestions.length){const guide=el('section',undefined,'asset-folder-guide'),choices=el('div',undefined,'asset-folder-suggestions');guide.append(el('h3','Suggested subfolders'),el('p','Optional starter folders for this category. You can rename, move or delete them.'));for(const [name,category,purpose,color,repeatable] of suggestions){const b=action('+ '+name,()=>edit(null,{name:repeatable?'':name,category,purpose,color}));b.style.setProperty('--folder-suggestion-color',color);choices.append(b)}guide.append(choices);guidance.append(guide)}
   if(slots&&!assets)guidance.append(slots);
-  for(const item of inherited?(displayFolder?children(displayFolder.id):[]):children(current)){const card=el('article',undefined,'asset-folder-card');card.style.setProperty('--folder-color',item.color);card.dataset.folderId=item.id;const enter=action('',()=>open(item.id));enter.classList.add('asset-folder-enter');enter.setAttribute('aria-label','Open '+item.name);enter.append(assetFolderIcon(item.color),el('strong',item.name),el('small',item.category==='None'?'Folder':item.category+(item.purpose?' · '+item.purpose:'')),el('small',children(item.id).length+' subfolder(s)'));const connection=assetFolderContext(rows,item.id);if(connection.characterId)enter.append(el('small','↳ '+characterLabel(connection.characterId)));const tools=el('div',undefined,'asset-folder-card-tools');const rename=action('Edit',()=>edit(item)),copy=action('Copy',()=>void commit(()=>assetFolderCopy(rows,item.id),assets?'Folder structure copied. Explicit character links cleared; images remain in the original folder.':'Folder copied. Explicit character links cleared.')),remove=action('×',()=>{const count=assetFolderSubtree(rows,item.id).size;if(confirm('Delete "'+item.name+'" and '+(count-1)+' nested folder(s)? This removes folder metadata only. Folders containing assets must be emptied first.'))void commit(()=>rows.filter(r=>!assetFolderSubtree(rows,item.id).has(r.id)),'Folder deleted.')});remove.setAttribute('aria-label','Delete '+item.name);if(inherited){enter.append(el('small','Inherited · opens source folder'));card.append(enter)}else if(item.versionArc==null){tools.append(rename,copy,remove);card.append(enter,tools)}else{enter.append(el('small',item.versionInactive?'Inactive version':item.versionForm?({own:'Custom Artwork',auto:'Automatic Inheritance',custom:'Custom Inheritance'}[assetFolderArtMode(item)]):'Automatically managed'));card.append(enter)}grid.append(card)}
+  for(const item of inherited?(displayFolder?children(displayFolder.id):[]):children(current)){const card=el('article',undefined,'asset-folder-card');card.style.setProperty('--folder-color',item.color);card.dataset.folderId=item.id;const enter=action('',()=>open(item.id));enter.classList.add('asset-folder-enter');enter.setAttribute('aria-label','Open '+item.name);enter.append(assetFolderIcon(item.color),el('strong',item.name),el('small',item.category==='None'?'Folder':item.category+(item.purpose?' · '+item.purpose:'')),el('small',children(item.id).length+' subfolder(s)'));const connection=assetFolderContext(rows,item.id);if(connection.characterId)enter.append(el('small','↳ '+characterLabel(connection.characterId)));const tools=el('div',undefined,'asset-folder-card-tools');const rename=action('Edit',()=>edit(item)),copy=action('Copy',()=>void commit(()=>assetFolderCopy(rows,item.id),assets?'Folder structure copied. Explicit character links cleared; images remain in the original folder.':'Folder copied. Explicit character links cleared.')),remove=action('×',()=>{const count=assetFolderSubtree(rows,item.id).size;if(confirm('Delete "'+item.name+'" and '+(count-1)+' nested folder(s)? This removes folder metadata only. Folders containing assets must be emptied first.'))void commit(()=>rows.filter(r=>!assetFolderSubtree(rows,item.id).has(r.id)),'Folder deleted.')});remove.setAttribute('aria-label','Delete '+item.name);if(inherited){enter.append(el('small','Inherited · opens source folder'));card.append(enter)}else if(item.versionArc==null){tools.append(rename,copy,remove);card.append(enter,tools)}else{enter.append(el('small',item.versionInactive?'Inactive version':(item.versionForm||assetFolderArcNormal(rows,item))?({own:'Custom Artwork',auto:'Automatic Inheritance',custom:'Custom Inheritance'}[assetFolderArtMode(assetFolderArcNormal(rows,item)||item)]):'Automatically managed'));card.append(enter)}grid.append(card)}
   if(!children(current).length&&!slots&&!assets){const empty=el('div',undefined,'asset-folder-empty');empty.append(el('h3','This folder is empty'),el('p','Create a folder to organize your creative assets. File uploads arrive in a later phase.'),action('+ New folder',()=>edit(null)));grid.append(empty)}
-  if(assets&&(!inherited||displayFolder))assets.render(assetHost,displayFolder||active,rows,{redraw:draw,message,lock,isCurrent,readOnly:inherited});
+  if(assets&&(!inherited||displayFolder)&&(active?.versionForm!==null||active.versionArc==null||assets.model.list().some(a=>a.folderId===active.id)))assets.render(assetHost,displayFolder||active,rows,{redraw:draw,message,lock,isCurrent,readOnly:inherited});
   lock(busy);add.disabled=busy||!ready||!writable;
  }
  async function load(){if(busy)return;lock(true);message('Loading private folders…');try{rows=await store.load();if(!isCurrent())return;await assets?.load(rows);if(!isCurrent())return;try{catalogRecords=await loadCharacters();characters=assetFolderCharacterChoices(catalogRecords);catalogFailed=false}catch{catalogRecords=[];characters=[];catalogFailed=true}if(!isCurrent())return;let synced=assetFolderSyncVersions(rows,catalogRecords,readVersions,undefined,assets?.model?.list()||[]);
@@ -267,7 +307,7 @@ function mountAssetFolders(host,store,isCurrent=()=>true,assets=null,loadCharact
   purpose.addEventListener('input',()=>{purposeManual=true});color.addEventListener('input',()=>{colorManual=true});color.addEventListener('change',()=>{colorManual=true});
   parent.addEventListener('change',applyDefaults);name.addEventListener('input',applyDefaults);
   if(!item&&!suggestion)applyDefaults();else sync();
-  const buttons=el('div',undefined,'asset-folder-toolbar asset-folder-dialog-actions'),cancel=action('Cancel',()=>d.close()),save=el('button',item?'Save folder':'Create','action');save.type='submit';buttons.append(cancel,save);form.append(el('h3',item?'Edit folder':'New folder'),workspaceField('Name',name),workspaceField('Category',category),purposeField,characterField,workspaceField('Parent folder',parent),workspaceField('Color',color),el('p','Character links are optional and use stable profile IDs. World folders establish a private world context. Nested folders inherit the nearest context; moving them can change it. Links never grant access to your library.','tag-helper'),error,buttons);d.append(form);root.append(d);d.addEventListener('close',()=>d.remove(),{once:true});form.addEventListener('submit',async e=>{e.preventDefault();if(!name.value.trim()){error.textContent='Enter a folder name.';return}const record={id:item?.id||crypto.randomUUID(),parentId:parent.value||null,name:name.value.trim(),color:color.value,category:category.value,purpose:category.value==='Asset'?purpose.value.trim():'',...(category.value==='Character'&&characterSelect.value?{characterId:characterSelect.value}:{})};if(!assetFolderArtWritable(rows,record.parentId)||record.category==='Asset'&&rows.some(r=>r.parentId===record.parentId&&r.versionArc==='1'&&r.versionForm==='normal'&&assetFolderArtMode(r)!=='own')){error.textContent='Choose Custom Artwork in the destination version first.';return}if(item?.category==='Character'&&((record.category!=='Character'&&rows.some(r=>r.parentId===item.id&&r.versionArc!=null))||((item.characterId||'')!==(record.characterId||'')&&rows.some(r=>r.parentId===item.id&&r.versionArc!=null&&(r.versionArc!=='1'||r.versionForm!=='normal'))))){error.textContent='This character has managed version folders. Keep its character connection until version migration is available.';return}if(item&&(item.parentId!==record.parentId||item.category!==record.category||(item.characterId||'')!==(record.characterId||''))&&!confirm('This may change inherited folder connections for this folder and its descendants. No character profiles or images will be modified. Continue?'))return;const ok=await commit(()=>item?rows.map(r=>r.id===item.id?record:r):[...rows,record],item?'Folder updated.':'Folder created.');if(ok&&d.open)d.close();else error.textContent=status.textContent});d.showModal();name.focus()
+  const buttons=el('div',undefined,'asset-folder-toolbar asset-folder-dialog-actions'),cancel=action('Cancel',()=>d.close()),save=el('button',item?'Save folder':'Create','action');save.type='submit';buttons.append(cancel,save);form.append(el('h3',item?'Edit folder':'New folder'),workspaceField('Name',name),workspaceField('Category',category),purposeField,characterField,workspaceField('Parent folder',parent),workspaceField('Color',color),el('p','Character links are optional and use stable profile IDs. World folders establish a private world context. Nested folders inherit the nearest context; moving them can change it. Links never grant access to your library.','tag-helper'),error,buttons);d.append(form);root.append(d);d.addEventListener('close',()=>d.remove(),{once:true});form.addEventListener('submit',async e=>{e.preventDefault();if(!name.value.trim()){error.textContent='Enter a folder name.';return}const record={id:item?.id||crypto.randomUUID(),parentId:parent.value||null,name:name.value.trim(),color:color.value,category:category.value,purpose:category.value==='Asset'?purpose.value.trim():'',...(category.value==='Character'&&characterSelect.value?{characterId:characterSelect.value}:{})};if(!assetFolderArtWritable(rows,record.parentId)||record.category==='Asset'&&rows.some(r=>r.versionArc==='1'&&r.versionForm==='normal'&&assetFolderContext(rows,r.id).characterFolderId===record.parentId&&assetFolderArtMode(r)!=='own')){error.textContent='Choose Custom Artwork in the destination version first.';return}if(item?.category==='Character'&&((record.category!=='Character'&&rows.some(r=>r.parentId===item.id&&r.versionArc!=null))||((item.characterId||'')!==(record.characterId||'')&&rows.some(r=>r.parentId===item.id&&r.versionArc!=null&&(r.versionArc!=='1'||r.versionForm!=='normal'))))){error.textContent='This character has managed version folders. Keep its character connection until version migration is available.';return}if(item&&(item.parentId!==record.parentId||item.category!==record.category||(item.characterId||'')!==(record.characterId||''))&&!confirm('This may change inherited folder connections for this folder and its descendants. No character profiles or images will be modified. Continue?'))return;const ok=await commit(()=>item?rows.map(r=>r.id===item.id?record:r):[...rows,record],item?'Folder updated.':'Folder created.');if(ok&&d.open)d.close();else error.textContent=status.textContent});d.showModal();name.focus()
  }
  void load();return {reload:load,isBusy:()=>busy,async navigateAsset(chosen){if(busy||!isCurrent())return;await load();if(!ready||!isCurrent())return;const asset=assets?.model?.list().find(a=>a.id===chosen.assetId);if(!asset){message('Image no longer exists. Refresh and search again.');return}open(asset.folderId);const tile=[...assetHost.querySelectorAll('[data-asset-id]')].find(x=>x.dataset.assetId===asset.id);if(tile){tile.classList.add('asset-search-target');tile.scrollIntoView({block:'nearest'});message('Found: '+asset.name)}}}
 }

@@ -234,7 +234,7 @@ function readCharacterVersions(row){
   for(const [id] of characterArcs){
    const a=p.arcs[id];if(!a)continue;
    if(!Array.isArray(a.forms)||(id!=='1'&&!a.normal))throw Error('variant');
-   const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data),contentModes:readFormContentModes(f.contentModes),coreModes:readFormCoreModes(f.coreModes)}});
+   const seen=new Set(),forms=a.forms.map(f=>{if(!f||typeof f.id!=='string'||f.id==='normal'||seen.has(f.id)||typeof f.name!=='string'||!f.data)throw Error('form');seen.add(f.id);return {id:f.id,name:f.name,...(typeof f.artLineageId==='string'&&/^[a-zA-Z0-9._-]{1,36}$/.test(f.artLineageId)?{artLineageId:f.artLineageId}:{}),symbol:typeof f.symbol==='string'?f.symbol:'✦',data:variantData(f.data),contentModes:readFormContentModes(f.contentModes),coreModes:readFormCoreModes(f.coreModes)}});
    arcs[id]={enabled:a.enabled!==false,normal:id==='1'?null:variantData(a.normal),forms,showcase:seen.has(a.showcase)?a.showcase:'normal',lifeStatus:validLifeStatus(a.lifeStatus),...(id==='1'?{profileArtwork:readProfileArtwork(a.profileArtwork),emotionSheetId:validEmotionSheetId(a.emotionSheetId),backstoryBlocks:readBackstoryBlocks(a.backstoryBlocks),abilityEntries:readAbilities(a.abilityEntries),inventory:readInventory(a.inventory),rightSideViewId:validEmotionSheetId(a.rightSideViewId),race:typeof a.race==='string'?a.race.slice(0,150):null}:{})}
   }
   const first=characterArcs.find(([id])=>arcs[id]?.enabled);if(!first)throw Error('empty');
@@ -282,7 +282,8 @@ function duplicateCharacterForm(model,sourceArc,sourceForm,targetArc,id){
  const original=(source.name.trim()||'New form').slice(0,80);
  let name=original,n=1;
  while(names.has(name.toLowerCase())){const suffix=n===1?' (copy)':' (copy '+n+')';name=original.slice(0,80-suffix.length)+suffix;n++}
- const form={id,name,symbol:source.symbol,data:variantData(source.data),contentModes:readFormContentModes(source.contentModes),coreModes:readFormCoreModes(source.coreModes)};
+ const lineage=source.artLineageId||source.id,artLineageId=sourceArc!==targetArc&&!target.forms.some(f=>(f.artLineageId||f.id)===lineage)?lineage:id;
+ const form={id,name,artLineageId,symbol:source.symbol,data:variantData(source.data),contentModes:readFormContentModes(source.contentModes),coreModes:readFormCoreModes(source.coreModes)};
  target.forms.push(form);return form
 }
 
