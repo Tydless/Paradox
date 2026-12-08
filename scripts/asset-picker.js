@@ -18,7 +18,7 @@ function assetSlotResolve(entries,folders,context){
  if((c.characterId!=null&&!assetFolderId(c.characterId))||(c.worldFolderId!=null&&!assetFolderId(c.worldFolderId))||(!c.characterId&&!c.worldFolderId)||!purpose||!assetFolderSlots({category:'Asset',purpose}).some(x=>x[0]===slot))return {status:'invalid',asset:null,matches:[]};
  const byId=new Map(folders.map(f=>[f.id,f])),effective=new Map();
  if(c.characterId)for(const root of folders.filter(f=>f.category==='Character'&&f.characterId===c.characterId)){
-  const arc=c.arc||'1',form=c.form||'normal',version=folders.find(f=>f.versionArc===arc&&f.versionForm===form&&assetFolderContext(folders,f.id).characterFolderId===root.id);
+  const arc=c.arc||'1',requested=c.form||'normal',form=assetFolderTransformationPurpose(purpose)?requested:'normal',version=folders.find(f=>f.versionArc===arc&&f.versionForm===form&&assetFolderContext(folders,f.id).characterFolderId===root.id);
   if(version){const result=assetFolderArtResolve(folders,version.id);if(result.source)effective.set(root.id,{arc:result.source.versionArc,form:result.source.versionForm,sourceId:result.source.id})}
   else if(arc==='1'&&form==='normal')effective.set(root.id,{arc,form,sourceId:null});
  }
