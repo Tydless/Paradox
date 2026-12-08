@@ -16,12 +16,17 @@ function assetPickerPurpose(value){const p=String(value||'').trim().toLowerCase(
 function assetSlotResolve(entries,folders,context){
  const c=context||{},purpose=assetPickerPurpose(c.purpose),slot=typeof c.slot==='string'?c.slot.trim().toLowerCase():'';
  if((c.characterId!=null&&!assetFolderId(c.characterId))||(c.worldFolderId!=null&&!assetFolderId(c.worldFolderId))||(!c.characterId&&!c.worldFolderId)||!purpose||!assetFolderSlots({category:'Asset',purpose}).some(x=>x[0]===slot))return {status:'invalid',asset:null,matches:[]};
- const byId=new Map(folders.map(f=>[f.id,f]));
+ const byId=new Map(folders.map(f=>[f.id,f])),effective=new Map();
+ if(c.characterId)for(const root of folders.filter(f=>f.category==='Character'&&f.characterId===c.characterId)){
+  const arc=c.arc||'1',form=c.form||'normal',version=folders.find(f=>f.versionArc===arc&&f.versionForm===form&&assetFolderContext(folders,f.id).characterFolderId===root.id);
+  if(version){const result=assetFolderArtResolve(folders,version.id);if(result.source)effective.set(root.id,{arc:result.source.versionArc,form:result.source.versionForm,sourceId:result.source.id})}
+  else if(arc==='1'&&form==='normal')effective.set(root.id,{arc,form,sourceId:null});
+ }
  const matches=entries.filter(a=>{
   const f=byId.get(a.folderId);if(!f||a.slot!==slot||!assetFolderSlots(f).some(x=>x[0]===slot)||assetPickerPurpose(f.purpose)!==purpose)return false;
   const actual=assetFolderContext(folders,f.id);
   if(c.characterId?actual.characterId!==c.characterId:actual.characterFolderId!==null)return false;
-  if(c.characterId){const version=assetFolderVersionContext(folders,f.id);if(version.arc!==(c.arc||'1')||version.form!==(c.form||'normal'))return false}
+  if(c.characterId){const target=effective.get(actual.characterFolderId),version=assetFolderVersionContext(folders,f.id),managed=assetFolderManagedForm(folders,f.id);if(!target||version.arc!==target.arc||version.form!==target.form||(managed&&managed.id!==target.sourceId))return false}
   return !c.worldFolderId||actual.worldFolderId===c.worldFolderId
  });
  return {status:matches.length===1?'bound':matches.length?'conflict':'empty',asset:matches.length===1?matches[0]:null,matches}
