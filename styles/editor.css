@@ -158,17 +158,17 @@
 .relationship-studio .studio-main-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:8px 0}
 .relationship-studio .studio-main-tabs .action{background:#332936;color:#e19bbd;border:2px solid #e19bbd;font-size:19px;padding:12px 6px}
 .relationship-studio .studio-main-tabs .action[aria-pressed=true]{background:#e19bbd;color:#29212b}
-.relationship-studio .studio-scene{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:clamp(360px,53vh,650px);min-height:0;gap:14px;padding:8px 0 0;overflow:hidden}
-.relationship-studio .studio-scene .relationship-reaction-stage{position:relative;min-height:0;overflow:visible}
+
+
 .relationship-studio .studio-scene .relationship-reaction-art{pointer-events:auto;cursor:grab;touch-action:none}
 .relationship-studio .studio-scene .relationship-reaction-art img{pointer-events:none;user-select:none;-webkit-user-drag:none}
 .relationship-studio .studio-scene .relationship-speech{cursor:grab;touch-action:none;user-select:none}
 .relationship-studio .studio-picked{outline:1px dashed #e19bbd;outline-offset:3px}
 .relationship-studio .studio-art-grip,.relationship-studio .studio-bubble-grip{position:absolute;z-index:8;transform:translate(-50%,-50%);width:23px;height:23px;padding:0!important;background:#49354d;color:#f8c7e4;border:1px solid #e19bbd;touch-action:none;cursor:nwse-resize}
-.relationship-studio .studio-scene .relationship-overview-right{min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px}
+
 .relationship-studio .studio-scene .relationship-overview-list{overflow:auto;align-content:start}
-.relationship-studio .studio-scene .relationship-list-row{border:1px dashed #88647d;min-height:64px;cursor:grab}
-.relationship-studio .studio-scene .relationship-list-row.selected{border-color:#e19bbd;background:#382c3b}
+ .relationship-studio .studio-scene .relationship-list-row{cursor:grab}
+
 .relationship-studio .studio-add-relationship{width:100%;padding:10px!important;border:1px dashed #a57796;color:#e19bbd;background:#302733}
 .relationship-studio .studio-toolbar,.relationship-studio .studio-history,.relationship-studio .studio-meter-tools,.relationship-studio .studio-subtabs{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .relationship-studio .studio-toolbar{background:#2c2930;border-top:1px solid #655468;padding:7px}
@@ -193,23 +193,28 @@
 .relationship-studio-pop-dialog::backdrop{background:#0009}
 .relationship-studio-pop-dialog.studio-library-dialog{max-width:min(90vw,900px);max-height:85vh;overflow:auto}
 .relationship-studio [hidden]{display:none!important}
-@media(max-width:680px){.relationship-studio .studio-scene{grid-template-columns:1fr;grid-template-rows:minmax(240px,1fr) minmax(150px,1fr);height:650px}.relationship-studio .studio-meter-row{flex-wrap:wrap}.relationship-studio .studio-main-tabs .action{font-size:15px}}
+@media(max-width:680px){.relationship-studio .studio-meter-row{flex-wrap:wrap}.relationship-studio .studio-main-tabs .action{font-size:15px}}
 
 /* 11.2g3a — fit the creator's overview composition inside the actual editor. */
 .relationship-studio .studio-main-tabs,.relationship-studio .studio-toolbar{box-sizing:border-box;min-width:0}
-.relationship-studio .studio-scene{box-sizing:border-box;width:100%;max-width:1091px;aspect-ratio:1091/538;height:auto;max-height:max(230px,calc(100dvh - 385px));min-height:0;margin-inline:auto;grid-template-columns:46% minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:0;padding:0;overflow:hidden}
+/* The editable shell uses exactly the reader's inner dimensions. Never squash the art stage to fit editor chrome. */
+.relationship-studio .studio-scene-scroll{min-width:0;width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.relationship-studio .studio-scene{box-sizing:border-box;width:calc(var(--relationship-overview-width) - 2 * var(--relationship-overview-border));height:calc(var(--relationship-overview-height) - 2 * var(--relationship-overview-border));max-width:none;max-height:none;min-height:0;margin-inline:auto;outline:1px solid #c1bbc8;outline-offset:-1px;background:#242628;color:#f1eef4}
+.relationship-studio .studio-scene .studio-reader-footer{min-height:46px;box-sizing:border-box}
+.relationship-studio .studio-scene .studio-reader-footer .studio-add-relationship{width:auto;max-width:100%;min-width:0;flex:1}
+.relationship-studio .studio-scene-scroll+.studio-toolbar{box-sizing:border-box;width:100%;max-width:var(--relationship-overview-width);margin-inline:auto}
 .relationship-studio .studio-scene .relationship-reaction-stage{min-width:0;pointer-events:auto}
-.relationship-studio .studio-scene .relationship-overview-right{padding:10px 8px 8px 14px;min-width:0}
-.relationship-studio .studio-scene .relationship-overview-right>h2{margin:0;padding:10px;font-size:clamp(20px,2.2vw,30px)}
+
+
 .relationship-studio .studio-scene .relationship-list-row{flex-shrink:0}
-.relationship-studio .studio-scene .relationship-reaction-art{pointer-events:auto;inset:2% -8% 0 -3%}
+
 .relationship-studio .studio-art-grip,.relationship-studio .studio-bubble-grip{pointer-events:auto!important;z-index:12;touch-action:none}
 .relationship-studio .studio-art-grip{cursor:nesw-resize}
-.relationship-studio .studio-toolbar:has(+.studio-scene),.relationship-studio .studio-scene+.studio-toolbar{width:100%;max-width:1091px;margin-inline:auto}
+
 .relationship-studio .relationship-studio-pop{position:fixed;inset:auto;margin:0;box-sizing:border-box;overflow-y:auto;overflow-x:hidden;padding:27px 9px 9px;color:#eee;z-index:1000}
 .relationship-studio .relationship-studio-pop .studio-pop-close{position:absolute;right:5px;top:4px;width:19px;height:19px;min-height:0;padding:0!important;line-height:1;background:transparent;border:0;color:#e19bbd;font:18px/1 sans-serif;cursor:pointer}
 .relationship-studio .relationship-studio-pop .studio-pop-close:hover{color:white;background:#52364b}
-@media(max-width:680px){.relationship-studio .studio-scene{aspect-ratio:auto;max-height:none;height:620px;grid-template-columns:1fr;grid-template-rows:minmax(240px,1fr) minmax(150px,1fr)}}
+
 
 /* 11.2g3b — last relationship refinements. */
 .unified-editor-workspace:has(.relationship-studio){overflow-anchor:none}
@@ -266,7 +271,7 @@
 .relationship-studio .studio-portrait-motion{font-size:12px;line-height:1.4}
 
 /* 11.2g3f — overview-only repeating positional palette. */
-.relationship-studio .studio-scene .relationship-overview-right>h2{position:relative;padding-inline:38px}
+.relationship-studio .studio-scene .relationship-overview-right>h2{position:relative}
 .relationship-studio .studio-scheme-button{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:29px;height:29px;border:1px solid #a57796;border-radius:50%;padding:0!important;background:conic-gradient(#e9bd65 0deg 120deg,#e77bcf 120deg 240deg,#25dde8 240deg 360deg);color:transparent;font-size:0;line-height:1}
 .relationship-studio .studio-scheme-button:hover,.relationship-studio .studio-scheme-button:focus-visible{outline:2px solid #e19bbd;outline-offset:2px}
 .relationship-studio .studio-scheme-swatches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
@@ -407,7 +412,7 @@
 .relationship-studio .relationship-speech.studio-position-locked{cursor:text}
 
 /* 12.4d2 — horizontal mirror grip, kept inside the artwork column. */
-.relationship-studio .studio-scene .relationship-art-viewport>.relationship-reaction-art{inset:2% 0 0}
+
 .relationship-studio .studio-art-mirror{position:absolute;z-index:12;transform:translate(-50%,-50%);width:27px;height:23px;padding:0!important;background:#49354d;color:#f8c7e4;border:1px solid #e19bbd;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto!important;cursor:pointer}
 .relationship-studio .studio-art-mirror[hidden]{display:none!important}
 .relationship-studio .studio-art-mirror[aria-pressed=true]{background:#55394c;border-color:#25dde8;color:#25dde8}

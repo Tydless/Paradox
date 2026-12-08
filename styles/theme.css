@@ -914,7 +914,9 @@ html[data-paradox-theme=custom] .backstory-editor-card{background:var(--panel)}
 .inventory-glow-controls small{overflow-wrap:anywhere}
 
 /* Phase 9.2: visual-novel relationship overview, based on the creator's mockup. */
-.relationship-overview-dialog{width:min(1100px,94vw);max-width:94vw;height:min(800px,90vh);max-height:90vh;padding:0;box-sizing:border-box;overflow:hidden;border:1px solid #c1bbc8;background:#242628;color:#f1eef4}
+/* Shared reader/editor frame dimensions; the dialog has a 1px border. */
+:root{--relationship-overview-width:min(1100px,94vw);--relationship-overview-height:min(800px,90vh);--relationship-overview-border:1px}
+.relationship-overview-dialog{width:var(--relationship-overview-width);max-width:94vw;height:var(--relationship-overview-height);max-height:90vh;padding:0;box-sizing:border-box;overflow:hidden;border:var(--relationship-overview-border) solid #c1bbc8;background:#242628;color:#f1eef4}
 .relationship-overview-dialog::backdrop{background:#09080ddd}
 .relationship-overview-shell{height:100%;display:grid;grid-template-columns:46% minmax(0,1fr);position:relative;overflow:hidden;isolation:isolate}
 .relationship-reaction-stage{position:relative;min-width:0;min-height:0;z-index:2;pointer-events:none}
@@ -958,7 +960,8 @@ html[data-paradox-theme=custom] .backstory-editor-card{background:var(--panel)}
 .relationship-entry-head{display:flex;align-items:center;gap:12px}
 .relationship-entry-head h3{margin:0}
 @media(max-width:680px){
- .relationship-overview-dialog{height:92vh;max-height:92vh;width:96vw;max-width:96vw}
+ :root{--relationship-overview-width:96vw;--relationship-overview-height:92vh}
+ .relationship-overview-dialog{height:var(--relationship-overview-height);max-height:92vh;width:var(--relationship-overview-width);max-width:96vw}
  .relationship-overview-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:40% minmax(0,1fr)}
  .relationship-reaction-stage{overflow:hidden}
  .relationship-reaction-backdrop{inset:4% 10% 0 10%}
