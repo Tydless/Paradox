@@ -47,7 +47,7 @@ function assetProfileGalleryResolve(entries,folders,context){
  const assets=entries.filter(a=>{
   const folder=byId.get(a.folderId);if(!folder)return false;
   const actual=assetFolderContext(folders,folder.id);
-  return actual.characterFolderId===root.id&&assetPickerPurpose(actual.purpose)==='artwork'&&assetFolderManagedForm(folders,folder.id)?.id===effective.source.id;
+  return !relationshipLegacySharedFolder(folders,folder.id)&&actual.characterFolderId===root.id&&assetPickerPurpose(actual.purpose)==='artwork'&&assetFolderManagedForm(folders,folder.id)?.id===effective.source.id;
  });
  return {status:'resolved',assets}
 }
@@ -172,4 +172,57 @@ function moduleArtworkProjection(row,ctx){
  const blocks=readBackstoryBlocks(row.backstoryBlocks);for(const b of blocks){apply(b,'imageId','Backstory artwork');apply(b,'backgroundId','Backstory artwork')}result.backstoryBlocks=blocks;
  if(!row.moduleEmotionEmpty)apply(result,'emotionSheetId','Emotion sheets','sheet');else result.emotionSheetId=null;
  result.moduleArtworkBindings=bindings;return result
+}
+
+/* Existing Shared Artwork templates used generic Artwork. Recognize only that
+   specific old template under a Relationships container, not arbitrary names. */
+function relationshipLegacySharedFolder(folders,id){
+ const seen=new Set();let f=folders.find(x=>x.id===id);
+ while(f&&!seen.has(f.id)){seen.add(f.id);if(f.category==='Character'||f.category==='World')return false;
+  const parent=folders.find(x=>x.id===f.parentId);
+  if(f.category==='Asset'&&assetPickerPurpose(f.purpose)==='artwork'&&f.name.trim().toLowerCase()==='shared artwork'&&parent?.category==='Asset'&&assetPickerPurpose(parent.purpose)==='relationships')return true;
+  f=parent
+ }return false
+}
+function relationshipPairArtContext(a,b,arc,source,purpose){
+ const contexts=[a,b].filter(Boolean).map(row=>moduleArtworkContext(row,arc,'normal',source));
+ const linked=contexts.some(c=>c.linked),folders=[];
+ for(const ctx of contexts.filter(c=>c.linked)){
+  const roots=source.folders.filter(f=>f.category==='Character'&&f.characterId===ctx.characterId);if(roots.length!==1)continue;
+  const version=source.folders.find(f=>f.versionArc===arc&&f.versionForm==='normal'&&assetFolderContext(source.folders,f.id).characterFolderId===roots[0].id);
+  const effective=version&&assetFolderArtResolve(source.folders,version.id).source;if(!effective)continue;
+  for(const f of source.folders){const actual=assetFolderContext(source.folders,f.id);if(actual.characterFolderId!==roots[0].id||assetFolderManagedForm(source.folders,f.id)?.id!==effective.id)continue;
+   if(f.category==='Asset'&&(assetPickerPurpose(f.purpose)===assetPickerPurpose(purpose)||(purpose==='Relationship shared artwork'&&relationshipLegacySharedFolder(source.folders,f.id))))folders.push(f)
+  }
+ }
+ return {linked,source,folders,purpose}
+}
+function relationshipPairArtChoices(ctx,folderId=null){
+ if(!ctx?.linked)return [];
+ const allowed=new Set(ctx.folders.map(f=>f.id));if(folderId&&!allowed.has(folderId))return [];
+ return ctx.source.entries.filter(a=>{if(a.slot)return false;const c=assetFolderContext(ctx.source.folders,a.folderId);let f=ctx.source.folders.find(f=>f.id===a.folderId);const seen=new Set();while(f&&!seen.has(f.id)){seen.add(f.id);if(allowed.has(f.id))return !folderId||f.id===folderId;if(f.category==='Asset'||f.category==='Character'||f.category==='World')return false;f=ctx.source.folders.find(x=>x.id===f.parentId)}return false})
+}
+function relationshipPairArtResolve(ctx,obj,key,folderId=null){
+ if(!ctx?.linked)return {id:obj?.[key]||null,binding:null};
+ const asset=relationshipPairArtChoices(ctx,folderId).find(a=>a.id===obj?.[key+'Asset']);
+ return asset?{id:asset.file.remoteId,binding:{source:ctx.source,asset}}:{id:null,binding:null}
+}
+function relationshipPairArtSelect(ctx,obj,key,change,folderId=null){
+ const select=el('select');select.setAttribute('aria-label','Select relationship artwork');const none=el('option','No illustration');none.value='';select.append(none);
+ const choices=relationshipPairArtChoices(ctx,folderId);
+ for(const a of choices){const option=el('option',a.name+' · '+assetPickerPath(ctx.source.folders,a.folderId));option.value=a.id;select.append(option)}
+ const current=obj[key+'Asset'];if(current&&!choices.some(a=>a.id===current)){const missing=el('option','Assigned asset unavailable');missing.value=current;missing.disabled=true;select.append(missing)}
+ select.value=current||'';select.addEventListener('change',()=>{obj[key+'Asset']=select.value||null;change()});return select
+}
+function relationshipPairGallery(shared,ctx){
+ if(!shared)return [];
+ if(!ctx?.linked)return shared.artwork||[];
+ if(!shared.sharedFolderId)return [];
+ return relationshipPairArtChoices(ctx,shared.sharedFolderId).map(asset=>({id:asset.id,fileId:asset.file.remoteId,title:asset.name,privateBinding:{source:ctx.source,asset}}))
+}
+function relationshipPairTimelineProjection(shared,ctx){
+ if(!shared||!ctx?.linked)return shared;
+ const bindings={},timeline=readBackstoryBlocks(shared.timeline);
+ for(const b of timeline)for(const key of ['imageId','backgroundId']){const r=relationshipPairArtResolve(ctx,b,key);b[key]=r.id;if(r.binding)bindings[r.id]=r.binding}
+ return {...shared,timeline,moduleArtworkBindings:bindings}
 }

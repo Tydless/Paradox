@@ -282,7 +282,16 @@ function relationshipStatusState(value={}){
  return {statusMode:mode,customStatus,customStatusColor:relationshipColor(value.customStatusColor,'#a9a9ba'),status:mode==='custom'?customStatus.trim():previous}
 }
 function relationshipStatusColor(entry){return entry?.status&&entry.statusMode==='custom'?relationshipColor(entry.customStatusColor,'#a9a9ba'):relationshipTypeColor(entry?.status)}
-function relationshipReactionBackground(cfg,entry){entry=relationshipReactionEntry(entry);const own=!!(entry?.reactionBackgroundTop||entry?.reactionBackgroundBottom||entry?.reactionBackgroundId);return {top:entry?.reactionBackgroundTop||cfg.backgroundTop,bottom:entry?.reactionBackgroundBottom||cfg.backgroundBottom,id:own?entry.reactionBackgroundId:cfg.backgroundId,own}}
+function relationshipReactionBackground(cfg,entry,ctx=null){
+ entry=relationshipReactionEntry(entry);
+ const own=!!(entry?.reactionBackgroundTop||entry?.reactionBackgroundBottom||(ctx?.linked?entry?.reactionBackgroundIdAsset:entry?.reactionBackgroundId));
+ const r=moduleArtworkResolve(ctx,own?entry:cfg,own?'reactionBackgroundId':'backgroundId','Relationship backgrounds');
+ return {top:entry?.reactionBackgroundTop||cfg.backgroundTop,bottom:entry?.reactionBackgroundBottom||cfg.backgroundBottom,id:r.id,binding:r.binding,own}
+}
+function relationshipBackgroundPaint(host,background){
+ host.style.background='linear-gradient(180deg,'+background.top+','+background.bottom+')';
+ host.replaceChildren();if(background.id)host.append(profileArtworkImage(background.id,'Relationship background',background.binding))
+}
 function relationshipStudioScale(start,dx,dy,width,height){const x=Math.max(1,width)/2,y=Math.max(1,height);return relationshipLayout({...start,artScale:start.artScale*(1+(dx*x-dy*y)/(x*x+y*y))})}
 function relationshipOverviewListRow(entry,resolved,tint=relationshipOverviewDefaultColors[0]){
  const b=el('button',undefined,'relationship-list-row');b.type='button';b.style.setProperty('--relationship-color',tint);
@@ -300,7 +309,7 @@ function relationshipReaderSwitch(label,checked,change){
 function relationshipPerspective(value={}){
  const mood=relationshipMoods.find(m=>m[0]===value.mood)||relationshipMoods[0];
  return {meters:Array.isArray(value.meters)?value.meters.filter(m=>m&&typeof m==='object').slice(0,30).map(relationshipReadMeter):[],
- positionLocks:value.positionLocks==null?null:relationshipLocks(value.positionLocks),spriteExpression:relationshipSpriteValue(value.spriteExpression),hidden:relationshipText(value.hidden,10000),useDefaultReaction:value.useDefaultReaction===true,portraitFrameColor:relationshipColor(value.portraitFrameColor,null),mood:mood[0],moodColor:relationshipColor(value.moodColor,mood[3]),motion:value.motion!==false,reactionLibraryId:validEmotionSheetId(value.reactionLibraryId),portraitLibraryId:validEmotionSheetId(value.portraitLibraryId),symbolLibraryId:validEmotionSheetId(value.symbolLibraryId),overviewLayout:value.overviewLayout?relationshipLayout(value.overviewLayout):null,reactionBackgroundTop:relationshipColor(value.reactionBackgroundTop,null),reactionBackgroundBottom:relationshipColor(value.reactionBackgroundBottom,null),reactionBackgroundId:validEmotionSheetId(value.reactionBackgroundId)}
+ positionLocks:value.positionLocks==null?null:relationshipLocks(value.positionLocks),spriteExpression:relationshipSpriteValue(value.spriteExpression),hidden:relationshipText(value.hidden,10000),useDefaultReaction:value.useDefaultReaction===true,portraitFrameColor:relationshipColor(value.portraitFrameColor,null),mood:mood[0],moodColor:relationshipColor(value.moodColor,mood[3]),motion:value.motion!==false,reactionLibraryId:validEmotionSheetId(value.reactionLibraryId),portraitLibraryId:validEmotionSheetId(value.portraitLibraryId),symbolLibraryId:validEmotionSheetId(value.symbolLibraryId),overviewLayout:value.overviewLayout?relationshipLayout(value.overviewLayout):null,reactionBackgroundTop:relationshipColor(value.reactionBackgroundTop,null),reactionBackgroundBottom:relationshipColor(value.reactionBackgroundBottom,null),reactionBackgroundId:validEmotionSheetId(value.reactionBackgroundId),reactionBackgroundIdAsset:validEmotionSheetId(value.reactionBackgroundIdAsset),decorationMode:value.decorationMode==='standard'?'standard':'folder'}
 }
 function relationshipSelectMood(entry,id){
  const mood=relationshipMoods.find(m=>m[0]===id);if(!mood)return false;
@@ -384,7 +393,7 @@ function readRelationshipPairs(value,arc='1'){
  if(!Array.isArray(value))throw Error('Invalid shared relationship data');
  const seen=new Set();return value.map(p=>{
   if(!p||typeof p.targetId!=='string'||!/^[a-zA-Z0-9._-]{1,36}$/.test(p.targetId)||seen.has(p.targetId))throw Error('Invalid shared pair');
-  seen.add(p.targetId);return {targetId:p.targetId,dynamic:relationshipText(p.dynamic,10000),artwork:readProfileArtwork(p.artwork),spoiler:typeof p.spoiler==='boolean'?p.spoiler:arc!=='1',timeline:readBackstoryBlocks(p.timeline)}
+  seen.add(p.targetId);return {targetId:p.targetId,dynamic:relationshipText(p.dynamic,10000),artwork:readProfileArtwork(p.artwork),sharedFolderId:validEmotionSheetId(p.sharedFolderId),spoiler:typeof p.spoiler==='boolean'?p.spoiler:arc!=='1',timeline:readBackstoryBlocks(p.timeline)}
  })
 }
 function relationshipShared(a,b,arc='1'){
@@ -474,11 +483,13 @@ function relationshipDetailPortrait(row,name,color,entry,arc,modal,preview=false
  const face=linked?profile():custom?assetFrame(settings.imageId,'global-portrait','Relationship portrait')||profile():legacy?relationshipLibraryFrame(portrait,pending):profile();
  const fixed=el('span',undefined,'relationship-fixed-frame'),clip=el('span',undefined,'relationship-portrait-clip');if(frameColor)fixed.style.setProperty('--person-color',frameColor);
  face.classList.add('relationship-detail-face');if(!linked&&((custom&&settings.imageId)||legacy))face.classList.add('relationship-library-face');animated.append(face);clip.append(animated);fixed.append(clip);
- if(settings?.customFrame){const overlay=assetFrame(settings.frameId,'global-frame','Custom portrait frame');if(overlay){overlay.classList.add('relationship-custom-frame');fixed.classList.add('has-custom-frame');fixed.append(overlay)}}
- const hasCustom=customSymbol&&(customSymbol.fileId||pending?.has('library/'+customSymbol.id));
+ const ctx=moduleArtworkContext(row,arc,'normal',artSource),frameAsset=moduleArtworkResolve(ctx,settings,'frameId','Relationship frames','frame');
+ if(settings?.customFrame){const overlay=linked?(frameAsset.id?profileArtworkImage(frameAsset.id,'Custom portrait frame',frameAsset.binding):null):assetFrame(settings.frameId,'global-frame','Custom portrait frame');if(overlay){overlay.classList.add('relationship-custom-frame');fixed.classList.add('has-custom-frame');fixed.append(overlay)}}
+ const decoration=linked&&p.mood!=='none'&&p.decorationMode!=='standard'?moduleArtworkResolve(ctx,{},'symbolId','Relationship emotions',p.mood):null;
+ const hasCustom=linked?!!decoration?.id:customSymbol&&(customSymbol.fileId||pending?.has('library/'+customSymbol.id));
  if(hasCustom||mood[2])for(let i=0;i<4;i++){
   const symbol=el('span',hasCustom?undefined:mood[2],'relationship-mood-symbol mood-'+i);
-  if(hasCustom){symbol.classList.add('relationship-custom-symbol');symbol.append(relationshipLibraryFrame(customSymbol,pending))}else symbol.style.color=p.moodColor;
+  if(hasCustom){symbol.classList.add('relationship-custom-symbol');symbol.append(linked?profileArtworkImage(decoration.id,'Emotional decoration',decoration.binding):relationshipLibraryFrame(customSymbol,pending))}else symbol.style.color=p.moodColor;
   symbol.setAttribute('aria-hidden','true');if(!animation)symbol.style.animation='none';fixed.append(symbol)
  }
  button.append(fixed);if(!preview){button.append(tooltip);button.addEventListener('click',()=>relationshipNavigate(row,arc,modal))}wrap.append(label,button);return wrap
@@ -505,7 +516,7 @@ function relationshipSaveTimeline(model,arc,targetId,blocks){
  relationshipSaveArcPair(model,arc,pair)
 }
 function relationshipTimelineContent(shared,arc,makeImage=null){
- const content=backstoryVisualContent({backstoryBlocks:shared?.timeline},makeImage,'Relationship event');
+ const content=backstoryVisualContent({backstoryBlocks:shared?.timeline,moduleArtworkBindings:shared?.moduleArtworkBindings},makeImage,'Relationship event');
  if(!content)return null;
  const section=el('section',undefined,'relationship-timeline-section'),title=el('h3','Timeline');
  title.style.color=characterArcs.find(([id])=>id===arc)?.[2]||'#25dde8';
@@ -528,11 +539,12 @@ function renderRelationshipDetail(row,target,entry,arc,modal,onBack,onPage,reade
  for(const [name,color,side] of [[leftName,leftColor,entry],[rightName,rightColor,reverse]]){const text=relationshipPerspective(side||{}).hidden;if(text.trim()){const h=el('h4',name);h.style.color=color;secrets.append(h,el('p',text))}}
  if(!secrets.childElementCount)secrets.append(el('p','No hidden thoughts recorded.'));
  hidden.append(summary,el('p','Click to reveal','relationship-hidden-hint'),secrets);body.append(hidden);
- if(shared?.artwork.length){
+ const galleryItems=relationshipPairGallery(shared,relationshipPairArtContext(row,target,arc,reader.artSource,'Relationship shared artwork'));
+ if(galleryItems.length){
   const gallery=el('div',undefined,'relationship-shared-artwork');gallery.setAttribute('aria-label','Relationship artwork');
-  for(const item of shared.artwork){const b=el('button',undefined,'relationship-shared-artwork-tile');b.type='button';b.setAttribute('aria-label','View '+(item.title||'relationship artwork'));b.append(profileArtworkImage(item.fileId,item.title||'Relationship artwork'));if(item.title)b.append(el('span',item.title));b.addEventListener('click',()=>openProfileArtworkLightbox(item.fileId,item.title,b));gallery.append(b)}body.append(gallery)
+  for(const item of galleryItems){const b=el('button',undefined,'relationship-shared-artwork-tile');b.type='button';b.setAttribute('aria-label','View '+(item.title||'relationship artwork'));b.append(profileArtworkImage(item.fileId,item.title||'Relationship artwork',item.privateBinding));if(item.title)b.append(el('span',item.title));b.addEventListener('click',()=>openProfileArtworkLightbox(item.fileId,item.title,b,item.privateBinding));gallery.append(b)}body.append(gallery)
  }
- const timeline=relationshipTimelineContent(shared,arc);if(timeline)body.append(timeline);
+ const timeline=relationshipTimelineContent(relationshipPairTimelineProjection(shared,relationshipPairArtContext(row,target,arc,reader.artSource,'Relationship timeline artwork')),arc);if(timeline)body.append(timeline);
  const nav=reader.editorPreview?null:relationshipPageNavigation(row,target,arc,onPage);if(nav)body.append(nav);
  const footer=el('div',undefined,'relationship-detail-footer'),back=action('← Relationships',onBack),close=action('Close',()=>modal.close());const motion=relationshipReaderSwitch('Enable Animation',reader.animation,on=>{reader.animation=on;shell.classList.toggle('reader-motion-off',!on)});shell.classList.toggle('reader-motion-off',!reader.animation);footer.append(back,motion,close);shell.append(title,body,...(reader.editorPreview?[]:[footer]));return {shell,back,title}
 }
@@ -544,14 +556,14 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
  try{owner=embedded&&ownerId===row.$id?row:await request(profilePath(ownerId));if(!alive(view,user)||embedded?.isCurrent?.()===false)return;model=readCharacterVersions(owner);if(model.invalid||!Object.hasOwn(owner,'characterVersions'))throw Error('Invalid owner data')}
  catch(e){if(alive(view,user)){status.textContent='Shared relationship data could not be loaded safely.';if(!embedded)body.append(action('Back',back))}return}
  let draft=relationshipArcPairList(model,arc).find(p=>p.targetId===otherId)||{targetId:otherId,dynamic:'',artwork:[],spoiler:arc!=='1',timeline:[]};const pending=new Map();
- let busy=false,dirty=false;
+ let busy=false,dirty=false,pairArt={loading:true},pairToken=0;
  const top=flexBar(),bottom=flexBar(),list=el('div',undefined,'ability-editor-list'),text=el('textarea');text.rows=5;text.maxLength=10000;text.value=draft.dynamic;
  const report=t=>{status.hidden=false;status.textContent=t},mark=()=>{dirty=true;status.hidden=true};
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved shared relationship changes?')))back()};
  if(!embedded)for(const bar of [top,bottom])bar.append(action('Save shared relationship',()=>void persist()),action('Cancel',leave));
  text.addEventListener('input',()=>{draft.dynamic=text.value;mark()});
  const upload=el('input');upload.type='file';upload.multiple=true;upload.accept='.jpg,.jpeg,.png,.webp,.gif';upload.setAttribute('aria-label','Add relationship artwork');
- upload.addEventListener('change',()=>{if(busy)return;const files=[...upload.files];if(files.some(f=>!validPlotImage(f))){report('Choose images up to 5 MB each.');upload.value='';return}
+ upload.addEventListener('change',()=>{if(busy||pairArt.loading||pairArt.linked)return;const files=[...upload.files];if(files.some(f=>!validPlotImage(f))){report('Choose images up to 5 MB each.');upload.value='';return}
   for(const file of files){const id=crypto.randomUUID(),fileId=crypto.randomUUID();draft.artwork.push({id,fileId,title:''});pending.set(id,{file,id:fileId})}upload.value='';mark();draw()});
  
  const arcCopy=el('div',undefined,'relationship-arc-copy'),spoiler=el('input');spoiler.type='checkbox';spoiler.checked=draft.spoiler;
@@ -566,7 +578,7 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
   }))
  }
  
- const sharedHost=el('div',undefined,'unified-relationship-shared-content');
+ const sharedHost=el('div',undefined,'unified-relationship-shared-content'),artControls=el('div');
  let timelineEntry=null,timelineHost=null;
  const timelineEditor=el('section',undefined,'ability-editor-card relationship-timeline-editor-link'),timelineCount=draft.timeline.length;
  if(!embedded)timelineEditor.append(el('h3','Relationship timeline'),el('p',timelineCount+' '+(timelineCount===1?'event':'events')+' · '+relationshipArcLabel(arc)+' · Shared by both characters'),action('Edit illustrated timeline',()=>{
@@ -579,18 +591,20 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
   timelineHost=el('section',undefined,'unified-relationship-timeline studio-timeline-panel');
   const timelineColumn=el('section',undefined,'studio-timeline-column');timelineColumn.append(el('h3','Timeline','studio-shared-title'),timelineHost);
   const split=el('div',undefined,'studio-shared-columns');
-  sharedHost.append(el('h3','Dynamic','studio-shared-title'),arcCopy,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork','studio-shared-title'),el('p','The same description and gallery appear on both profiles in this arc only.','studio-shared-note'),workspaceField('Add illustrations',upload),list,spoilerLabel);
+  sharedHost.append(el('h3','Dynamic','studio-shared-title'),arcCopy,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork','studio-shared-title'),el('p','The same description and gallery appear on both profiles in this arc only.','studio-shared-note'),artControls,list,spoilerLabel);
   split.append(sharedHost,timelineColumn);body.append(split);
   editIllustratedBackstory(owner,arc,'normal',{source:row,target,otherId,form},{view,host:timelineHost,compactTimeline:true,register:entry=>{timelineEntry=entry}});
  }else{
   body.append(el('h3',(relationshipPortraitRow(row,arc).name||'Character')+' & '+(relationshipPortraitRow(target,arc).name||'Character')+' · '+relationshipArcLabel(arc)),top);
-  sharedHost.append(arcCopy,spoilerLabel,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles in this arc only.'),workspaceField('Add illustrations',upload),list);
+  sharedHost.append(arcCopy,spoilerLabel,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles in this arc only.'),artControls,list);
   body.append(sharedHost,timelineEditor,bottom)
  }
  status.hidden=true;
  function draw(){
   list.replaceChildren();
-  draft.artwork.forEach((item,index)=>{
+  artControls.replaceChildren();if(pairArt.loading){artControls.append(el('p','Loading shared artwork…'));return}
+  if(pairArt.linked){const select=el('select'),none=el('option','No shared folder');none.value='';select.append(none);for(const folder of pairArt.folders){const option=el('option',assetPickerPath(pairArt.source.folders,folder.id));option.value=folder.id;select.append(option)}if(draft.sharedFolderId&&!pairArt.folders.some(f=>f.id===draft.sharedFolderId)){const option=el('option','Linked folder unavailable');option.value=draft.sharedFolderId;option.disabled=true;select.append(option)}select.value=draft.sharedFolderId||'';select.addEventListener('change',()=>{draft.sharedFolderId=select.value||null;mark();draw()});artControls.append(workspaceField('Shared relationship folder',select),el('p','Choose a folder for this pair only. Both profiles use the same linked folder; rename or arrange files in the Asset Library.','tag-helper'));for(const item of relationshipPairGallery(draft,pairArt)){const card=el('section',undefined,'ability-editor-card'),image=profileArtworkImage(item.fileId,item.title,item.privateBinding);image.classList.add('relationship-shared-editor-preview');card.append(image,el('p',item.title));list.append(card)}return}
+  artControls.append(workspaceField('Add illustrations',upload));draft.artwork.forEach((item,index)=>{
    const card=el('section',undefined,'ability-editor-card'),file=pending.get(item.id);
    if(file){const img=el('img');img.className='relationship-shared-editor-preview';img.alt='New artwork';const url=URL.createObjectURL(file.file);img.addEventListener('load',()=>URL.revokeObjectURL(url),{once:true});img.addEventListener('error',()=>URL.revokeObjectURL(url),{once:true});img.src=url;card.append(img)}
    else{const frame=profileArtworkImage(item.fileId,item.title||'Artwork');frame.classList.add('relationship-shared-editor-preview');card.append(frame)}
@@ -607,11 +621,11 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
  const changed=()=>dirty||!!timelineEntry?.changed();
  if(embedded){
   const discard=()=>{if(busy)return;pending.clear();embedded.reload()};
-  if(ownerId===row.$id)embedded.register({changed,collect:collectShared,discard,isBusy:()=>busy});
+  if(ownerId===row.$id)embedded.register({refreshArtwork,changed,collect:collectShared,discard,isBusy:()=>busy});
   else{
    const externalSave=action('Save shared record',()=>void persist());
    const saveRow=el('div',undefined,'studio-shared-external-save');saveRow.append(el('p','Shared record stored on the other profile. Save separately here.','studio-shared-note'),externalSave);body.append(saveRow);
-   embedded.register({changed:()=>false,externalDirty:()=>busy||changed(),discard,isBusy:()=>busy});
+   embedded.register({refreshArtwork,changed:()=>false,externalDirty:()=>busy||changed(),discard,isBusy:()=>busy});
   }
  }
  async function persist(){
@@ -631,7 +645,8 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
   }catch(e){if(alive(view,user))report(charsError(e))}
   finally{busy=false;enabled.forEach(n=>n.disabled=false)}
  }
- draw()
+ draw();void refreshArtwork();
+ async function refreshArtwork(){const token=++pairToken,source=await characterArtworkSource(user);if(token!==pairToken||!alive(view,user)||embedded?.isCurrent?.()===false)return;pairArt=relationshipPairArtContext(row,target,arc,source,'Relationship shared artwork');draw();void timelineEntry?.refreshArtwork?.()}
 }
 
 function relationshipPortraitSettings(value){return value&&typeof value==='object'?{custom:value.custom===true,imageId:validEmotionSheetId(value.imageId),frameId:validEmotionSheetId(value.frameId),customFrame:typeof value.customFrame==='boolean'?value.customFrame:!!(value.custom&&validEmotionSheetId(value.frameId)),color:relationshipColor(value.color,null),animation:value.animation!==false}:null}
@@ -647,7 +662,7 @@ function readRelationshipOverview(value){
   seen.add(e.targetId);
   return {targetId:e.targetId,...relationshipStatusState(e),quote:str(e.quote,500),color:color(e.color,'#ff83ef'),reactionId:validEmotionSheetId(e.reactionId),...relationshipPerspective(e),overviewLayout:relationshipLayout(e.overviewLayout||value.overviewLayout),positionLocks:relationshipLocks(e.positionLocks)}
  });
- return {spriteExpression:relationshipSpriteValue(value.spriteExpression)==='inherit'?'default':relationshipSpriteValue(value.spriteExpression)||'default',overviewColors:relationshipOverviewColors(value.overviewColors),portraitSettings:relationshipPortraitSettings(value.portraitSettings),artId:validEmotionSheetId(value.artId),backgroundId:validEmotionSheetId(value.backgroundId),backgroundTop:color(value.backgroundTop,'#360d46'),backgroundBottom:color(value.backgroundBottom,'#b52da9'),neutralQuote:str(value.neutralQuote,500),typing:value.typing!==false,overviewLayout:relationshipLayout(value.overviewLayout),library:readRelationshipLibrary(value.library),defaultReactionLibraryId:validEmotionSheetId(value.defaultReactionLibraryId),entries}
+ return {spriteExpression:relationshipSpriteValue(value.spriteExpression)==='inherit'?'default':relationshipSpriteValue(value.spriteExpression)||'default',overviewColors:relationshipOverviewColors(value.overviewColors),portraitSettings:relationshipPortraitSettings(value.portraitSettings),artId:validEmotionSheetId(value.artId),backgroundId:validEmotionSheetId(value.backgroundId),backgroundIdAsset:validEmotionSheetId(value.backgroundIdAsset),backgroundTop:color(value.backgroundTop,'#360d46'),backgroundBottom:color(value.backgroundBottom,'#b52da9'),neutralQuote:str(value.neutralQuote,500),typing:value.typing!==false,overviewLayout:relationshipLayout(value.overviewLayout),library:readRelationshipLibrary(value.library),defaultReactionLibraryId:validEmotionSheetId(value.defaultReactionLibraryId),entries}
 }
 function newRelationshipOverview(){return readRelationshipOverview({entries:[]})}
 function relationshipMove(entries,index,delta){
@@ -679,7 +694,7 @@ async function openRelationshipOverview(row,arc,form,host,view,user,trigger){
  title.style.setProperty('--relationship-arc-color',characterArcs.find(([id])=>id===arc)?.[2]||'#25dde8');
  search.type='search';search.placeholder='Search…';search.setAttribute('aria-label','Search relationships in '+relationshipArcLabel(arc));status.setAttribute('role','status');
  backdrop.style.background='linear-gradient(180deg,'+cfg.backgroundTop+','+cfg.backgroundBottom+')';
- if(cfg.backgroundId)backdrop.append(profileArtworkImage(cfg.backgroundId,'Relationship background'));
+ const artContext=moduleArtworkContext(row,arc,'normal',artSource);
  const bubbleText=el('div',undefined,'relationship-speech-text'),dismiss=action('×',()=>{dismissed=true;stopTyping();bubble.hidden=true;spoken.textContent=''});dismiss.className='relationship-speech-dismiss';dismiss.setAttribute('aria-label','Dismiss speech bubble');const more=action('Read full dialogue',()=>relationshipDialogueDialog(more,currentQuote));more.className='relationship-bubble-more';more.hidden=true;bubble.append(bubbleText,more,dismiss);
  bubble.setAttribute('aria-live','off');const spoken=el('span','','sr');spoken.setAttribute('aria-live','polite');
  stage.append(backdrop,relationshipArtViewport(art),bubble,spoken);right.append(title,list,footer);list.append(status);
@@ -715,7 +730,7 @@ async function openRelationshipOverview(row,arc,form,host,view,user,trigger){
  function react(entry){
   const next=entry?.targetId||null;if(active!==next){dismissed=false;lastQuote=null}active=next;
   readerLayout=relationshipEffectiveLayout(cfg,entry);relationshipApplyLayout(stage,bubble,readerLayout);
-  const background=relationshipReactionBackground(cfg,entry),bgId=background.id;backdrop.style.background='linear-gradient(180deg,'+background.top+','+background.bottom+')';if(backdrop.dataset.asset!==(bgId||'')){backdrop.replaceChildren();if(bgId)backdrop.append(profileArtworkImage(bgId,'Relationship background'));backdrop.dataset.asset=bgId||''}
+  const background=relationshipReactionBackground(cfg,entry,artContext);backdrop.style.background='linear-gradient(180deg,'+background.top+','+background.bottom+')';if(backdrop.dataset.asset!==(background.id||'')){relationshipBackgroundPaint(backdrop,background);backdrop.dataset.asset=background.id||''}
   showArt(relationshipReactionArt(cfg,entry),entry);typeQuote(relationshipReactionEntry(entry)?.quote||cfg.neutralQuote);
   for(const [id,b] of buttons){b.classList.toggle('selected',id===active);b.setAttribute('aria-current',id===active?'true':'false')}
  }
@@ -764,7 +779,7 @@ function relationshipEditorLink(row,arc,form,canLeave){
 async function editRelationshipOverview(row,arc='1',form='normal',embedded=null){
  if(!authorized)return;const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit relationships'),model=readCharacterVersions(row),back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid){body.append(el('p','Stored character version data could not be read safely.'),action('Back',back));return}
- let draft=relationshipArcOverview(model,arc);let artSource=null,artworkInitialized=false,spriteSession=relationshipSpriteSession(row,user,()=>artSource,arc),artRefreshToken=0;const linked=()=>relationshipArtworkLinked(row,artSource),bodyRow=()=>relationshipBodyRow(row,model,arc,form,artSource),listPortrait=target=>target?relationshipPortraitDisplay(target,arc,artSource,relationshipArcOverview(readCharacterVersions(target),arc),relationshipReverse(target,row.$id,arc)):null;const pending=new Map(),deletedConnections=new Map();const globalPortrait=embedded?.portraitState||{value:draft.portraitSettings,files:new Map(),dirty:false,refreshers:new Set()};globalPortrait.refreshers.add(()=>{if(body.isConnected)detailRefresh?.()});
+ let draft=relationshipArcOverview(model,arc);let artSource=null,artworkInitialized=false,spriteSession=relationshipSpriteSession(row,user,()=>artSource,arc),artRefreshToken=0;const linked=()=>relationshipArtworkLinked(row,artSource),artContext=()=>moduleArtworkContext(row,arc,'normal',artSource),bodyRow=()=>relationshipBodyRow(row,model,arc,form,artSource),listPortrait=target=>target?relationshipPortraitDisplay(target,arc,artSource,relationshipArcOverview(readCharacterVersions(target),arc),relationshipReverse(target,row.$id,arc)):null;const pending=new Map(),deletedConnections=new Map();const globalPortrait=embedded?.portraitState||{value:draft.portraitSettings,files:new Map(),dirty:false,refreshers:new Set()};globalPortrait.refreshers.add(()=>{if(body.isConnected)detailRefresh?.()});
  let dirty=false,busy=false,characters=[],selectedConnection='',relationshipMode='overview',inlineCleanup=null,detailRefresh=null;
  const status=el('p','','notice'),top=flexBar(),bottom=flexBar(),settings=el('section',undefined,'ability-editor-card relationship-settings'),entries=el('div',undefined,'ability-editor-list'),library=el('section',undefined,'ability-editor-card relationship-library-editor'),addBar=el('div',undefined,'relationship-add-bar'),choose=el('select');
  status.hidden=true;status.setAttribute('role','status');choose.setAttribute('aria-label','Character to connect');
@@ -807,6 +822,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
  }
  function imageField(obj,key,slot,label,redraw){
   const fieldset=el('fieldset',undefined,'profile-points-fieldset relationship-image-field');fieldset.append(el('legend',label));
+  if(linked()&&key==='backgroundId'){const r=moduleArtworkResolve(artContext(),obj,key,'Relationship backgrounds');if(r.id)fieldset.append(profileArtworkImage(r.id,label,r.binding));fieldset.append(workspaceField('Library image',moduleArtworkSelect(artContext(),obj,key,'Relationship backgrounds',()=>{pending.delete(slot);mark();redraw()})));return fieldset}
   const change=pending.get(slot);
   if(change){
    const img=el('img');img.alt=label+' preview';const url=URL.createObjectURL(change.file),release=()=>URL.revokeObjectURL(url);
@@ -895,10 +911,11 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    title.append(el('span',relationshipArcLabel(arc),'relationship-overview-arc-label'));title.style.setProperty('--relationship-arc-color',characterArcs.find(([id])=>id===arc)?.[2]||'#25dde8');
   bg.style.background='linear-gradient(180deg,'+draft.backgroundTop+','+draft.backgroundBottom+')';
   function pendingFrame(file,alt){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=alt;const url=URL.createObjectURL(file.file);const release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
-  const background=pending.get('background');if(background)bg.append(pendingFrame(background,'Background preview'));else if(draft.backgroundId)bg.append(profileArtworkImage(draft.backgroundId,'Background preview'));
+  const background=pending.get('background');if(linked())relationshipBackgroundPaint(bg,relationshipReactionBackground(draft,null,artContext()));else if(background)bg.append(pendingFrame(background,'Background preview'));else if(draft.backgroundId)bg.append(profileArtworkImage(draft.backgroundId,'Background preview'));
   const frames=new Map();let compositionSpriteCleanup=null;
   function showArt(){
   const entry=connections.find(e=>e.targetId===selectedId)||null;
+  if(linked())relationshipBackgroundPaint(bg,relationshipReactionBackground(draft,entry,artContext()));
   compositionSpriteCleanup?.();if(frames.has(selectedId)){for(const [id,frame] of frames)frame.hidden=id!==selectedId;const key=selectedId;compositionSpriteCleanup=relationshipSpritePaint(spriteSession,art,frames.get(key),relationshipArtworkExpression(draft,entry,linked()),()=>alive(view,user)&&!clean&&stage.isConnected&&selectedId===key);return}
   const selected=relationshipLibraryAsset(draft,entry?.reactionLibraryId,'art'),defaultSelected=relationshipLibraryAsset(draft,draft.defaultReactionLibraryId,'art');
   const selectedPending=selected&&pending.get('library/'+selected.id),defaultPending=defaultSelected&&pending.get('library/'+defaultSelected.id);
@@ -1084,7 +1101,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    const file=pending.get(slot)||pending.get('neutral'),artId=relationshipReactionArt(draft,current);
    const frame=linked()?fullBodyFrame(bodyRow()):artwork&&(artwork.fileId||pending.has('library/'+artwork.id))?relationshipLibraryFrame(artwork,pending):pending.has(slot)?studioFrame(pending.get(slot),'Reaction artwork'):!current?.reactionId&&fallback&&(fallback.fileId||pending.has('library/'+fallback.id))?relationshipLibraryFrame(fallback,pending):!current?.reactionId&&file?studioFrame(file,'Reaction artwork'):artId?profileArtworkImage(artId,'Reaction artwork'):fullBodyFrame(bodyRow());
    frame.classList.add('relationship-reaction-image');art.append(frame);const expression=relationshipArtworkExpression(draft,current,linked()),spriteCleanup=relationshipSpritePaint(spriteSession,art,frame,expression,()=>alive(view,user)&&entries.contains(stage));
-   function paintBackground(){const selected=draft.entries.find(e=>e.targetId===selectedConnection)||null,background=relationshipReactionBackground(draft,selected),key=relationshipReactionEntry(selected)?'reaction-bg/'+selected.targetId:'background',backdrop=pending.get(key)||(!background.own?pending.get('background'):null),bgId=background.id;bg.style.background='linear-gradient(180deg,'+background.top+','+background.bottom+')';bg.replaceChildren();if(backdrop)bg.append(studioFrame(backdrop,'Background'));else if(bgId)bg.append(profileArtworkImage(bgId,'Background'))}paintBackground();
+   function paintBackground(){const selected=draft.entries.find(e=>e.targetId===selectedConnection)||null,background=relationshipReactionBackground(draft,selected,artContext()),key=relationshipReactionEntry(selected)?'reaction-bg/'+selected.targetId:'background',backdrop=pending.get(key)||(!background.own?pending.get('background'):null),bgId=background.id;bg.style.background='linear-gradient(180deg,'+background.top+','+background.bottom+')';bg.replaceChildren();if(!linked()&&backdrop)bg.append(studioFrame(backdrop,'Background'));else if(bgId)bg.append(profileArtworkImage(bgId,'Background',background.binding))}paintBackground();
    const quote=()=>relationshipReactionEntry(ownRead())?.quote??draft.neutralQuote??'';
    const ownRead=()=>draft.entries.find(e=>e.targetId===selectedConnection)||null;
    const more=action('Read / edit full dialogue',()=>relationshipDialogueDialog(more,quote(),busy||inheriting?null:value=>{if(busy||!alive(view,user)||!stage.isConnected)return;rememberStudio();const e=own();if(e)e.quote=value;else draft.neutralQuote=value;mark();paint();hist.update()}));more.className='relationship-bubble-more';more.hidden=true;bubble.append(copy,more);stage.append(bg,relationshipArtViewport(art),bubble);
@@ -1136,8 +1153,8 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
      panel.append(spriteField(entryForMenu,v=>studioChange(()=>{const e=own();(e||draft).spriteExpression=v})));studioPopup(imageButton,panel)});
    const bubbleButton=action('Bubble',()=>{selectedElement='bubble';paint();bubbleOptions(bubbleButton)});
    function changeBackground(fn){studioChange(fn,false);paintBackground();hist.update();body.querySelector('.relationship-studio-pop')?.remove()}
-   const backgroundButton=action('Background',()=>{const panel=el('div',undefined,'studio-pop-fields');panel.append(action('Default',()=>changeBackground(()=>{const e=own();if(e){e.reactionBackgroundTop=null;e.reactionBackgroundBottom=null;e.reactionBackgroundId=null;pending.delete('reaction-bg/'+e.targetId)}else{draft.backgroundTop='#360d46';draft.backgroundBottom='#b52da9';draft.backgroundId=null;pending.delete('background')}})));for(const [name,top,bottom] of [['Happy','#55451c','#e8c34f'],['Sad','#1b3058','#467ac2'],['Angry','#481c25','#bd4242'],['Neutral','#252632','#797989'],['Romantic','#512846','#d965a1'],['Scared','#312349','#8562b4']]){const button=action(name,()=>changeBackground(()=>{const e=own();if(e){e.reactionBackgroundTop=top;e.reactionBackgroundBottom=bottom;e.reactionBackgroundId=null;pending.delete('reaction-bg/'+e.targetId)}else{draft.backgroundTop=top;draft.backgroundBottom=bottom;draft.backgroundId=null;pending.delete('background')}}));button.style.borderColor=bottom;panel.append(button)}panel.append(studioUpload('Custom background',item=>{const e=own();pending.set(e?'reaction-bg/'+e.targetId:'background',item)}));studioPopup(backgroundButton,panel)});
-   const hist=historyBar(()=>studioConfirm('Clear the selected reaction layout, image, bubble and background? Relationship perspectives and shared content are kept.',()=>studioChange(()=>{const e=own();if(e){e.overviewLayout=relationshipInitialLayout(draft);e.quote='';e.reactionId=null;e.reactionLibraryId=null;e.spriteExpression=null;e.reactionBackgroundTop=null;e.reactionBackgroundBottom=null;e.reactionBackgroundId=null;pending.delete('entry/'+e.targetId);pending.delete('reaction-bg/'+e.targetId)}else{draft.overviewLayout=relationshipLayout();draft.neutralQuote='';draft.artId=null;draft.defaultReactionLibraryId=null;draft.spriteExpression='default';draft.backgroundId=null;draft.backgroundTop='#360d46';draft.backgroundBottom='#b52da9';pending.delete('neutral');pending.delete('background')}})));
+   const backgroundButton=action('Background',()=>{const panel=el('div',undefined,'studio-pop-fields');panel.append(action('Default',()=>changeBackground(()=>{const e=own();if(e){e.reactionBackgroundTop=null;e.reactionBackgroundBottom=null;e.reactionBackgroundId=null;e.reactionBackgroundIdAsset=null;pending.delete('reaction-bg/'+e.targetId)}else{draft.backgroundTop='#360d46';draft.backgroundBottom='#b52da9';draft.backgroundId=null;draft.backgroundIdAsset=null;pending.delete('background')}})));for(const [name,top,bottom] of [['Happy','#55451c','#e8c34f'],['Sad','#1b3058','#467ac2'],['Angry','#481c25','#bd4242'],['Neutral','#252632','#797989'],['Romantic','#512846','#d965a1'],['Scared','#312349','#8562b4']]){const button=action(name,()=>changeBackground(()=>{const e=own();if(e){e.reactionBackgroundTop=top;e.reactionBackgroundBottom=bottom;e.reactionBackgroundId=null;e.reactionBackgroundIdAsset=null;pending.delete('reaction-bg/'+e.targetId)}else{draft.backgroundTop=top;draft.backgroundBottom=bottom;draft.backgroundId=null;draft.backgroundIdAsset=null;pending.delete('background')}}));button.style.borderColor=bottom;panel.append(button)}if(linked()){const obj=ownRead()||draft,key=selectedConnection?'reactionBackgroundId':'backgroundId',holder={[key+'Asset']:obj[key+'Asset']};panel.append(workspaceField('Custom background from folder',moduleArtworkSelect(artContext(),holder,key,'Relationship backgrounds',()=>changeBackground(()=>{const e=own(),dest=e||draft;dest[key+'Asset']=holder[key+'Asset'];pending.delete(e?'reaction-bg/'+e.targetId:'background')}))))}else panel.append(studioUpload('Custom background',item=>{const e=own();pending.set(e?'reaction-bg/'+e.targetId:'background',item)}));studioPopup(backgroundButton,panel)});
+   const hist=historyBar(()=>studioConfirm('Clear the selected reaction layout, image, bubble and background? Relationship perspectives and shared content are kept.',()=>studioChange(()=>{const e=own();if(e){e.overviewLayout=relationshipInitialLayout(draft);e.quote='';e.reactionId=null;e.reactionLibraryId=null;e.spriteExpression=null;e.reactionBackgroundTop=null;e.reactionBackgroundBottom=null;e.reactionBackgroundId=null;pending.delete('entry/'+e.targetId);pending.delete('reaction-bg/'+e.targetId)}else{draft.overviewLayout=relationshipLayout();draft.neutralQuote='';draft.artId=null;draft.defaultReactionLibraryId=null;draft.spriteExpression='default';draft.backgroundId=null;draft.backgroundIdAsset=null;draft.backgroundTop='#360d46';draft.backgroundBottom='#b52da9';pending.delete('neutral');pending.delete('background')}})));
    const editDefault=action('Edit Default',selectDefault);editDefault.setAttribute('aria-pressed',String(!selectedConnection));
    const defaultToggle=el('input');defaultToggle.type='checkbox';defaultToggle.checked=inheriting;defaultToggle.disabled=!selectedConnection;defaultToggle.setAttribute('aria-label','Use default reaction');defaultToggle.addEventListener('change',()=>studioChange(()=>{const e=own();if(e)e.useDefaultReaction=defaultToggle.checked}));const defaultLabel=el('label',' Use Default','studio-default-toggle');defaultLabel.prepend(defaultToggle);
    imageButton.disabled=bubbleButton.disabled=backgroundButton.disabled=inheriting;art.classList.toggle('studio-inherited-reaction',inheriting);bubble.classList.toggle('studio-inherited-reaction',inheriting);
@@ -1178,7 +1195,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
   custom.addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();custom.blur()}});
   statusColor.addEventListener('pointerdown',()=>{colorSnapshot=false});statusColor.addEventListener('focus',()=>{colorSnapshot=false});statusColor.addEventListener('change',()=>{colorSnapshot=false});statusColor.addEventListener('input',()=>{if(!colorSnapshot){rememberStudio();colorSnapshot=true}entry.customStatusColor=statusColor.value;custom.style.color=relationshipStatusColor(entry);mark();hist.update()});
   typeWrap.append(statusColor,custom,type);syncStatusControls();
-  const mood=studioColoredSelect('Emotion',relationshipMoods.map(([id,label,symbol,tint])=>[id,(symbol?symbol+' ':'')+label,tint]),entry.mood,v=>studioChange(()=>relationshipSelectMood(entry,v),false));controls.append(typeWrap,mood);perspective.append(controls);
+  const mood=studioColoredSelect('Emotion',relationshipMoods.map(([id,label,symbol,tint])=>[id,(symbol?symbol+' ':'')+label,tint]),entry.mood,v=>studioChange(()=>relationshipSelectMood(entry,v),false));controls.append(typeWrap,mood);if(linked())controls.append(studioSelect('Decoration source',[['folder','Folder emotion (if available)'],['standard','Standard symbols']],entry.decorationMode||'folder',v=>studioChange(()=>{entry.decorationMode=v},false)));perspective.append(controls);
   const meterTools=el('div',undefined,'studio-meter-tools'),meterList=el('div',undefined,'studio-meter-list');function openPortrait(anchor){
  const panel=el('div',undefined,'studio-pop-fields studio-portrait-settings'),settings=()=>globalPortrait.value||{custom:false,customFrame:false,imageId:null,frameId:null,color:null,animation:true};
  function update(patch){globalPortrait.value=relationshipPortraitSettings({...settings(),...patch});globalPortrait.dirty=true;for(const refresh of globalPortrait.refreshers)refresh()}
@@ -1193,13 +1210,13 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
  // Future library adapter. Provider must authorize file access and return {fileId}, or null on cancel.
  frameControls.append(frameStatus,frameRow);
  const provider=embedded?.pickPortraitFrameAsset;
- if(typeof provider==='function'){const pick=action('Choose from folder',async()=>{pick.disabled=true;try{const selected=await provider({characterId:row.$id,purpose:'relationship-portrait-frame',currentFileId:settings().frameId});if(!alive(view,user)||!panel.isConnected||!selected)return;const id=validEmotionSheetId(selected.fileId);if(!id){report('The selected frame is unavailable.');return}globalPortrait.files.delete('global-frame');update({frameId:id,customFrame:true});sync()}catch(err){report('Could not select frame artwork.')}finally{pick.disabled=false}});frameRow.append(pick)}else frameRow.append(upload('global-frame','frameId','Custom frame artwork'));
+ if(linked()){frameRow.append(el('p','Assign the Portrait Frame slot in Manage Folders → Relationships → Frames.','tag-helper'))}else if(typeof provider==='function'){const pick=action('Choose from folder',async()=>{pick.disabled=true;try{const selected=await provider({characterId:row.$id,purpose:'relationship-portrait-frame',currentFileId:settings().frameId});if(!alive(view,user)||!panel.isConnected||!selected)return;const id=validEmotionSheetId(selected.fileId);if(!id){report('The selected frame is unavailable.');return}globalPortrait.files.delete('global-frame');update({frameId:id,customFrame:true});sync()}catch(err){report('Could not select frame artwork.')}finally{pick.disabled=false}});frameRow.append(pick)}else frameRow.append(upload('global-frame','frameId','Custom frame artwork'));
  frameRow.append(assetRemove('Remove custom frame',()=>{const input=frameRow.querySelector('input[type=file]');if(input)input.value='';globalPortrait.files.delete('global-frame');update({frameId:null,customFrame:false});frameMode.value='default';sync()}));
  const frameColor=el('input');frameColor.type='color';frameColor.value=settings().color||relationshipProfileAccent(relationshipPortraitRow(row,arc));frameColor.setAttribute('aria-label','Default frame color');frameColor.addEventListener('input',()=>update({color:frameColor.value}));
  const resetColor=action('Use profile color',()=>{update({color:null});frameColor.value=relationshipProfileAccent(relationshipPortraitRow(row,arc))});
  const colorRow=el('div',undefined,'studio-frame-color-row');colorRow.append(el('span','Frame color'),frameColor,resetColor);
  const motion=el('input');motion.type='checkbox';motion.checked=settings().animation!==false;motion.addEventListener('change',()=>update({animation:motion.checked}));const label=el('label',' Animation','studio-portrait-motion');label.prepend(motion);
- function sync(){const s=settings();portraitControls.hidden=!s.custom;frameControls.hidden=!s.customFrame;portraitStatus.textContent=s.imageId?'Custom portrait selected':'Choose a portrait';frameStatus.textContent=s.frameId?'Custom frame selected':'Transparent PNG recommended';frameColor.disabled=resetColor.disabled=!!(s.customFrame&&s.frameId)}
+ function sync(){const s=settings();portraitControls.hidden=!s.custom;frameControls.hidden=!s.customFrame;portraitStatus.textContent=s.imageId?'Custom portrait selected':'Choose a portrait';const hasFrame=linked()?!!moduleArtworkResolve(artContext(),s,'frameId','Relationship frames','frame').id:!!s.frameId;frameStatus.textContent=hasFrame?'Custom frame selected':'Transparent PNG recommended';frameColor.disabled=resetColor.disabled=!!(s.customFrame&&hasFrame)}
  panel.append(el('p',linked()?'Portraits follow the selected Arc and its folder inheritance. Frames and animation retain their existing settings.':'Applies to all relationships and arcs.','studio-portrait-hint'));if(linked())panel.append(el('p','Dedicated Relationship Portrait → Character Portrait → placeholder. Assign your own portrait in Manage Folders → Relationships → Portraits. No full-body cropping.','tag-helper'));else panel.append(workspaceField('Portrait',mode),portraitControls);panel.append(workspaceField('Frame',frameMode),frameControls,colorRow,label);sync();studioPopup(anchor,panel)
  }
   const standard=action('+ Standard',()=>{const choices=relationshipAvailableMeterPresets(entry.meters);if(!choices.length||entry.meters.length>=30)return;const panel=el('div',undefined,'studio-colored-options studio-standard-meter-options');panel.setAttribute('role','group');panel.setAttribute('aria-label','Standard barometer');
@@ -1251,7 +1268,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    motion.addEventListener('change',()=>{entry.motion=motion.checked;mark();drawAnimationPreview()});
    
    colorInput.addEventListener('change',drawAnimationPreview);drawAnimationPreview();
-   const customDecoration=libraryPicker(entry,'symbolLibraryId','symbol','Custom decoration from library','Use standard emotional symbols',()=>{entry.motion=true;motion.checked=true;drawAnimationPreview();drawLibrary()});
+   const customDecoration=linked()?workspaceField('Decoration source',studioSelect('Decoration source',[['folder','Folder emotion (if available)'],['standard','Standard symbols']],entry.decorationMode||'folder',v=>{entry.decorationMode=v;mark();drawAnimationPreview()})):libraryPicker(entry,'symbolLibraryId','symbol','Custom decoration from library','Use standard emotional symbols',()=>{entry.motion=true;motion.checked=true;drawAnimationPreview();drawLibrary()});
    const portraitPicker=linked()?el('p','Manage the dedicated Relationship Portrait in the connected folder.','tag-helper'):libraryPicker(entry,'portraitLibraryId','art','Detail portrait / chibi from library','Use regular character portrait',()=>{drawAnimationPreview();drawLibrary()});
    const reactionPicker=spriteField(entry,v=>{entry.spriteExpression=v;mark();drawEntries()});
 
