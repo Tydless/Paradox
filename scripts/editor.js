@@ -284,7 +284,7 @@ function editor(row,initialArc='1',initialForm='normal'){
     const close=()=>{if(library?.isBusy()){note.textContent='A folder or artwork operation is in progress. Your character draft is unchanged.';return}d.close()};
     const done=action('Done — return to editor',close);
     d.append(heading,note,done,host);body.append(d);folderDialog=d;
-    const cleanup=()=>{assets.clearPreviews();observer.disconnect();d.remove();if(folderDialog===d)folderDialog=null;if(alive(view,user))folderButton.focus()};
+    const cleanup=()=>{assets.clearPreviews();observer.disconnect();d.remove();if(folderDialog===d)folderDialog=null;if(alive(view,user)){folderButton.focus();for(const session of embeddedEditors.values())void session.refreshArtwork?.()}};
     const observer=new MutationObserver(()=>{if(!d.isConnected||!alive(view,user))cleanup()});
     observer.observe(main,{childList:true,subtree:true});
     d.addEventListener('cancel',ev=>{ev.preventDefault();close()});
