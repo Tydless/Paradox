@@ -13,6 +13,12 @@ function assetLibraryManifest(raw){
   return {id:a.id,name:folderAssetName(a.name),folderId:a.folderId,slot:a.slot,width:a.width,height:a.height,file}
  })
 }
+/* Legacy one-slot portrait becomes unassigned, never a guessed emotion.
+   Keep the same manifest ID, file object and bytes. */
+function assetLibraryEmotionMigration(entries,folders){
+ const emotionFolders=new Set(folders.filter(f=>f.category==='Asset'&&f.purpose.trim().toLowerCase()==='relationship emotion portraits').map(f=>f.id));
+ return entries.map(a=>emotionFolders.has(a.folderId)&&a.slot==='portrait'?{...a,slot:null}:a)
+}
 function assetLibrarySerialize(entries,ids){
  return JSON.stringify(entries.map(a=>({id:a.id,name:a.name,folderId:a.folderId,slot:a.slot,width:a.width,height:a.height,fileId:a.file.remoteId||ids.get(a.file),type:a.file.type,size:a.file.size})))
 }
@@ -23,7 +29,7 @@ function assetLibraryStore(user,api={request:(...args)=>request(...args),file:(.
  function guard(){if(!api.guard())throw Error('Account changed or creator access missing.');if(api.ready?.()===false)throw Error('Private online asset storage is not enabled yet. Complete the 12.2c security cutover first.')}
  function readRow(r){
   if(!r||r.$id!==user||!Object.hasOwn(r,'assets')||!Array.isArray(r.$permissions)||r.$permissions.length!==permissions.length||!permissions.every(p=>r.$permissions.includes(p)))throw Error('Private asset table is not configured correctly. See the 12.2c setup guide.');
-  const folders=assetFolderRead(r.folders),items=assetLibraryManifest(r.assets??'[]');folderAssetModel().restore(items,folders);return {folders,items}
+  const folders=assetFolderRead(r.folders),items=assetLibraryEmotionMigration(assetLibraryManifest(r.assets??'[]'),folders);folderAssetModel().restore(items,folders);return {folders,items}
  }
  function adopt(r){const value=readRow(r);row=r;entries=value.items;stale=false;return value.folders}
  async function fresh(){guard();if(stale||!row)throw Error('Refresh the library before making changes.');const r=await api.request(path);guard();readRow(r);if(r.$updatedAt!==row.$updatedAt||r.folders!==row.folders||r.assets!==row.assets){stale=true;throw Error('Library changed in another tab. Refresh before editing.')}return r}

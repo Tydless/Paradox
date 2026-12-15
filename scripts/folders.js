@@ -8,7 +8,7 @@ const assetFolderId=id=>typeof id==='string'&&/^[a-zA-Z0-9._-]{1,36}$/.test(id);
 const assetFolderTemplates={
  World:[['Characters','None','','#65c99d'],['World Artwork','Asset','Artwork','#50d89a'],['Locations','Asset','World backgrounds','#7699e0']],
  Character:[['Turnaround','Asset','Turnaround','#36b9bb'],['Relationships','Asset','Relationships','#e19bbd'],['Artwork','Asset','Artwork','#50d89a'],['Portraits','Asset','Portraits','#d6bb65'],['Backstory','Asset','Backstory artwork','#7699e0'],['Emotion Sheets','Asset','Emotion sheets','#36b9bb'],['Inventory','Asset','Inventory items','#c28bd5'],['Abilities','Asset','Ability artwork','#aa91db']],
- Relationships:[['Sprites','Asset','Relationship sprites','#e78086'],['Portraits','Asset','Relationship portraits','#d6bb65'],['Emotions','Asset','Relationship emotions','#e9bd65'],['Backgrounds','Asset','Relationship backgrounds','#7699e0'],['Frames','Asset','Relationship frames','#65c99d'],['Timeline Artwork','Asset','Relationship timeline artwork','#aa91db'],['Shared Artwork','Asset','Relationship shared artwork','#bca0ff']]
+ Relationships:[['Sprites','Asset','Relationship sprites','#e78086'],['Emotion Portraits','Asset','Relationship emotion portraits','#d6bb65'],['Emotional Decorations','Asset','Relationship emotional decorations','#e9bd65'],['Backgrounds','Asset','Relationship backgrounds','#7699e0'],['Frames','Asset','Relationship frames','#65c99d'],['Timeline Artwork','Asset','Relationship timeline artwork','#aa91db'],['Shared Artwork','Asset','Relationship shared artwork','#bca0ff']]
 };
 /* 12.4e2b — only appearance-specific art belongs to transformations. */
 function assetFolderTransformationPurpose(purpose){return ['portraits','turnaround','ability artwork'].includes(String(purpose||'').trim().toLowerCase())}
@@ -21,12 +21,12 @@ const assetFolderSlotSchemas={
  'turnaround':[['front','Front'],['side-left','Side-Left'],['side-right','Side-Right'],['back','Back']],
  'relationship sprites':[['default','Default'],...assetFolderMoodSlots],
  'sprites':[['default','Default'],...assetFolderMoodSlots],
- 'relationship portraits':[['portrait','Relationship Portrait']],
+ 'relationship emotion portraits':assetFolderMoodSlots,
  'emotion sheets':[['sheet','Emotion Sheet']],
  'relationship frames':[['frame','Portrait Frame']],
- 'relationship emotions':assetFolderMoodSlots
+ 'relationship emotional decorations':assetFolderMoodSlots
 };
-function assetFolderFixedOnly(folder){return folder?.category==='Asset'&&['portraits','relationship portraits','emotion sheets'].includes(String(folder.purpose).trim().toLowerCase())}
+function assetFolderFixedOnly(folder){return folder?.category==='Asset'&&['portraits','relationship emotion portraits','emotion sheets'].includes(String(folder.purpose).trim().toLowerCase())}
 function assetFolderInventory(folder){return folder?.category==='Asset'&&String(folder.purpose).trim().toLowerCase()==='inventory items'}
 function assetFolderSlots(folder){return folder?.category==='Asset'?(assetFolderSlotSchemas[String(folder.purpose).trim().toLowerCase()]||[]):[]}
 /* 12.1c: infer defaults only for new folders; explicit choices take precedence. */
@@ -54,7 +54,7 @@ const assetFolderExample=Object.freeze([
  {id:'example-turn',parentId:'example-ness',name:'Turnaround',category:'Asset',purpose:'Turnaround',color:'#36b9bb'},
  {id:'example-rel',parentId:'example-ness',name:'Relationships',category:'Asset',purpose:'Relationships',color:'#e19bbd'},
  {id:'example-sprites',parentId:'example-rel',name:'Sprites',category:'Asset',purpose:'Relationship sprites',color:'#e78086'},
- {id:'example-emotions',parentId:'example-rel',name:'Emotions',category:'Asset',purpose:'Relationship emotions',color:'#e9bd65'},
+ {id:'example-emotions',parentId:'example-rel',name:'Emotional Decorations',category:'Asset',purpose:'Relationship emotional decorations',color:'#e9bd65'},
  {id:'example-art',parentId:'example-ness',name:'Artwork',category:'Asset',purpose:'Artwork',color:'#50d89a'}
 ].map(Object.freeze));
 function assetFolderSlotOverview(folder){
@@ -86,7 +86,13 @@ function assetFolderRead(raw){
  const byId=new Map(out.map(f=>[f.id,f]));
  for(const f of out){let cursor=f,seen=new Set();while(cursor){if(seen.has(cursor.id)||seen.size>=assetFolderDepth)throw Error('Folder nesting is invalid or too deep.');seen.add(cursor.id);if(cursor.parentId===null)break;cursor=byId.get(cursor.parentId);if(!cursor)throw Error('Folder parent is missing.')}}
  const managed=new Set();for(const f of out.filter(r=>r.versionArc!=null)){const parent=byId.get(f.parentId);if(!parent||(f.versionForm===null?parent.category!=='Character':(f.versionArc==='1'&&parent.category==='Character')?false:parent.versionArc!==f.versionArc||parent.versionForm!==null))throw Error('Invalid managed version folder parent.');const owner=f.versionForm&&parent.versionForm===null?parent.parentId:parent.id;const key=owner+'/'+f.versionArc+'/'+(f.versionForm??'');if(managed.has(key))throw Error('Duplicate managed version folder.');managed.add(key)}
- return out
+ return out.map(f=>{
+  if(f.category!=='Asset')return f;
+  const purpose=f.purpose.trim().toLowerCase(),name=f.name.trim().toLowerCase();
+  if(purpose==='relationship portraits')return {...f,purpose:'Relationship emotion portraits',name:['portraits','relationship portraits'].includes(name)?'Emotion Portraits':f.name};
+  if(purpose==='relationship emotions')return {...f,purpose:'Relationship emotional decorations',name:name==='emotions'?'Emotional Decorations':f.name};
+  return f
+ })
 }
 /* 12.4e1 — synchronize only folder metadata from successfully saved profile versions.
    Existing folders and files keep their IDs. No upload, deletion or inheritance yet. */

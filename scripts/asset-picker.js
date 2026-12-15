@@ -71,7 +71,7 @@ async function assetPickerReadOnlySource(user){
  const validAcl=r=>Array.isArray(r?.$permissions)&&r.$permissions.length===permissions.length&&permissions.every(p=>r.$permissions.includes(p));
  let row;try{row=await request(path)}catch(e){if(!guard())throw Error('Account changed.');if(e.status===404)return {folders:[],entries:[],read:async()=>{throw Error('No assets available.')}};throw e}
  if(!guard()||row.$id!==user||!validAcl(row)||!Object.hasOwn(row,'assets'))throw Error('Private library permissions could not be verified.');
- const folders=assetFolderRead(row.folders),entries=assetLibraryManifest(row.assets??'[]');folderAssetModel().restore(entries,folders);
+ const folders=assetFolderRead(row.folders),entries=assetLibraryEmotionMigration(assetLibraryManifest(row.assets??'[]'),folders);folderAssetModel().restore(entries,folders);
  return {folders,entries,async read(a){
   if(!guard()||!entries.includes(a))throw Error('Account changed or invalid selection.');
   const meta=await request(filePath(a.file.remoteId));if(!guard()||meta.$id!==a.file.remoteId||!validAcl(meta)||meta.sizeOriginal!==a.file.size||meta.mimeType!==a.file.type)throw Error('Private image ownership or metadata could not be verified.');
