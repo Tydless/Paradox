@@ -365,7 +365,7 @@ function editInventoryLayout(row,arc='1',form='normal',embedded=null){
  pop.tabIndex=0;pop.setAttribute('role','button');pop.setAttribute('aria-label','Move item information box');
  function objectFor(id){return id==='bag'?draft.bag:draft.items.find(i=>i.id===id)}
  function labelFor(id){return objectFor(id)?.name||(id==='bag'?'Bag':'Unnamed item')}
- function makeImage(id,label,mapKey){const pending=embedded?.pending.get(mapKey);return pending&&!embedded?.artContext?.linked?embedded.preview(pending.file,label):id?profileArtworkImage(id,label,bindings[id]):el('span',label,'inventory-layout-placeholder')}
+ function makeImage(id,label,mapKey){if(embedded?.artContext?.loading)return el('span','','inventory-layout-placeholder');const pending=embedded?.pending.get(mapKey);return pending&&!embedded?.artContext?.linked?embedded.preview(pending.file,label):id?profileArtworkImage(id,label,bindings[id]):el('span',label,'inventory-layout-placeholder')}
  const bagNode=el('button',undefined,'inventory-object inventory-layout-object inventory-layout-bag');bagNode.type='button';
  const closed=el('div',undefined,'inventory-layout-art inventory-layout-closed'),opened=el('div',undefined,'inventory-layout-art inventory-layout-open');
  const closedId=draft.bag.closedImageId||draft.bag.openImageId,openId=draft.bag.openImageId||draft.bag.closedImageId;
@@ -388,7 +388,7 @@ function editInventoryLayout(row,arc='1',form='normal',embedded=null){
  function switchPreview(value){
   if(busy)return;preview=value;workspace.hidden=value;previewHost.hidden=!value;
   editButton.disabled=!value;previewButton.disabled=value;reset.disabled=value;if(embedded)panel.hidden=true;
-  previewHost.replaceChildren();if(value)previewHost.append(inventoryContent({...row,inventory:readInventory(draft),moduleArtworkBindings:bindings}));else paint()
+  previewHost.replaceChildren();if(value){if(embedded?.artContext?.loading)previewHost.append(el('p','Loading artwork…','tag-helper'));else previewHost.append(inventoryContent({...row,inventory:readInventory(draft),moduleArtworkBindings:bindings}))}else paint()
  }
  function paint(){
   inventoryStageLayout(canvas,draft);
@@ -502,7 +502,7 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
  const existing=readInventory(target.inventory),copied=copySource?inventoryCopyFrom(model,copySource.arc,copySource.form,arc,form):null,pending=new Map();
  if(copySource&&!copied){body.append(el('p','The selected source inventory is unavailable.'),action('Back to profile',back));return}
  const draft=copied||existing||newInventory();
- let removed=false,artContext=null,artToken=0;
+ let removed=false,artContext={loading:true},artToken=0;
  let dirty=!!copied,busy=false;
  const top=flexBar(),bottom=flexBar(),status=el('p','','notice'),counter=el('p',undefined,'inventory-count'),list=el('div',undefined,'ability-editor-list'),bag=el('section',undefined,'ability-editor-card inventory-editor-bag'),bagImages=el('div',undefined,'inventory-editor-images');
  status.hidden=true;status.setAttribute('role','status');counter.setAttribute('aria-live','polite');
@@ -541,6 +541,7 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
  }
  function imageEditor(obj,key,mapKey,label,redraw){
   const field=el('fieldset',undefined,'profile-points-fieldset ability-image-editor');field.append(el('legend',label));
+  if(artContext?.loading){field.append(el('p','Loading artwork…','tag-helper'));return field}
   if(artContext?.linked){const slot=mapKey==='bag/closedImageId'?'bag-closed':mapKey==='bag/openImageId'?'bag-open':null,r=moduleArtworkResolve(artContext,obj,key,'Inventory items',slot);if(r.id){const image=profileArtworkImage(r.id,label,r.binding);image.classList.add('ability-upload-preview');field.append(image)}if(slot)field.append(el('p','Assign this named slot in Manage Folders → Inventory.','tag-helper'));else field.append(workspaceField('Library image',moduleArtworkSelect(artContext,obj,key,'Inventory items',()=>{pending.delete(mapKey);mark();redraw();embedded?.redrawLayout?.()})));return field}
   const pendingFile=pending.get(mapKey),preview=pendingFile?draftPreview(pendingFile.file,label):obj[key]?profileArtworkImage(obj[key],label):null;
   if(preview){preview.classList.add('ability-upload-preview');field.append(preview)}

@@ -50,7 +50,7 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
  const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit abilities'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
  const back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid||!target||!a?.enabled){body.append(el('p','Stored version data cannot be edited safely.'),action('Back to profile',back));return}
- let entries=readAbilities(target.abilityEntries),notes=String((base?row.abilities:target.abilities)??''),dirty=false,busy=false,artContext=null,artToken=0;
+ let entries=readAbilities(target.abilityEntries),notes=String((base?row.abilities:target.abilities)??''),dirty=false,busy=false,artContext={loading:true},artToken=0;
  const pending=new Map(),list=el('div',undefined,'ability-editor-list'+(embedded?' editor-ability-grid':'')),status=el('p','','notice'),top=flexBar(),bottom=flexBar();
  status.hidden=true;status.setAttribute('role','status');
  const report=t=>{status.hidden=false;status.textContent=t};
@@ -64,10 +64,11 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
  body.append(el('p','Add individual abilities for this arc and form. Customize the icon, accent color, category, power level and optional move illustration for each ability.'),add,list,bottom);
 
  function draftImage(file,label){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=label;const url=URL.createObjectURL(file),release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
- function imagePreview(entry,key,label){if(artContext?.linked){const r=moduleArtworkResolve(artContext,entry,key,'Ability artwork');return r.id?profileArtworkImage(r.id,label,r.binding):null}const draft=pending.get(entry.id+'/'+key);return draft?draftImage(draft.file,label):entry[key]?profileArtworkImage(entry[key],label):null}
+ function imagePreview(entry,key,label){if(artContext?.loading)return el('span','','ability-art-loading');if(artContext?.linked){const r=moduleArtworkResolve(artContext,entry,key,'Ability artwork');return r.id?profileArtworkImage(r.id,label,r.binding):null}const draft=pending.get(entry.id+'/'+key);return draft?draftImage(draft.file,label):entry[key]?profileArtworkImage(entry[key],label):null}
  function imageEditor(entry,key,label){
   const wrap=el('fieldset',undefined,'profile-points-fieldset ability-image-editor');wrap.append(el('legend',label));
   const preview=imagePreview(entry,key,label);if(preview){preview.classList.add('ability-upload-preview');wrap.append(preview)}
+  if(artContext?.loading)return wrap;
   if(artContext?.linked){wrap.append(workspaceField('Library image',moduleArtworkSelect(artContext,entry,key,'Ability artwork',()=>{pending.delete(entry.id+'/'+key);mark();draw()})));return wrap}
   const input=el('input');input.type='file';input.accept='.png,.jpg,.jpeg,.webp,.gif';input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a supported image up to 5 MB.');input.value='';return}pending.set(entry.id+'/'+key,{file,id:crypto.randomUUID()});mark();draw()});
   wrap.append(workspaceField(preview?'Replace image':'Choose image',input));

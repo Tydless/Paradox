@@ -206,16 +206,16 @@ function emotionSheetEditor(value,onChange,context=null){
  const wrap=el('fieldset',undefined,'profile-points-fieldset profile-emotion-editor');wrap.append(el('legend','Emotions'));
  const preview=el('div',undefined,'profile-emotion-preview'),file=el('input'),status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
  file.type='file';file.accept='.png,.jpg,.jpeg,.webp,.gif';file.setAttribute('aria-label','Upload emotion sheet');
- let id=validEmotionSheetId(value),pending=null,changed=false,artContext=null,refreshToken=0;
+ let id=validEmotionSheetId(value),pending=null,changed=false,artContext=context?.row?.$id?{loading:true}:null,refreshToken=0;
  const remove=action('Remove emotion sheet',()=>{if(!confirm('Remove this emotion sheet from this version? The original image will be kept.'))return;id=null;pending=null;changed=true;file.value='';render();onChange()});
  function render(){
-  preview.replaceChildren();remove.disabled=!id&&!pending;file.closest('label')?.toggleAttribute('hidden',!!artContext?.linked);file.hidden=!!artContext?.linked;remove.hidden=!!artContext?.linked;
+  preview.replaceChildren();remove.disabled=!id&&!pending;file.closest('label')?.toggleAttribute('hidden',!!artContext?.linked);file.hidden=!!(artContext?.linked||artContext?.loading);remove.hidden=!!(artContext?.linked||artContext?.loading);if(artContext?.loading){preview.append(el('p','Loading artwork…','tag-helper'));return}
   if(artContext?.linked){const r=moduleArtworkResolve(artContext,{},'emotionSheetId','Emotion sheets','sheet');if(r.id){const b=el('button',undefined,'profile-artwork-tile');b.type='button';b.append(profileArtworkImage(r.id,'Emotion sheet',r.binding));b.addEventListener('click',()=>openProfileArtworkLightbox(r.id,'Emotion sheet',b,r.binding));preview.append(b)}else preview.append(el('p','No Emotion Sheet assigned.'));preview.append(el('p','Manage Folders → Emotion Sheets → Emotion Sheet.','tag-helper'));return}
   if(pending){const img=el('img');img.alt='Emotion sheet preview';const url=URL.createObjectURL(pending.file);const clean=()=>URL.revokeObjectURL(url);img.addEventListener('load',clean,{once:true});img.addEventListener('error',clean,{once:true});img.src=url;preview.append(img)}
   else if(id){const button=el('button',undefined,'profile-artwork-tile');button.type='button';button.append(profileArtworkImage(id,'Emotion sheet'));button.addEventListener('click',()=>openProfileArtworkLightbox(id,'Emotion sheet',button));preview.append(button)}
   else preview.append(el('p','No emotion sheet yet.'));
  }
- file.addEventListener('change',()=>{if(artContext?.linked)return;const image=file.files?.[0];if(!image)return;if(!validPlotImage(image)){status.hidden=false;status.textContent='Choose a supported image up to 5 MB.';file.value='';return}pending={file:image,id:crypto.randomUUID()};changed=true;status.hidden=true;render();onChange()});
+ file.addEventListener('change',()=>{if(artContext?.linked||artContext?.loading)return;const image=file.files?.[0];if(!image)return;if(!validPlotImage(image)){status.hidden=false;status.textContent='Choose a supported image up to 5 MB.';file.value='';return}pending={file:image,id:crypto.randomUUID()};changed=true;status.hidden=true;render();onChange()});
  wrap.append(el('p','Upload one complete expression sheet with your own drawings and labels. PNG transparency is preserved. Up to 5 MB.'),preview,workspaceField('Choose or replace emotion sheet',file),remove,status);render();
  async function refreshArtwork(){if(!context?.row?.$id)return;const token=++refreshToken,source=await characterArtworkSource(context.user);if(token!==refreshToken||!alive(context.view,context.user))return;artContext=moduleArtworkContext(context.row,context.arc,context.form,source);render()}
  void refreshArtwork();return {wrap,refreshArtwork,get changed(){return changed},get id(){return id},get pending(){return pending},reset(){if(artContext?.linked)return;id=null;pending=null;changed=true;file.value='';render();onChange()}}
@@ -319,7 +319,7 @@ function characterArtworkDisplay(row,arc,form,source){
 function fullBodyFrame(row,key='fullBodyId',placeholder=true){
  const frame=el('div',undefined,'showcase-figure');
  if(placeholder)frame.innerHTML='<svg viewBox="0 0 140 320" aria-hidden="true" fill="currentColor"><ellipse cx="70" cy="30" rx="21" ry="25"/><path d="M65 51h10v14l23 8 9 67-7 43-8-1 2-43-8-48-5 82 14 120 29 10v5l-43-1-13-112-13 112-43 4v-5l30-13 15-120-6-82-8 48 2 43-8 1-7-43 9-67 23-8Z"/></svg>';
- if(row[key]&&authorized){portraitNodes.set(frame,{id:row[key],user:authorized.$id,url:'',privateBinding:row.privateArtwork?.[key]});portraitObserver.observe(frame)}
+ if(row[key]&&authorized){artworkPending(frame);portraitNodes.set(frame,{id:row[key],user:authorized.$id,url:'',privateBinding:row.privateArtwork?.[key]});portraitObserver.observe(frame)}
  return frame
 }
 function showcaseCard(row,arc,form){

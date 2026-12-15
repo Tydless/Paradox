@@ -58,10 +58,14 @@ const removalObserver=new MutationObserver(()=>{
   for(const [node,state] of portraitNodes)if(!node.isConnected){portraitObserver.unobserve(node);if(state.url)URL.revokeObjectURL(state.url);portraitNodes.delete(node)}
 });
 removalObserver.observe(main,{childList:true,subtree:true});
+/* Loading is not a missing-image state. Keep placeholders out of sight until
+   the final chosen file has failed, and only reveal a decoded image. */
+function artworkPending(node){node.classList.add('artwork-pending')}
+function artworkSettled(node,ok){node.classList.remove('artwork-pending');node.classList.toggle('artwork-ready',ok)}
 function portraitImage(row,mode){
   const frame=el('div');frame.style.cssText='display:grid;place-items:center;overflow:hidden;background:#90C1CE;color:#173d49;aspect-ratio:1;position:relative;'+(mode==='home'?'border-radius:50%;max-width:100px;margin:0 auto 8px;':mode==='profile'?'width:min(240px,100%);':'width:100%;max-width:220px;margin:0 auto;');
-  const initial=el('span',String(row.name||'?').slice(0,1).toUpperCase());initial.style.cssText='font:36px var(--heading)';frame.append(initial);
-  if(row.portraitId&&authorized){portraitNodes.set(frame,{id:row.portraitId,user:authorized.$id,url:'',privateBinding:row.privateArtwork?.portraitId});portraitObserver.observe(frame)}
+  const initial=el('span',String(row.name||'?').slice(0,1).toUpperCase());initial.classList.add('artwork-placeholder');initial.style.cssText='font:36px var(--heading)';frame.append(initial);
+  if(row.portraitId&&authorized){artworkPending(frame);portraitNodes.set(frame,{id:row.portraitId,user:authorized.$id,url:'',privateBinding:row.privateArtwork?.portraitId});portraitObserver.observe(frame)}
   return frame
 }
 async function loadPortrait(node){
@@ -81,8 +85,9 @@ async function loadPortrait(node){
     if(!imageTypes.has(blob.type.split(';')[0]))throw Error('Unexpected image type');
     if(!node.isConnected||portraitNodes.get(node)!==state||authorized?.$id!==state.user)return;
     const url=URL.createObjectURL(blob);state.url=url;const img=el('img');img.alt=node.classList.contains('creator-header-avatar')||node.classList.contains('creator-avatar-preview')?'':node.classList.contains('showcase-figure')?'Full-body character artwork':node.classList.contains('plot-decoration')||node.classList.contains('plot-wallpaper')||node.classList.contains('plot-preview-image')?'':'Character portrait';img.style.cssText='width:100%;height:100%;object-fit:'+(node.classList.contains('showcase-figure')?'contain':'cover')+';position:absolute;inset:0';
-    img.addEventListener('error',()=>{img.remove();URL.revokeObjectURL(url);state.url='';node.title='Portrait could not be decoded.'},{once:true});img.addEventListener('load',()=>{if(node.classList.contains('showcase-figure'))node.classList.add('has-art')},{once:true});if(node.classList.contains('profile-gallery-image')){img.alt=state.artTitle||'Artwork';img.style.cssText='display:block;width:100%;height:auto;object-fit:contain';img.addEventListener('load',()=>node.querySelector('.profile-gallery-loading')?.remove(),{once:true});img.addEventListener('error',()=>{const label=node.querySelector('.profile-gallery-loading');if(label)label.textContent='Artwork unavailable'},{once:true})}img.src=url;node.append(img)
-  }catch{if(node.isConnected){node.title='Portrait unavailable. Check artwork permissions and try refreshing.';const label=node.querySelector('.profile-gallery-loading');if(label)label.textContent='Artwork unavailable'}}
+    img.style.visibility='hidden';const current=()=>node.isConnected&&portraitNodes.get(node)===state&&authorized?.$id===state.user;
+    img.addEventListener('error',()=>{img.remove();URL.revokeObjectURL(url);state.url='';if(current()){artworkSettled(node,false);node.title='Portrait could not be decoded.'}},{once:true});img.addEventListener('load',()=>{if(!current()){img.remove();URL.revokeObjectURL(url);state.url='';return}if(node.classList.contains('showcase-figure'))node.classList.add('has-art');artworkSettled(node,true);img.style.visibility=''},{once:true});if(node.classList.contains('profile-gallery-image')){img.alt=state.artTitle||'Artwork';img.style.cssText='display:block;width:100%;height:auto;object-fit:contain';img.addEventListener('load',()=>node.querySelector('.profile-gallery-loading')?.remove(),{once:true});img.addEventListener('error',()=>{const label=node.querySelector('.profile-gallery-loading');if(label)label.textContent='Artwork unavailable'},{once:true})}img.src=url;node.append(img)
+  }catch{if(node.isConnected&&portraitNodes.get(node)===state&&authorized?.$id===state.user){artworkSettled(node,false);node.title='Portrait unavailable. Check artwork permissions and try refreshing.';const label=node.querySelector('.profile-gallery-loading');if(label)label.textContent='Artwork unavailable'}}
 }
 const workspaceBase=characterPath.slice(0,characterPath.indexOf('/tables/',10))+'/tables/';
 

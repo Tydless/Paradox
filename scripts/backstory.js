@@ -35,7 +35,7 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,em
  const back=()=>relationship?void editRelationshipShared(relationship.source,relationship.target,arc,relationship.form):void openCharacter(row.$id,arc,form);
  const noun=relationship?'event':'chapter',heading=relationship?'Timeline':'Backstory',compactTimeline=!!(relationship&&embedded?.compactTimeline);
  if(model.invalid||!target||!a?.enabled||(relationship&&(!relationshipPresent(relationship.source,arc)||!relationshipPresent(relationship.target,arc)))){body.append(el('p','Stored version data cannot be edited safely.'),action('Back',back));return}
- let blocks=readBackstoryBlocks(relationship?target.timeline:target.backstoryBlocks),intro=relationship?'':String((base?row.backstory:target.backstory)??''),dirty=false,busy=false,artContext=null,artToken=0;
+ let blocks=readBackstoryBlocks(relationship?target.timeline:target.backstoryBlocks),intro=relationship?'':String((base?row.backstory:target.backstory)??''),dirty=false,busy=false,artContext=relationship?null:{loading:true},artToken=0;
  const pending=new Map(),status=el('p','','notice'),list=el('div',undefined,'backstory-editor-list'),preview=el('section',undefined,'backstory-editor-preview profile-info-card'),top=flexBar(),bottom=flexBar();let timelineDialog=null,timelinePreviewBody=null;
  status.hidden=true;status.setAttribute('role','status');preview.hidden=true;
  const report=t=>{status.hidden=false;status.textContent=t};
@@ -63,6 +63,7 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,em
  else body.append(el('p',relationship?'Add events in chronological order for '+relationshipArcLabel(arc)+'. This timeline is shared by both characters. Titles, text, illustrations and backgrounds are optional. Include a chapter number or date in the title if desired.':'Add individual illustrated chapters. Titles, text, illustrations and backgrounds are optional.'),add,...(embedded?[]:[showPreview]),split,bottom);
  function draftImage(file,title){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=title;const url=URL.createObjectURL(file),release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
  function previewArt(b,key,title){
+  if(artContext?.loading)return null;
   if(artContext?.linked){const r=moduleArtworkResolve(artContext,b,key,'Backstory artwork');if(!r.id)return null;const node=el('button',undefined,'profile-artwork-tile');node.type='button';node.append(profileArtworkImage(r.id,title,r.binding));node.addEventListener('click',()=>openProfileArtworkLightbox(r.id,title,node,r.binding));return node}
   const draft=pending.get(b.id+'/'+key);if(!draft&&!b[key])return null;
   const node=el('button',undefined,'profile-artwork-tile');node.type='button';node.setAttribute('aria-label','View '+title);node.append(draft?draftImage(draft.file,title):profileArtworkImage(b[key],title));
@@ -73,6 +74,7 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,em
  function slider(label,b,key,min,max){const wrap=el('label',undefined,'backstory-slider'),name=el('span',label+' · '+b[key]+'%'),input=el('input');input.type='range';input.min=String(min);input.max=String(max);input.value=String(b[key]);input.addEventListener('input',()=>{b[key]=Number(input.value);name.textContent=label+' · '+b[key]+'%';mark()});wrap.append(name,input);return wrap}
  function imageEditor(b,key,label){
   const wrap=el('fieldset',undefined,'profile-points-fieldset backstory-image-editor');wrap.append(el('legend',label));const image=previewArt(b,key,label);if(image){image.classList.add('backstory-editor-thumb');wrap.append(image)}
+  if(artContext?.loading){wrap.append(el('p','Loading artwork…','tag-helper'));return wrap}
   if(artContext?.linked){wrap.append(workspaceField('Library image',moduleArtworkSelect(artContext,b,key,'Backstory artwork',()=>{pending.delete(b.id+'/'+key);mark();draw()})))}else{
   const input=el('input');input.type='file';input.accept='.png,.jpg,.jpeg,.webp,.gif';input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a supported image up to 5 MB.');input.value='';return}pending.set(b.id+'/'+key,{file,id:crypto.randomUUID()});mark();draw()});
   if(embedded){input.hidden=true;const pick=action(image?'Replace '+(key==='imageId'?'image':'background'):(key==='imageId'?'+ Image':'+ Background'),()=>input.click());wrap.append(input,pick);if(!image){wrap.classList.add('editor-empty-image-slot');return wrap}}else wrap.append(workspaceField(image?'Replace image':'Choose image',input));
