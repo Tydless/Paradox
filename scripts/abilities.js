@@ -4,7 +4,7 @@ function readAbilities(value){
  if(value==null)return [];
  if(!Array.isArray(value)||value.some(a=>!a||typeof a.id!=='string'||!a.id||a.id.length>36)||new Set(value.map(a=>a.id)).size!==value.length)throw Error('Invalid ability data');
  const str=v=>typeof v==='string'?v:'';
- return value.map(a=>({id:a.id,name:str(a.name),category:a.category==='distance'?'distance':'melee',power:Number.isInteger(a.power)?Math.min(5,Math.max(1,a.power)):1,description:str(a.description),limitations:str(a.limitations),icon:str(a.icon)||'sparkles',color:typeof a.color==='string'&&/^#[0-9a-f]{6}$/i.test(a.color)?a.color:'#25DDE8',iconId:validEmotionSheetId(a.iconId),imageId:validEmotionSheetId(a.imageId)}))
+ return value.map(a=>({id:a.id,name:str(a.name),category:a.category==='distance'?'distance':'melee',power:Number.isInteger(a.power)?Math.min(5,Math.max(1,a.power)):1,description:str(a.description),limitations:str(a.limitations),icon:str(a.icon)||'sparkles',color:typeof a.color==='string'&&/^#[0-9a-f]{6}$/i.test(a.color)?a.color:'#25DDE8',iconId:validEmotionSheetId(a.iconId),imageId:validEmotionSheetId(a.imageId),iconIdAsset:validEmotionSheetId(a.iconIdAsset),imageIdAsset:validEmotionSheetId(a.imageIdAsset)}))
 }
 
 /* Phase 7.2: ability cards and visual power/category indicators. */
@@ -35,11 +35,11 @@ function abilityContent(row){
  for(const a of abilities){
   const entry=el('article',undefined,'profile-ability-basic profile-ability-card');entry.style.setProperty('--ability-accent',a.color);
   const header=el('div',undefined,'ability-card-header'),icon=el('span',undefined,'ability-card-icon'),identity=el('div',undefined,'ability-card-identity');
-  icon.append(a.iconId?profileArtworkImage(a.iconId,a.name+' icon'):abilitySymbol(a.icon));identity.append(el('h3',a.name),abilityPowerMeter(a.power));header.append(icon,identity,abilityCategoryBadge(a.category));entry.append(header);
+  icon.append(a.iconId?profileArtworkImage(a.iconId,a.name+' icon',row.moduleArtworkBindings?.[a.iconId]):abilitySymbol(a.icon));identity.append(el('h3',a.name),abilityPowerMeter(a.power));header.append(icon,identity,abilityCategoryBadge(a.category));entry.append(header);
   if(a.description.trim()||a.limitations.trim()||a.imageId){
    const layout=el('div',undefined,'ability-card-body'+(a.imageId?' with-illustration':'')),copy=el('div',undefined,'ability-card-copy');
    for(const [label,value] of [['Description:',a.description],['Limitations:',a.limitations]])if(value.trim()){const p=el('p');p.append(el('strong',label),document.createTextNode(' '+value));copy.append(p)}
-   layout.append(copy);if(a.imageId){const image=el('button',undefined,'profile-artwork-tile ability-move-art');image.type='button';image.setAttribute('aria-label','View '+a.name+' illustration');image.append(profileArtworkImage(a.imageId,a.name));image.addEventListener('click',()=>openProfileArtworkLightbox(a.imageId,a.name,image));layout.append(image)}entry.append(layout)
+   layout.append(copy);if(a.imageId){const image=el('button',undefined,'profile-artwork-tile ability-move-art');image.type='button';image.setAttribute('aria-label','View '+a.name+' illustration');image.append(profileArtworkImage(a.imageId,a.name,row.moduleArtworkBindings?.[a.imageId]));image.addEventListener('click',()=>openProfileArtworkLightbox(a.imageId,a.name,image,row.moduleArtworkBindings?.[a.imageId]));layout.append(image)}entry.append(layout)
   }
   content.append(entry)
  }
@@ -50,7 +50,7 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
  const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit abilities'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
  const back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid||!target||!a?.enabled){body.append(el('p','Stored version data cannot be edited safely.'),action('Back to profile',back));return}
- let entries=readAbilities(target.abilityEntries),notes=String((base?row.abilities:target.abilities)??''),dirty=false,busy=false;
+ let entries=readAbilities(target.abilityEntries),notes=String((base?row.abilities:target.abilities)??''),dirty=false,busy=false,artContext=null,artToken=0;
  const pending=new Map(),list=el('div',undefined,'ability-editor-list'+(embedded?' editor-ability-grid':'')),status=el('p','','notice'),top=flexBar(),bottom=flexBar();
  status.hidden=true;status.setAttribute('role','status');
  const report=t=>{status.hidden=false;status.textContent=t};
@@ -64,10 +64,11 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
  body.append(el('p','Add individual abilities for this arc and form. Customize the icon, accent color, category, power level and optional move illustration for each ability.'),add,list,bottom);
 
  function draftImage(file,label){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=label;const url=URL.createObjectURL(file),release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
- function imagePreview(entry,key,label){const draft=pending.get(entry.id+'/'+key);return draft?draftImage(draft.file,label):entry[key]?profileArtworkImage(entry[key],label):null}
+ function imagePreview(entry,key,label){if(artContext?.linked){const r=moduleArtworkResolve(artContext,entry,key,'Ability artwork');return r.id?profileArtworkImage(r.id,label,r.binding):null}const draft=pending.get(entry.id+'/'+key);return draft?draftImage(draft.file,label):entry[key]?profileArtworkImage(entry[key],label):null}
  function imageEditor(entry,key,label){
   const wrap=el('fieldset',undefined,'profile-points-fieldset ability-image-editor');wrap.append(el('legend',label));
   const preview=imagePreview(entry,key,label);if(preview){preview.classList.add('ability-upload-preview');wrap.append(preview)}
+  if(artContext?.linked){wrap.append(workspaceField('Library image',moduleArtworkSelect(artContext,entry,key,'Ability artwork',()=>{pending.delete(entry.id+'/'+key);mark();draw()})));return wrap}
   const input=el('input');input.type='file';input.accept='.png,.jpg,.jpeg,.webp,.gif';input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a supported image up to 5 MB.');input.value='';return}pending.set(entry.id+'/'+key,{file,id:crypto.randomUUID()});mark();draw()});
   wrap.append(workspaceField(preview?'Replace image':'Choose image',input));
   if(preview){const remove=action('Remove image',()=>{if(busy)return;pending.delete(entry.id+'/'+key);entry[key]=null;mark();draw()});remove.classList.add('profile-delete');wrap.append(remove)}
@@ -86,16 +87,16 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
    up.disabled=index===0;down.disabled=index===entries.length-1;up.setAttribute('aria-label','Move ability up');down.setAttribute('aria-label','Move ability down');remove.classList.add('profile-delete');bar.append(up,down,duplicate,remove);
    const options=el('div',undefined,'ability-editor-options');options.append(workspaceField('Category',category),workspaceField('Power level',power));
    const indicators=el('div',undefined,'ability-editor-indicators');indicators.style.setProperty('--ability-accent',entry.color);indicators.setAttribute('aria-live','polite');
-   function paintIndicators(){indicators.style.setProperty('--ability-accent',entry.color);const icon=el('span',undefined,'ability-card-icon');icon.append(imagePreview(entry,'iconId','Ability icon')||abilitySymbol(entry.icon));indicators.replaceChildren(icon,abilityPowerMeter(entry.power),abilityCategoryBadge(entry.category));palette.style.setProperty('--ability-accent',entry.color);for(const b of palette.querySelectorAll('button')){const active=b.dataset.icon===entry.icon&&!entry.iconId&&!pending.has(entry.id+'/iconId');b.setAttribute('aria-pressed',String(active));b.classList.toggle('selected',active)}}category.addEventListener('change',paintIndicators);power.addEventListener('change',paintIndicators);
+   function paintIndicators(){indicators.style.setProperty('--ability-accent',entry.color);const icon=el('span',undefined,'ability-card-icon');icon.append(imagePreview(entry,'iconId','Ability icon')||abilitySymbol(entry.icon));indicators.replaceChildren(icon,abilityPowerMeter(entry.power),abilityCategoryBadge(entry.category));palette.style.setProperty('--ability-accent',entry.color);for(const b of palette.querySelectorAll('button')){const active=b.dataset.icon===entry.icon&&!imagePreview(entry,'iconId','Ability icon');b.setAttribute('aria-pressed',String(active));b.classList.toggle('selected',active)}}category.addEventListener('change',paintIndicators);power.addEventListener('change',paintIndicators);
    const palette=el('div',undefined,'ability-icon-picker');palette.setAttribute('role','group');palette.setAttribute('aria-label','Ability icon');
-   for(const kind of ["sparkles","zap","sword","fire","ice","shield","heart","eye","moon","sun","wind","water","skull","portal","music","star","target","clock","glitch","melee","distance"]){const b=action('',()=>{entry.icon=kind;entry.iconId=null;pending.delete(entry.id+'/iconId');mark();draw()});b.className='ability-icon-choice';b.dataset.icon=kind;b.title=kind[0].toUpperCase()+kind.slice(1);b.setAttribute('aria-label',b.title);b.append(abilitySymbol(kind));palette.append(b)}
+   for(const kind of ["sparkles","zap","sword","fire","ice","shield","heart","eye","moon","sun","wind","water","skull","portal","music","star","target","clock","glitch","melee","distance"]){const b=action('',()=>{entry.icon=kind;entry.iconId=null;entry.iconIdAsset=null;pending.delete(entry.id+'/iconId');mark();draw()});b.className='ability-icon-choice';b.dataset.icon=kind;b.title=kind[0].toUpperCase()+kind.slice(1);b.setAttribute('aria-label',b.title);b.append(abilitySymbol(kind));palette.append(b)}
    const color=el('input');color.type='color';color.value=entry.color;const hex=el('span',entry.color,'ability-color-value');color.addEventListener('input',()=>{entry.color=color.value;hex.textContent=entry.color;mark();paintIndicators()});
    const colors=el('div',undefined,'ability-color-picker');colors.append(workspaceField('Accent color',color),hex);for(const value of ['#25DDE8','#FF35D5','#A886FF','#55E58C','#FFB547','#FF6767','#E5E5EF']){const b=action('',()=>{entry.color=value;color.value=value;hex.textContent=value;mark();paintIndicators()});b.className='ability-color-swatch';b.style.backgroundColor=value;b.title=value;b.setAttribute('aria-label','Accent '+value);colors.append(b)}
    paintIndicators();
    card.append(el('h3','Ability '+(index+1)),bar,workspaceField('Ability name',name),options,colors,el('h3','Ability icon'),palette,imageEditor(entry,'iconId','Custom icon (optional)'),indicators,workspaceField('Description',area('description')),workspaceField('Limitations / costs',area('limitations')),imageEditor(entry,'imageId','Move illustration (optional)'));list.append(card)
   })
  }
- if(embedded)embedded.register({changed:()=>dirty,reset(){entries=[];pending.clear();mark();draw()},validate(){const missing=entries.findIndex(e=>!e.name.trim());return missing>=0?'Please enter a name for ability '+(missing+1)+'.':''},collect(model,uploads){const target=inventoryVersionTarget(model,arc,form);if(!target)return;target.abilityEntries=readAbilities(entries.map(e=>({...e,name:e.name.trim(),description:e.description.trim(),limitations:e.limitations.trim()})));for(const entry of target.abilityEntries)for(const key of ['iconId','imageId']){const item=pending.get(entry.id+'/'+key);if(item){entry[key]=item.id;uploads.set(item.id,item)}}}});
+ if(embedded)embedded.register({refreshArtwork,changed:()=>dirty,reset(){entries=[];pending.clear();mark();draw()},validate(){const missing=entries.findIndex(e=>!e.name.trim());return missing>=0?'Please enter a name for ability '+(missing+1)+'.':''},collect(model,uploads){const target=inventoryVersionTarget(model,arc,form);if(!target)return;target.abilityEntries=readAbilities(entries.map(e=>({...e,name:e.name.trim(),description:e.description.trim(),limitations:e.limitations.trim()})));for(const entry of target.abilityEntries)for(const key of ['iconId','imageId']){const item=pending.get(entry.id+'/'+key);if(item){entry[key]=item.id;uploads.set(item.id,item)}}}});
  async function persist(){
   if(busy||!alive(view,user))return;if(!dirty){back();return}
   const missing=entries.findIndex(e=>!e.name.trim());if(missing>=0){report('Please enter a name for ability '+(missing+1)+'.');list.children[missing]?.querySelector('input')?.focus();return}
@@ -113,7 +114,8 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
   }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}
   finally{busy=false;enabled.forEach(n=>n.disabled=false)}
  }
- draw()
+ draw();void refreshArtwork();
+ async function refreshArtwork(){const token=++artToken,source=await characterArtworkSource(user);if(token!==artToken||!alive(view,user))return;artContext=moduleArtworkContext(row,arc,form,source);draw()}
 }
 
 

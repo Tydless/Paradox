@@ -197,26 +197,28 @@ function personalityContent(row){
  if(String(row.personality??'').trim())content.append(el('p',row.personality));
  if(image){
   const title=el('div',undefined,'profile-emotions-heading');title.append(el('span','Emotions'));
-  const button=el('button',undefined,'profile-emotion-sheet profile-artwork-tile');button.type='button';button.setAttribute('aria-label','View emotion sheet');button.append(profileArtworkImage(image,'Emotion sheet'));button.addEventListener('click',()=>openProfileArtworkLightbox(image,'Emotion sheet',button));
+  const button=el('button',undefined,'profile-emotion-sheet profile-artwork-tile');button.type='button';button.setAttribute('aria-label','View emotion sheet');button.append(profileArtworkImage(image,'Emotion sheet',row.moduleArtworkBindings?.[image]));button.addEventListener('click',()=>openProfileArtworkLightbox(image,'Emotion sheet',button,row.moduleArtworkBindings?.[image]));
   content.append(title,button)
  }
  return content
 }
-function emotionSheetEditor(value,onChange){
+function emotionSheetEditor(value,onChange,context=null){
  const wrap=el('fieldset',undefined,'profile-points-fieldset profile-emotion-editor');wrap.append(el('legend','Emotions'));
  const preview=el('div',undefined,'profile-emotion-preview'),file=el('input'),status=el('p','','notice');status.hidden=true;status.setAttribute('role','status');
  file.type='file';file.accept='.png,.jpg,.jpeg,.webp,.gif';file.setAttribute('aria-label','Upload emotion sheet');
- let id=validEmotionSheetId(value),pending=null,changed=false;
+ let id=validEmotionSheetId(value),pending=null,changed=false,artContext=null,refreshToken=0;
  const remove=action('Remove emotion sheet',()=>{if(!confirm('Remove this emotion sheet from this version? The original image will be kept.'))return;id=null;pending=null;changed=true;file.value='';render();onChange()});
  function render(){
-  preview.replaceChildren();remove.disabled=!id&&!pending;
+  preview.replaceChildren();remove.disabled=!id&&!pending;file.closest('label')?.toggleAttribute('hidden',!!artContext?.linked);file.hidden=!!artContext?.linked;remove.hidden=!!artContext?.linked;
+  if(artContext?.linked){const r=moduleArtworkResolve(artContext,{},'emotionSheetId','Emotion sheets','sheet');if(r.id){const b=el('button',undefined,'profile-artwork-tile');b.type='button';b.append(profileArtworkImage(r.id,'Emotion sheet',r.binding));b.addEventListener('click',()=>openProfileArtworkLightbox(r.id,'Emotion sheet',b,r.binding));preview.append(b)}else preview.append(el('p','No Emotion Sheet assigned.'));preview.append(el('p','Manage Folders → Emotion Sheets → Emotion Sheet.','tag-helper'));return}
   if(pending){const img=el('img');img.alt='Emotion sheet preview';const url=URL.createObjectURL(pending.file);const clean=()=>URL.revokeObjectURL(url);img.addEventListener('load',clean,{once:true});img.addEventListener('error',clean,{once:true});img.src=url;preview.append(img)}
   else if(id){const button=el('button',undefined,'profile-artwork-tile');button.type='button';button.append(profileArtworkImage(id,'Emotion sheet'));button.addEventListener('click',()=>openProfileArtworkLightbox(id,'Emotion sheet',button));preview.append(button)}
   else preview.append(el('p','No emotion sheet yet.'));
  }
- file.addEventListener('change',()=>{const image=file.files?.[0];if(!image)return;if(!validPlotImage(image)){status.hidden=false;status.textContent='Choose a supported image up to 5 MB.';file.value='';return}pending={file:image,id:crypto.randomUUID()};changed=true;status.hidden=true;render();onChange()});
+ file.addEventListener('change',()=>{if(artContext?.linked)return;const image=file.files?.[0];if(!image)return;if(!validPlotImage(image)){status.hidden=false;status.textContent='Choose a supported image up to 5 MB.';file.value='';return}pending={file:image,id:crypto.randomUUID()};changed=true;status.hidden=true;render();onChange()});
  wrap.append(el('p','Upload one complete expression sheet with your own drawings and labels. PNG transparency is preserved. Up to 5 MB.'),preview,workspaceField('Choose or replace emotion sheet',file),remove,status);render();
- return {wrap,get changed(){return changed},get id(){return id},get pending(){return pending},reset(){id=null;pending=null;changed=true;file.value='';render();onChange()}}
+ async function refreshArtwork(){if(!context?.row?.$id)return;const token=++refreshToken,source=await characterArtworkSource(context.user);if(token!==refreshToken||!alive(context.view,context.user))return;artContext=moduleArtworkContext(context.row,context.arc,context.form,source);render()}
+ void refreshArtwork();return {wrap,refreshArtwork,get changed(){return changed},get id(){return id},get pending(){return pending},reset(){if(artContext?.linked)return;id=null;pending=null;changed=true;file.value='';render();onChange()}}
 }
 
 const formContentSections=['personality','backstory','abilities','inventory'];
@@ -250,6 +252,7 @@ function resolveCharacterVariant(row,v,arc,form='normal'){
   const points=readProfilePoints(resolved.profilePoints),normalPoints=readProfilePoints(normal.profilePoints);
   for(const [key,group] of [['appearancePoints','appearance'],['basicPoints','basic']]){if(core[key]==='inherit')points[group]=normalPoints[group];else if(core[key]==='empty')points[group]=[]}
   resolved.profilePoints=JSON.stringify(points);
+  resolved.moduleEmotionEmpty=modes.personality==='empty';resolved.moduleAbilityForm=modes.abilities==='inherit'?'normal':form;
   if(modes.personality==='inherit'||modes.personality==='empty'){const p=readProfilePoints(resolved.profilePoints);p.personality=modes.personality==='inherit'?readProfilePoints(normal.profilePoints).personality:[];resolved.profilePoints=JSON.stringify(p);resolved.personality=modes.personality==='inherit'?normal.personality:null;resolved.emotionSheetId=modes.personality==='inherit'?normal.emotionSheetId:null}
   if(modes.backstory==='inherit'||modes.backstory==='empty'){resolved.backstory=modes.backstory==='inherit'?normal.backstory:null;resolved.backstoryBlocks=modes.backstory==='inherit'?normal.backstoryBlocks:[]}
   if(modes.abilities==='inherit'||modes.abilities==='empty'){resolved.abilities=modes.abilities==='inherit'?normal.abilities:null;resolved.abilityEntries=modes.abilities==='inherit'?normal.abilityEntries:[]}
@@ -311,7 +314,7 @@ function characterArtworkDisplay(row,arc,form,source){
  const gallery=assetProfileGalleryResolve(source.entries,source.folders,{characterId:row.$id,arc,form});
  result.privateGallery=gallery.assets.map(asset=>({id:asset.id,fileId:asset.file.remoteId,title:asset.name,privateBinding:{source,asset}}));
  result.privateGalleryStatus=gallery.status;result.privateArtwork=bindings;
- return result
+ return moduleArtworkProjection(result,moduleArtworkContext(row,arc,form,source))
 }
 function fullBodyFrame(row,key='fullBodyId',placeholder=true){
  const frame=el('div',undefined,'showcase-figure');

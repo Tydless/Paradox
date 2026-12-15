@@ -12,7 +12,7 @@ function readInventory(value){
  const layout=(p,i=0)=>({...position(p),scale:Math.max(.01,num(p?.scale,1)),rotation:num(p?.rotation,0),mirrorX:p?.mirrorX===true,layer:Number.isSafeInteger(p?.layer)?p.layer:i});
  const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:null;
  const b=value.bag;
- return {capacity:value.capacity,layoutVersion:value.layoutVersion===1?1:0,canvasHeight:Math.min(400,Math.max(45,num(value.canvasHeight,65))),customDrop:value.customDrop===true,bag:{name:str(b.name),description:str(b.description),closedImageId:validEmotionSheetId(b.closedImageId),openImageId:validEmotionSheetId(b.openImageId),layout:layout(b.layout),glow:color(b.glow),dropArea:{...position(b.dropArea),width:Math.max(.01,num(b.dropArea?.width,.4)),height:Math.max(.01,num(b.dropArea?.height,.4))},infoPosition:position(b.infoPosition)},items:value.items.map((i,index)=>({id:i.id,name:str(i.name),description:str(i.description),imageId:validEmotionSheetId(i.imageId),stored:i.stored!==false,layout:layout(i.layout,index),infoPosition:position(i.infoPosition),customInfo:i.customInfo===true,glow:color(i.glow)}))};
+ return {capacity:value.capacity,layoutVersion:value.layoutVersion===1?1:0,canvasHeight:Math.min(400,Math.max(45,num(value.canvasHeight,65))),customDrop:value.customDrop===true,bag:{name:str(b.name),description:str(b.description),closedImageId:validEmotionSheetId(b.closedImageId),openImageId:validEmotionSheetId(b.openImageId),layout:layout(b.layout),glow:color(b.glow),dropArea:{...position(b.dropArea),width:Math.max(.01,num(b.dropArea?.width,.4)),height:Math.max(.01,num(b.dropArea?.height,.4))},infoPosition:position(b.infoPosition)},items:value.items.map((i,index)=>({id:i.id,name:str(i.name),description:str(i.description),imageId:validEmotionSheetId(i.imageId),imageIdAsset:validEmotionSheetId(i.imageIdAsset),stored:i.stored!==false,layout:layout(i.layout,index),infoPosition:position(i.infoPosition),customInfo:i.customInfo===true,glow:color(i.glow)}))};
 }
 function newInventory(){return readInventory({capacity:3,bag:{name:'Bag'},items:[]})}
 function inventoryCounter(inventory){
@@ -114,7 +114,7 @@ function inventoryContent(row){
   }
   node.append(el('small',title));return node
  }
- function art(id,kind,title){return id?profileArtworkImage(id,title):fallback(kind,title)}
+ function art(id,kind,title){return id?profileArtworkImage(id,title,row.moduleArtworkBindings?.[id]):fallback(kind,title)}
  const closedLayer=el('span',undefined,'inventory-bag-layer inventory-bag-closed'),openLayer=el('span',undefined,'inventory-bag-layer inventory-bag-open');
  closedLayer.setAttribute('aria-hidden','true');openLayer.setAttribute('aria-hidden','true');
  closedLayer.append(art(bagId,'bag','Closed bag'));
@@ -342,7 +342,8 @@ function editInventoryLayout(row,arc='1',form='normal',embedded=null){
  const user=authorized.$id,view=embedded?embedded.view:++viewVersion,body=embedded?embedded.host:characterShell('Edit inventory layout'),model=readCharacterVersions(row),a=model.arcs[arc],base=arc==='1'&&form==='normal',target=base?a:form==='normal'?a?.normal:a?.forms.find(f=>f.id===form)?.data;
  const back=()=>void openCharacter(row.$id,arc,form);
  if(model.invalid||!target||!a?.enabled||!(embedded?embedded.value:target.inventory)){body.append(el('p','Create a valid inventory before editing its layout.'),action('Back to profile',back));return}
- let draft=inventoryPreparedLayout(embedded?embedded.value:target.inventory),dirty=false,busy=false,selected=embedded?embedded.selected:'bag',open=true,mode='object',drag=null,preview=false;
+ const projected=moduleArtworkProjection({inventory:embedded?embedded.value:target.inventory},embedded?.artContext),bindings=projected.moduleArtworkBindings||{};
+ let draft=inventoryPreparedLayout(projected.inventory),dirty=false,busy=false,selected=embedded?embedded.selected:'bag',open=true,mode='object',drag=null,preview=false;
  const top=flexBar(),bottom=flexBar(),status=el('p','','notice'),workspace=el('div',undefined,'inventory-layout-workspace'),canvas=el('div',undefined,'inventory-stage inventory-layout-canvas'),panel=el('div',undefined,'inventory-layout-controls'),previewHost=el('div',undefined,'inventory-layout-preview'),canvasWrap=el('div',undefined,'inventory-layout-canvas-wrap'),nodes=new Map();
  status.hidden=true;status.setAttribute('role','status');
  const report=t=>{status.hidden=false;status.textContent=t};
@@ -364,7 +365,7 @@ function editInventoryLayout(row,arc='1',form='normal',embedded=null){
  pop.tabIndex=0;pop.setAttribute('role','button');pop.setAttribute('aria-label','Move item information box');
  function objectFor(id){return id==='bag'?draft.bag:draft.items.find(i=>i.id===id)}
  function labelFor(id){return objectFor(id)?.name||(id==='bag'?'Bag':'Unnamed item')}
- function makeImage(id,label,mapKey){const pending=embedded?.pending.get(mapKey);return pending?embedded.preview(pending.file,label):id?profileArtworkImage(id,label):el('span',label,'inventory-layout-placeholder')}
+ function makeImage(id,label,mapKey){const pending=embedded?.pending.get(mapKey);return pending&&!embedded?.artContext?.linked?embedded.preview(pending.file,label):id?profileArtworkImage(id,label,bindings[id]):el('span',label,'inventory-layout-placeholder')}
  const bagNode=el('button',undefined,'inventory-object inventory-layout-object inventory-layout-bag');bagNode.type='button';
  const closed=el('div',undefined,'inventory-layout-art inventory-layout-closed'),opened=el('div',undefined,'inventory-layout-art inventory-layout-open');
  const closedId=draft.bag.closedImageId||draft.bag.openImageId,openId=draft.bag.openImageId||draft.bag.closedImageId;
@@ -387,7 +388,7 @@ function editInventoryLayout(row,arc='1',form='normal',embedded=null){
  function switchPreview(value){
   if(busy)return;preview=value;workspace.hidden=value;previewHost.hidden=!value;
   editButton.disabled=!value;previewButton.disabled=value;reset.disabled=value;if(embedded)panel.hidden=true;
-  previewHost.replaceChildren();if(value)previewHost.append(inventoryContent({...row,inventory:readInventory(draft)}));else paint()
+  previewHost.replaceChildren();if(value)previewHost.append(inventoryContent({...row,inventory:readInventory(draft),moduleArtworkBindings:bindings}));else paint()
  }
  function paint(){
   inventoryStageLayout(canvas,draft);
@@ -501,7 +502,7 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
  const existing=readInventory(target.inventory),copied=copySource?inventoryCopyFrom(model,copySource.arc,copySource.form,arc,form):null,pending=new Map();
  if(copySource&&!copied){body.append(el('p','The selected source inventory is unavailable.'),action('Back to profile',back));return}
  const draft=copied||existing||newInventory();
- let removed=false;
+ let removed=false,artContext=null,artToken=0;
  let dirty=!!copied,busy=false;
  const top=flexBar(),bottom=flexBar(),status=el('p','','notice'),counter=el('p',undefined,'inventory-count'),list=el('div',undefined,'ability-editor-list'),bag=el('section',undefined,'ability-editor-card inventory-editor-bag'),bagImages=el('div',undefined,'inventory-editor-images');
  status.hidden=true;status.setAttribute('role','status');counter.setAttribute('aria-live','polite');
@@ -540,6 +541,7 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
  }
  function imageEditor(obj,key,mapKey,label,redraw){
   const field=el('fieldset',undefined,'profile-points-fieldset ability-image-editor');field.append(el('legend',label));
+  if(artContext?.linked){const slot=mapKey==='bag/closedImageId'?'bag-closed':mapKey==='bag/openImageId'?'bag-open':null,r=moduleArtworkResolve(artContext,obj,key,'Inventory items',slot);if(r.id){const image=profileArtworkImage(r.id,label,r.binding);image.classList.add('ability-upload-preview');field.append(image)}if(slot)field.append(el('p','Assign this named slot in Manage Folders → Inventory.','tag-helper'));else field.append(workspaceField('Library image',moduleArtworkSelect(artContext,obj,key,'Inventory items',()=>{pending.delete(mapKey);mark();redraw();embedded?.redrawLayout?.()})));return field}
   const pendingFile=pending.get(mapKey),preview=pendingFile?draftPreview(pendingFile.file,label):obj[key]?profileArtworkImage(obj[key],label):null;
   if(preview){preview.classList.add('ability-upload-preview');field.append(preview)}
   const input=el('input');input.type='file';input.accept='.png,.jpg,.jpeg,.webp,.gif';
@@ -589,12 +591,13 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
   finally{busy=false;enabled.forEach(n=>n.disabled=false)}
  }
  if(embedded){
-  embedded.register({changed:()=>dirty,reset(){removed=true;dirty=true;pending.clear();body.hidden=true;embedded.removed(true)},validate(){if(removed||!dirty)return '';if(!draft.bag.name.trim())return 'Please enter a bag name.';if(!Number.isSafeInteger(draft.capacity)||draft.capacity<0)return 'Enter a non-negative whole number for storage capacity.';const i=draft.items.findIndex(item=>!item.name.trim());return i<0?'':'Please enter a name for item '+(i+1)+'.'},collect(model,uploads){const target=inventoryVersionTarget(model,arc,form);if(removed){target.inventory=null;return}const value=readInventory(draft);value.bag.name=value.bag.name.trim();value.bag.description=value.bag.description.trim();for(const key of ['closedImageId','openImageId']){const file=pending.get('bag/'+key);if(file){value.bag[key]=file.id;uploads.set(file.id,file)}}for(const item of value.items){item.name=item.name.trim();item.description=item.description.trim();const file=pending.get('item/'+item.id);if(file){item.imageId=file.id;uploads.set(file.id,file)}}target.inventory=value}});
-  embedded.layout=(host,panelHost)=>{const context={view,host,panelHost,selected:selectedItem,pending,preview:draftPreview,value:draft,selectItem:id=>embedded.selectItem(id),update(value){draft.layoutVersion=value.layoutVersion;draft.canvasHeight=value.canvasHeight;draft.customDrop=value.customDrop;for(const k of ['layout','dropArea','infoPosition','glow'])draft.bag[k]=value.bag[k];for(const item of draft.items){const next=value.items.find(x=>x.id===item.id);if(next)for(const k of ['layout','infoPosition','customInfo','glow'])item[k]=next[k]}mark(false)},};editInventoryLayout(row,arc,form,context);embedded.syncSelection=context.setSelected;return context};
+  embedded.register({refreshArtwork,changed:()=>dirty,reset(){removed=true;dirty=true;pending.clear();body.hidden=true;embedded.removed(true)},validate(){if(removed||!dirty)return '';if(!draft.bag.name.trim())return 'Please enter a bag name.';if(!Number.isSafeInteger(draft.capacity)||draft.capacity<0)return 'Enter a non-negative whole number for storage capacity.';const i=draft.items.findIndex(item=>!item.name.trim());return i<0?'':'Please enter a name for item '+(i+1)+'.'},collect(model,uploads){const target=inventoryVersionTarget(model,arc,form);if(removed){target.inventory=null;return}const value=readInventory(draft);value.bag.name=value.bag.name.trim();value.bag.description=value.bag.description.trim();for(const key of ['closedImageId','openImageId']){const file=pending.get('bag/'+key);if(file){value.bag[key]=file.id;uploads.set(file.id,file)}}for(const item of value.items){item.name=item.name.trim();item.description=item.description.trim();const file=pending.get('item/'+item.id);if(file){item.imageId=file.id;uploads.set(file.id,file)}}target.inventory=value}});
+  embedded.layout=(host,panelHost)=>{const context={view,host,panelHost,selected:selectedItem,pending,preview:draftPreview,value:draft,artContext,selectItem:id=>embedded.selectItem(id),update(value){draft.layoutVersion=value.layoutVersion;draft.canvasHeight=value.canvasHeight;draft.customDrop=value.customDrop;for(const k of ['layout','dropArea','infoPosition','glow'])draft.bag[k]=value.bag[k];for(const item of draft.items){const next=value.items.find(x=>x.id===item.id);if(next)for(const k of ['layout','infoPosition','customInfo','glow'])item[k]=next[k]}mark(false)},};editInventoryLayout(row,arc,form,context);embedded.syncSelection=context.setSelected;return context};
   embedded.restore=()=>{removed=false;selectedItem='bag';body.hidden=false;dirty=true;drawBagImages();drawItems();updateCounter()};
   embedded.refresh=()=>{drawBagImages();drawItems();updateCounter()};embedded.selectItem=id=>{selectedItem=id;drawItems()};
   embedded.hasInventory=()=>!removed&&(!!existing||dirty);
  }
- drawBagImages();drawItems();updateCounter()
+ drawBagImages();drawItems();updateCounter();void refreshArtwork();
+ async function refreshArtwork(){const token=++artToken,source=await characterArtworkSource(user);if(token!==artToken||!alive(view,user))return;artContext=moduleArtworkContext(row,arc,form,source);drawBagImages();drawItems();embedded?.redrawLayout?.()}
 }
 

@@ -138,3 +138,38 @@ async function assetSlotPreview({load,isCurrent=()=>true}){
  select.addEventListener('change',draw);frame.append(image);d.append(el('h3','Automatic slot binding preview'),el('p','Switch slots to see their assigned artwork automatically. This preview never changes a profile.','tag-helper'),workspaceField('Connected folder context',select),buttons,frame,info,action('Close',finish));
  d.addEventListener('cancel',e=>{e.preventDefault();finish()});d.addEventListener('close',finish);document.body.append(d);try{d.showModal()}catch{finish();return}watch=new MutationObserver(()=>{if(!active())finish()});watch.observe(document.body,{childList:true,subtree:true});draw()
 }
+
+/* Module artwork: explicit stable manifest IDs, never persisted storage IDs.
+   Only the effective character/arc/form collection may supply a binding. */
+function moduleArtworkContext(row,arc,form,source){return {characterId:row?.$id,arc,form,source,linked:!!row?.$id&&!!source?.folders.some(f=>f.category==='Character'&&f.characterId===row.$id)}}
+function moduleArtworkChoices(ctx,purpose,slot=null){
+ if(!ctx?.linked)return [];
+ const {source,characterId,arc,form}=ctx,roots=source.folders.filter(f=>f.category==='Character'&&f.characterId===characterId);
+ if(roots.length!==1)return [];
+ const requested=assetFolderTransformationPurpose(purpose)?form:'normal',version=source.folders.find(f=>f.versionArc===arc&&f.versionForm===requested&&assetFolderContext(source.folders,f.id).characterFolderId===roots[0].id);
+ const effective=version&&assetFolderArtResolve(source.folders,version.id).source;if(!effective)return [];
+ return source.entries.filter(a=>{const folder=source.folders.find(f=>f.id===a.folderId);if(!folder)return false;const c=assetFolderContext(source.folders,folder.id);return c.characterFolderId===roots[0].id&&assetPickerPurpose(c.purpose)===assetPickerPurpose(purpose)&&assetFolderManagedForm(source.folders,folder.id)?.id===effective.id&&(a.slot||null)===slot})
+}
+function moduleArtworkResolve(ctx,obj,key,purpose,slot=null){
+ if(!ctx?.linked)return {id:obj?.[key]||null,binding:null};
+ const candidates=moduleArtworkChoices(ctx,purpose,slot),asset=slot?(candidates.length===1?candidates[0]:null):candidates.find(a=>a.id===obj?.[key+'Asset']);
+ return asset?{id:asset.file.remoteId,binding:{source:ctx.source,asset}}:{id:null,binding:null}
+}
+function moduleArtworkSelect(ctx,obj,key,purpose,change){
+ const select=el('select');select.setAttribute('aria-label','Select library illustration');const none=el('option','No illustration');none.value='';select.append(none);
+ const choices=moduleArtworkChoices(ctx,purpose);
+ for(const a of choices){const option=el('option',a.name+' · '+assetPickerPath(ctx.source.folders,a.folderId));option.value=a.id;select.append(option)}
+ const current=obj[key+'Asset'];if(current&&!choices.some(a=>a.id===current)){const missing=el('option','Assigned asset unavailable');missing.value=current;missing.disabled=true;select.append(missing)}
+ select.value=current||'';select.addEventListener('change',()=>{obj[key+'Asset']=select.value||null;change()});
+ return select
+}
+function moduleArtworkProjection(row,ctx){
+ if(!ctx?.linked)return row;
+ const bindings={},result={...row};
+ function apply(obj,key,purpose,slot=null,context=ctx){const r=moduleArtworkResolve(context,obj,key,purpose,slot);obj[key]=r.id;if(r.binding)bindings[r.id]=r.binding}
+ if(row.inventory){const inv=readInventory(row.inventory);apply(inv.bag,'closedImageId','Inventory items','bag-closed');apply(inv.bag,'openImageId','Inventory items','bag-open');for(const item of inv.items)apply(item,'imageId','Inventory items');result.inventory=inv}
+ const abilities=readAbilities(row.abilityEntries);for(const a of abilities){const c=row.moduleAbilityForm==='normal'?{...ctx,form:'normal'}:ctx;apply(a,'iconId','Ability artwork',null,c);apply(a,'imageId','Ability artwork',null,c)}result.abilityEntries=abilities;
+ const blocks=readBackstoryBlocks(row.backstoryBlocks);for(const b of blocks){apply(b,'imageId','Backstory artwork');apply(b,'backgroundId','Backstory artwork')}result.backstoryBlocks=blocks;
+ if(!row.moduleEmotionEmpty)apply(result,'emotionSheetId','Emotion sheets','sheet');else result.emotionSheetId=null;
+ result.moduleArtworkBindings=bindings;return result
+}

@@ -7,7 +7,7 @@ const assetFolderId=id=>typeof id==='string'&&/^[a-zA-Z0-9._-]{1,36}$/.test(id);
 /* 12.1a — optional starter structures and named slot schemas. */
 const assetFolderTemplates={
  World:[['Characters','None','','#65c99d'],['World Artwork','Asset','Artwork','#50d89a'],['Locations','Asset','World backgrounds','#7699e0']],
- Character:[['Turnaround','Asset','Turnaround','#36b9bb'],['Relationships','Asset','Relationships','#e19bbd'],['Artwork','Asset','Artwork','#50d89a'],['Portraits','Asset','Portraits','#d6bb65'],['Backstory','Asset','Backstory artwork','#7699e0'],['Inventory','Asset','Inventory items','#c28bd5'],['Abilities','Asset','Ability artwork','#aa91db']],
+ Character:[['Turnaround','Asset','Turnaround','#36b9bb'],['Relationships','Asset','Relationships','#e19bbd'],['Artwork','Asset','Artwork','#50d89a'],['Portraits','Asset','Portraits','#d6bb65'],['Backstory','Asset','Backstory artwork','#7699e0'],['Emotion Sheets','Asset','Emotion sheets','#36b9bb'],['Inventory','Asset','Inventory items','#c28bd5'],['Abilities','Asset','Ability artwork','#aa91db']],
  Relationships:[['Sprites','Asset','Relationship sprites','#e78086'],['Portraits','Asset','Relationship portraits','#d6bb65'],['Emotions','Asset','Relationship emotions','#e9bd65'],['Backgrounds','Asset','Relationship backgrounds','#7699e0'],['Frames','Asset','Relationship frames','#65c99d'],['Shared Artwork','Asset','Artwork','#bca0ff']]
 };
 /* 12.4e2b — only appearance-specific art belongs to transformations. */
@@ -22,9 +22,10 @@ const assetFolderSlotSchemas={
  'relationship sprites':[['default','Default'],...assetFolderMoodSlots],
  'sprites':[['default','Default'],...assetFolderMoodSlots],
  'relationship portraits':[['portrait','Relationship Portrait']],
+ 'emotion sheets':[['sheet','Emotion Sheet']],
  'relationship emotions':assetFolderMoodSlots
 };
-function assetFolderFixedOnly(folder){return folder?.category==='Asset'&&['portraits','relationship portraits'].includes(String(folder.purpose).trim().toLowerCase())}
+function assetFolderFixedOnly(folder){return folder?.category==='Asset'&&['portraits','relationship portraits','emotion sheets'].includes(String(folder.purpose).trim().toLowerCase())}
 function assetFolderInventory(folder){return folder?.category==='Asset'&&String(folder.purpose).trim().toLowerCase()==='inventory items'}
 function assetFolderSlots(folder){return folder?.category==='Asset'?(assetFolderSlotSchemas[String(folder.purpose).trim().toLowerCase()]||[]):[]}
 /* 12.1c: infer defaults only for new folders; explicit choices take precedence. */
