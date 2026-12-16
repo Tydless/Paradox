@@ -100,3 +100,5 @@
 .asset-slot-preview-frame img{display:block;max-width:100%;max-height:46vh;object-fit:contain}
 .asset-slot-preview-frame img[hidden]{display:none}
 .asset-slot-preview .action[aria-pressed=true]{border-color:#e19bbd;background:#453344;color:#f3b6d6}
+
+.asset-share-choice{display:flex;align-items:flex-start;gap:8px;padding:5px 0}.asset-share-choice input{width:auto;flex:none}.asset-share-choice span{overflow-wrap:anywhere;min-width:0}

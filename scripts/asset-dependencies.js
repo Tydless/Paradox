@@ -68,6 +68,7 @@ async function assetDependencyExtraSources(){
  const jobs=[['Plot',typeof listPlotRows==='function'?()=>listPlotRows():null],['Storytelling',typeof listStoryEntries==='function'?()=>listStoryEntries():null]],extra=[],issues=[];
  await Promise.all(jobs.map(async ([label,load])=>{if(!load){issues.push(label+' not available in this preview');return}try{extra.push({label,rows:await load()})}catch{issues.push(label+' records unavailable')}}));
  if(typeof authorized!=='undefined'&&authorized)extra.push({label:'Current creator avatar',rows:[{paradoxAvatarId:authorized.prefs?.paradoxAvatarId}]});else issues.push('Creator avatar not available in this preview');
+ if(typeof assetShareDependencySources==='function'&&typeof authorized!=='undefined'&&authorized){try{const shared=await assetShareDependencySources(authorized.$id);extra.push({label:'Published artwork',rows:shared.rows});if(shared.invalid)issues.push('Some publication records could not be verified')}catch{issues.push('Artwork publication records unavailable')}}
  return {extra,issues}
 }
 function assetDependencyLabel(info){return info.refs.length?info.refs.length+' known / potential use(s)':info.copies.length?'File shared by other assignments':info.status==='unknown'?'Usage not fully verified':'No known use in scanned records'}

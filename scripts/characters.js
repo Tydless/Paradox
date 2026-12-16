@@ -290,7 +290,7 @@ function duplicateCharacterForm(model,sourceArc,sourceForm,targetArc,id){
 }
 
 /* Private library bindings are render-only, never written to shared profiles. */
-async function characterArtworkSource(user){try{return await assetPickerReadOnlySource(user)}catch(error){console.warn('Private character artwork library unavailable:',error?.message||'Unknown error');return null}}
+async function characterArtworkSource(user){try{const source=await assetPickerReadOnlySource(user);return typeof assetSharingReadSource==='function'?await assetSharingReadSource(user,source):source}catch(error){console.warn('Private character artwork library unavailable:',error?.message||'Unknown error');return null}}
 function characterArtworkDisplay(row,arc,form,source){
  if(!source)return {...row,showcaseImage:row.fullBodyId||null};
  const roots=source.folders.filter(f=>f.category==='Character'&&f.characterId===row.$id);
