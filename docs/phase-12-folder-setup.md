@@ -158,3 +158,6 @@ See [12.7 Appwrite setup and security acceptance](phase-12-7-sharing.md). The ow
 
 ## Post-Folder System Polish 1
 Creator accepted 12.8 (8/8 reported). Restored portrait and turnaround placeholders, preserved pending-image suppression, centered form glyphs, added visible pronouns under identity plus gender hover/focus/tap disclosure, reordered Core Info and moved notes into Basic Information reader card. Reusable centered confirmation modal for folder/asset mutations, publication/revocation, and main editor reset/discard/delete-form. Other older confirmations remain for future gradual adoption. Dependency display labels human-readable, raw identity keys retained. No schema, storage, ACL or Relationship Editor layout changes. Live visual acceptance pending.
+
+## Post-Folder System Polish 2
+Reader-only refinement: use the original gender badge title (gender term only), keep visible pronouns in identity. Hide unavailable Arc and Turnaround buttons in profiles, center the available views, hide secondary side controls unless both directions are assigned. Missing-art placeholder remains when no views are assigned. Editor version controls and universal character search filters retain all arcs. No data or permission changes.

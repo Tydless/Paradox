@@ -8,3 +8,8 @@
 .profile-name-block{min-width:0}
 .profile-identity-pronouns{font:14px/1.35 var(--body);color:var(--ink,#c0c7d4);opacity:.85;margin:2px 0 8px;overflow-wrap:anywhere}
 .profile-turnaround .profile-illustration .showcase-figure>svg{width:85%;height:90%;max-height:100%;color:#697481;opacity:.65}
+
+/* Reader-only available turnaround controls; retain equal widths and center the group. */
+.profile-turnaround .turnaround-tabs{display:flex;justify-content:center;align-items:center;gap:5px;width:100%;box-sizing:border-box}
+.profile-turnaround .turnaround-tabs>.turnaround-button{flex:0 1 calc((100% - 10px)/3);min-width:0}
+.profile-turnaround .turnaround-tabs[hidden]{display:none!important}

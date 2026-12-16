@@ -258,9 +258,10 @@ function resolveCharacterVariant(row,v,arc,form='normal'){
   if(modes.inventory==='inherit'||modes.inventory==='empty')resolved.inventory=modes.inventory==='inherit'?normal.inventory:null;
  }return resolved
 }
-function characterArcButtons(selected,available,choose,filter=false){
+function characterArcButtons(selected,available,choose,filter=false,onlyAvailable=false){
  const group=el('div',undefined,'character-arc-buttons');group.setAttribute('role','group');group.setAttribute('aria-label',filter?'Filter by story arc':'Character story arc');
  for(const [id,label,color] of characterArcs){
+  if(onlyAvailable&&!available(id))continue;
   const b=action(label,()=>choose(id));b.className='character-arc-button';b.style.setProperty('--arc-color',color);b.disabled=!available(id);b.classList.toggle('arc-selected',id===selected&&!b.disabled);b.setAttribute('aria-pressed',String(id===selected&&!b.disabled));b.title=b.disabled?'Absent in '+label:filter&&id===selected?'Click again to show all arcs':label;group.append(b)
  }return group
 }
@@ -403,18 +404,20 @@ function turnaroundViewer(row){
   const previous=illustration.querySelector('.showcase-figure');if(previous)previous.replaceWith(frame);else illustration.prepend(frame);
   status.textContent=label+' view';
   for(const [key,button] of buttons){const selected=key===group;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));button.disabled=!turnaroundAvailable(row,key)}
-  sides.hidden=group!=='sideViewId';
+  sides.hidden=group!=='sideViewId'||sideButtons.size<2;
   for(const [key,button] of sideButtons){const selected=key===current;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));button.disabled=!row[key]}
  }
  for(const [key,label] of turnaroundViews){
+  if(!turnaroundAvailable(row,key))continue;
   const button=action(label,()=>{if(!turnaroundAvailable(row,key)||turnaroundGroup(current)===key)return;current=key==='sideViewId'?turnaroundSideChoice(row,lastSide):key;draw()});
   button.className='turnaround-button';button.title=turnaroundAvailable(row,key)?label+' view':label+' view not uploaded yet';buttons.set(key,button);tabs.append(button)
  }
  for(const [key,label] of turnaroundSideViews){
+  if(!row[key])continue;
   const button=action(label,()=>{if(!row[key]||current===key)return;current=lastSide=key;draw()});
   button.className='turnaround-button';button.title=row[key]?label+' side view':label+' side not uploaded yet';sideButtons.set(key,button);sides.append(button)
  }
- wrap.append(illustration,tabs,sides,characterCreatorCredit(row),status);draw();return wrap
+ tabs.hidden=buttons.size===0;wrap.append(illustration,tabs,sides,characterCreatorCredit(row),status);draw();return wrap
 }
 
 const genderOptions=[['male','Male'],['nonbinary','Nonbinary'],['female','Female']];
@@ -547,7 +550,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   const artSource=await characterArtworkSource(user);if(!alive(view,user))return;let tags=[],tagFailed=false;const openSections=new Set();let disposeAdaptive=()=>{};
   function draw(){if(!alive(view,user))return;disposeAdaptive();const row=characterArtworkDisplay(resolveCharacterVariant(original,versions,arc,form),arc,form,artSource),a=versions.arcs[arc];body.replaceChildren();
   const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
-  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));const more=el('details',undefined,'profile-more-menu'),summary=el('summary','⋯','action');summary.setAttribute('aria-label','Character actions');more.append(summary,characterDeleteButton(original,view,user));edit.append(more);toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));if(!artSource)body.append(el('p','Private library artwork could not be loaded. Saved profile artwork is shown where available. Open Manage Folders to check your library connection.','notice'));else if(row.privateGalleryStatus&&row.privateGalleryStatus!=='resolved')body.append(el('p','The connected private artwork collection is unavailable ('+row.privateGalleryStatus+'). Open Manage Folders to repair the connection. Legacy profile artwork is not shown.','notice'));
+  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));const more=el('details',undefined,'profile-more-menu'),summary=el('summary','⋯','action');summary.setAttribute('aria-label','Character actions');more.append(summary,characterDeleteButton(original,view,user));edit.append(more);toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()},false,true),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));if(!artSource)body.append(el('p','Private library artwork could not be loaded. Saved profile artwork is shown where available. Open Manage Folders to check your library connection.','notice'));else if(row.privateGalleryStatus&&row.privateGalleryStatus!=='resolved')body.append(el('p','The connected private artwork collection is unavailable ('+row.privateGalleryStatus+'). Open Manage Folders to repair the connection. Legacy profile artwork is not shown.','notice'));
   const header=el('div',undefined,'profile-identity');
   {const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
   const identity=el('div',undefined,'profile-name-block'),nameLine=el('div',undefined,'profile-name-line');nameLine.append(el('h1',row.name||'Unnamed'));
@@ -558,7 +561,7 @@ async function openCharacter(id,requestedArc,requestedForm){
   let viewer=null;const hasArtwork=true;{viewer=turnaroundViewer(row);const buttons=characterFormButtons(a,form,id=>{form=id;draw()});if(buttons)viewer.querySelector('.profile-illustration').append(buttons);layout.append(viewer);layout.classList.add('with-art')}
   const details=el('div',undefined,'profile-details');
   const facts=el('div',undefined,'profile-facts');
-  const gender=genderBadge(row.gender);if(gender||row.pronouns){const disclosure=el('details',undefined,'profile-gender-disclosure'),toggle=el('summary');toggle.setAttribute('aria-label','Show gender and pronouns');const genderLabel=genderOptions.find(([key])=>key===row.gender)?.[1]||'Not specified';if(gender)gender.removeAttribute('title');toggle.append(gender||el('span','?'));const pop=el('div',undefined,'profile-gender-popover');pop.append(el('strong',genderLabel));if(String(row.pronouns||'').trim())pop.append(el('span',row.pronouns.trim(),'profile-gender-pronouns'));disclosure.append(toggle,pop);disclosure.style.gridArea='gender';facts.append(disclosure)}else facts.classList.add('no-gender');facts.classList.add('profile-facts-race');
+  const gender=genderBadge(row.gender);if(gender){gender.style.gridArea='gender';facts.append(gender)}else facts.classList.add('no-gender');facts.classList.add('profile-facts-race');
   for(const [key,label] of [['age','Age'],['race','Race']]){const fact=el('div',undefined,'profile-fact');fact.style.gridArea=key;fact.append(el('span',label),el('strong',row[key]||'Not specified'));facts.append(fact)}
   const lifeBadge=lifeStatusBadge(row.lifeStatus);lifeBadge.style.gridArea='life';facts.append(lifeBadge);details.append(facts);
   const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);

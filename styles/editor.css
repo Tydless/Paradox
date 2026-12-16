@@ -79,10 +79,6 @@
 .editor-direction-arrows{display:grid;gap:8px;text-align:center;color:#e19bbd}
 .editor-relationship-global>summary{cursor:pointer;color:#e19bbd;padding:8px;border:1px solid #80607a}
 .profile-facts.profile-facts-race{grid-template-areas:"gender age race life"}
-.profile-gender-disclosure{position:relative;min-width:0}
-.profile-gender-disclosure summary{list-style:none;cursor:pointer}
-.profile-gender-disclosure summary::-webkit-details-marker{display:none}
-.profile-gender-popover{position:absolute;z-index:20;top:100%;left:0;white-space:nowrap;padding:8px 12px;border:1px solid #32dce7;background:#252e36;color:#d9faff}
 .profile-more-menu{position:relative;display:inline-block}
 .profile-more-menu summary{cursor:pointer;list-style:none}
 .profile-more-menu[open]>.action:not(summary){position:absolute;right:0;top:100%;z-index:20;white-space:nowrap}
@@ -444,7 +440,3 @@
 .character-form-buttons .character-form-button{display:grid;place-items:center;position:relative;padding:0;min-width:44px;width:44px;height:44px;line-height:1}
 .character-form-symbol{display:block;line-height:1;text-align:center}
 .character-form-button small{position:absolute;right:2px;bottom:2px;line-height:1}
-.profile-gender-disclosure .profile-gender-popover{white-space:normal;width:max-content;max-width:min(240px,70vw);overflow-wrap:anywhere;display:none;text-align:center}
-.profile-gender-popover strong,.profile-gender-pronouns{display:block}
-.profile-gender-pronouns{font-size:13px;margin-top:3px}
-.profile-gender-disclosure[open] .profile-gender-popover,.profile-gender-disclosure:hover .profile-gender-popover,.profile-gender-disclosure:focus-within .profile-gender-popover{display:block}
