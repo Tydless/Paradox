@@ -3,36 +3,58 @@
    Stored references, potential automatic connections and shared bytes are distinct. */
 const assetDependencyFileKeys=new Set(['portraitId','fullBodyId','sideViewId','rightSideViewId','backViewId','showcaseImage','emotionSheetId','closedImageId','openImageId','imageId','iconId','backgroundId','fileId','artId','reactionId','reactionBackgroundId','frameId','coverImageId','coverId','paradoxAvatarId','avatarId']);
 const assetDependencyAssetKeys=new Set(['imageIdAsset','iconIdAsset','backgroundIdAsset','reactionBackgroundIdAsset','frameChoice']);
+/* Keep raw paths as internal identity keys, but show human-readable context. */
+function assetDependencyDisplayLocation(label,path,record,records){
+ const parts=[label.replace(/ \[[^\]]+\]$/,'')],arcIndex=path.indexOf('arcs'),arcOverview=path.indexOf('relationshipArcOverviews'),arcPairs=path.indexOf('relationshipArcPairs'),arcKey=arcIndex>=0?path[arcIndex+1]:arcOverview>=0?path[arcOverview+1]:arcPairs>=0?path[arcPairs+1]:null;
+ if(arcKey)parts.push('Arc '+({1:'I',2:'II',3:'III',4:'IV'}[arcKey]||arcKey));
+ const getAt=n=>path.slice(0,n+1).reduce((v,k)=>v?.[k],record);
+ const formIndex=path.indexOf('forms');if(formIndex>=0){const f=getAt(formIndex+1);parts.push(f?.name||'Transformation '+(Number(path[formIndex+1])+1))}
+ const pairIndex=path.findIndex(k=>['relationshipPairs','relationshipArcPairs'].includes(k));
+ const entryIndex=path.indexOf('entries'),pair=pairIndex>=0?getAt(pairIndex+(path[pairIndex]==='relationshipArcPairs'?2:1)):entryIndex>=0?getAt(entryIndex+1):null;
+ if(pair?.targetId){const target=records.get(pair.targetId);parts.push('Relationship with '+(target?.name||'another character'))}
+ const key=path.at(-1),has=k=>path.includes(k);
+ if(key==='sharedFolderId')parts.push('Shared Relationship Artwork');
+ else if(has('timeline'))parts.push('Relationship Timeline');
+ else if(has('inventory'))parts.push('Inventory');
+ else if(has('abilityEntries'))parts.push('Abilities');
+ else if(has('backstoryBlocks'))parts.push('Backstory');
+ else if(has('relationshipOverview')||has('relationshipArcOverviews')||pairIndex>=0)parts.push('Relationships');
+ else if(has('profileArtwork'))parts.push('Artwork Gallery');
+ const names={portraitId:'Portrait',fullBodyId:'Full-body illustration',sideViewId:'Left-side view',rightSideViewId:'Right-side view',backViewId:'Back view',showcaseImage:'Showcase',emotionSheetId:'Emotion Sheet',closedImageId:'Closed bag',openImageId:'Open bag',imageId:'Illustration',imageIdAsset:'Illustration',iconId:'Icon',iconIdAsset:'Icon',backgroundId:'Background',backgroundIdAsset:'Background',reactionBackgroundId:'Reaction background',reactionBackgroundIdAsset:'Reaction background',frameChoice:'Portrait frame',frameId:'Portrait frame',artId:'Reaction artwork',reactionId:'Reaction artwork',fileId:'Artwork file',coverId:'Cover',coverImageId:'Cover',avatarId:'Avatar',paradoxAvatarId:'Avatar'};
+ const parent=getAt(path.length-2);if(parent?.name||parent?.title)parts.push(String(parent.name||parent.title).slice(0,150));
+ if(key!=='sharedFolderId')parts.push(names[key]||'Saved artwork reference');
+ return parts.join(' · ')
+}
 function assetDependencyIndex({folders=[],entries=[],characters=[],extra=[],issues=[],readVersions=null}={}){
  const byAsset=new Map(entries.map(a=>[a.id,[]])),byFile=new Map(),legacy=new Map(),folderRefs=new Map(),warnings=[...issues],folderMap=new Map(folders.map(f=>[f.id,f])),recordMap=new Map(characters.map(r=>[r.$id,r]));
  const dedupe=new Set(),fileOwners=new Map();
  for(const a of entries){const file=a.file?.remoteId;if(file){if(!fileOwners.has(file))fileOwners.set(file,[]);fileOwners.get(file).push(a.id)}}
  function add(id,kind,label,key){if(!byAsset.has(id))return;const token=JSON.stringify([id,kind,key]);if(dedupe.has(token))return;dedupe.add(token);byAsset.get(id).push({kind,label,key})}
  function ref(map,id,label){if(!map.has(id))map.set(id,new Set());map.get(id).add(label)}
- function walk(value,label,path=[],depth=0){
+ function walk(value,label,path=[],depth=0,record=value){
   if(depth>40){warnings.push(label+': nested data exceeds scan depth');return}
   if(!value||typeof value!=='object')return;
   for(const [key,v] of Object.entries(value)){
    if(key.startsWith('$'))continue;
-   const next=[...path,key],location=label+' · '+next.join('.');
+   const next=[...path,key],location=label+' · '+next.join('.'),display=assetDependencyDisplayLocation(label,next,record,recordMap);
    if(typeof v==='string'&&v&&assetFolderId(v)){
-    if(assetDependencyAssetKeys.has(key)||byAsset.has(v)&&!assetDependencyFileKeys.has(key)&&key!=='sharedFolderId'&&key!=='id'&&key!=='targetId'){if(v!=='default')add(v,assetDependencyAssetKeys.has(key)?'saved':'possible',location,location)}
+    if(assetDependencyAssetKeys.has(key)||byAsset.has(v)&&!assetDependencyFileKeys.has(key)&&key!=='sharedFolderId'&&key!=='id'&&key!=='targetId'){if(v!=='default')add(v,assetDependencyAssetKeys.has(key)?'saved':'possible',display,location)}
     if(assetDependencyFileKeys.has(key)){
      ref(byFile,v,location);ref(legacy,v,location);
-     for(const id of fileOwners.get(v)||[])add(id,'legacy',location,location)
+     for(const id of fileOwners.get(v)||[])add(id,'legacy',display,location)
     }else if(fileOwners.has(v)&&key!=='id'&&key!=='targetId'&&!assetDependencyAssetKeys.has(key)&&key!=='sharedFolderId'){
-     for(const id of fileOwners.get(v))add(id,'possible',location,location)
+     for(const id of fileOwners.get(v))add(id,'possible',display,location)
     }
-    if(key==='sharedFolderId'){ref(folderRefs,v,location);if(folderMap.has(v))for(const a of entries){let f=folderMap.get(a.folderId),seen=new Set();while(f&&!seen.has(f.id)){seen.add(f.id);if(f.id===v){add(a.id,'collection',location,location);break}f=folderMap.get(f.parentId)}}}
+    if(key==='sharedFolderId'){ref(folderRefs,v,location);if(folderMap.has(v))for(const a of entries){let f=folderMap.get(a.folderId),seen=new Set();while(f&&!seen.has(f.id)){seen.add(f.id);if(f.id===v){add(a.id,'collection',display,location);break}f=folderMap.get(f.parentId)}}}
    }
-   if(v&&typeof v==='object')walk(v,label,next,depth+1);
+   if(v&&typeof v==='object')walk(v,label,next,depth+1,record);
   }
  }
  for(const r of characters){
   const label=String(r.name||'Unnamed character')+' ['+r.$id+']';
   const {characterVersions,...root}=r;walk(root,label);
   if(characterVersions!=null&&characterVersions!==''){
-   try{const raw=typeof characterVersions==='string'?JSON.parse(characterVersions):characterVersions;if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('invalid');walk(raw,label,['characterVersions']);if(readVersions&&readVersions(r)?.invalid)warnings.push(label+': version data invalid; raw references retained')}
+   try{const raw=typeof characterVersions==='string'?JSON.parse(characterVersions):characterVersions;if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('invalid');walk(raw,label,['characterVersions'],0,{characterVersions:raw});if(readVersions&&readVersions(r)?.invalid)warnings.push(label+': version data invalid; raw references retained')}
    catch{warnings.push(label+': version JSON could not be fully scanned')}
   }
  }
@@ -76,7 +98,7 @@ function assetDependencyConfirm(index,ids,verb,extra=[]){
  const unique=[...new Set(ids)],lines=[];let total=0,copies=0;
  for(const id of unique){const info=index.usage(id),name=index.entries.find(a=>a.id===id)?.name||id;total+=info.refs.length;copies+=info.copies.length;for(const r of info.refs.slice(0,4))if(lines.length<10)lines.push(name+': '+r.label)}
  for(const note of extra)if(lines.length<10)lines.push(note);
- return confirm(verb+'?\n\n'+total+' known or potential use(s) across '+unique.length+' assignment(s).'+(copies?' Other assignments share some file bytes.':'')+(lines.length?'\n'+lines.join('\n'):'')+(index.issues.length?'\nScan incomplete: '+index.issues.length+' issue(s).':'')+'\n\nSaved snapshot only; other creators and unsaved drafts may have additional references. Original file bytes will not be deleted. Continue?')
+ return paradoxConfirm(verb+'?',{title:verb.startsWith('Remove')?'Remove artwork?':'Artwork connection warning',confirmLabel:verb.startsWith('Remove')?'Remove':'Continue',danger:true,details:lines,note:total+' known or potential use(s) across '+unique.length+' assignment(s). '+(copies?'Other assignments share some file bytes. ':'')+(index.issues.length?'Scan incomplete: '+index.issues.length+' issue(s). ':'')+'Saved snapshot only; other creators and unsaved drafts may have additional references. Original file bytes will not be deleted.'})
 }
 function assetDependencyShow(host,index,ids=null,title='Artwork usage report'){
  const d=el('dialog',undefined,'asset-folder-dialog asset-dependency-dialog'),body=el('div',undefined,'asset-dependency-content'),selected=ids?new Set(ids):null,items=index.entries.filter(a=>!selected||selected.has(a.id));

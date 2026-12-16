@@ -133,7 +133,7 @@ function profilePointsEditor(row,groups=['appearance','basic']){
  let dirty=false;
  function draw(){
   wrap.replaceChildren();
-  for(const [key,title] of [['appearance','Appearance'],['basic','Basic Information'],['personality','Personality']].filter(([key])=>groups.includes(key))){
+  for(const [key,title] of [['basic','Basic Information'],['appearance','Appearance'],['personality','Personality']].filter(([key])=>groups.includes(key))){
    const section=el('fieldset',undefined,'profile-points-fieldset');section.dataset.pointGroup=key;section.append(el('legend',title));
    const choices=el('div',undefined,'profile-point-choices');
    function add(label){if(!label||points[key].some(p=>p.label.toLowerCase()===label.toLowerCase()))return;points[key].push({label,value:''});dirty=true;draw();wrap.querySelector('[data-point-group="'+key+'"]').querySelectorAll('.profile-point-value').item(points[key].length-1)?.focus()}
@@ -153,8 +153,8 @@ function profilePointsEditor(row,groups=['appearance','basic']){
 }
 function profilePointCards(row){
  const p=readProfilePoints(row.profilePoints),grid=el('div',undefined,'profile-point-grid');
- for(const [key,title] of [['appearance','Appearance'],['basic','Basic Information']]){
-  const values=p[key].filter(x=>x.value.trim()),legacy=key==='appearance'?row.appearance:null;
+ for(const [key,title] of [['basic','Basic Information'],['appearance','Appearance']]){
+  const values=p[key].filter(x=>x.value.trim()),legacy=key==='appearance'?row.appearance:row.notes;
   if(!values.length&&!legacy)continue;
   const section=el('section',undefined,'profile-info-card profile-point-card'),list=el('dl');
   section.append(el('h2',title));
@@ -267,11 +267,11 @@ function characterArcButtons(selected,available,choose,filter=false){
 function characterFormButtons(a,selected,choose){
  if(!a.forms.length)return null;
  const layer=el('div',undefined,'character-form-buttons'),normal=action('⊙',()=>choose('normal'));
- normal.className='character-form-button';normal.title='Normal form';normal.setAttribute('aria-label','Normal form');normal.setAttribute('aria-pressed',String(selected==='normal'));normal.classList.toggle('form-selected',selected==='normal');
+ normal.replaceChildren(el('span','⊙','character-form-symbol'));normal.className='character-form-button';normal.title='Normal form';normal.setAttribute('aria-label','Normal form');normal.setAttribute('aria-pressed',String(selected==='normal'));normal.classList.toggle('form-selected',selected==='normal');
  const current=a.forms.find(f=>f.id===selected)||a.forms.find(f=>f.id===a.showcase)||a.forms[0];
  const right=el('div',undefined,'character-form-choice'),menu=el('div',undefined,'character-form-menu');menu.hidden=true;
  const alternate=action(current.symbol||'✦',()=>{if(a.forms.length===1){choose(current.id);return}menu.hidden=!menu.hidden;alternate.setAttribute('aria-expanded',String(!menu.hidden))});
- alternate.className='character-form-button';alternate.title=current.name;alternate.setAttribute('aria-label',a.forms.length>1?'Choose transformation':current.name);alternate.classList.toggle('form-selected',selected!=='normal');alternate.setAttribute('aria-pressed',String(selected!=='normal'));
+ alternate.replaceChildren(el('span',current.symbol||'✦','character-form-symbol'));alternate.className='character-form-button';alternate.title=current.name;alternate.setAttribute('aria-label',a.forms.length>1?'Choose transformation':current.name);alternate.classList.toggle('form-selected',selected!=='normal');alternate.setAttribute('aria-pressed',String(selected!=='normal'));
  if(a.forms.length>1){alternate.append(el('small',' ▾'));alternate.setAttribute('aria-expanded','false');for(const form of a.forms)menu.append(action((form.symbol||'✦')+' '+form.name,()=>choose(form.id)))}
  right.append(alternate,menu);layer.append(normal,right);return layer
 }
@@ -399,7 +399,7 @@ function turnaroundViewer(row){
  const buttons=new Map(),sideButtons=new Map();
  function draw(){
   const group=turnaroundGroup(current),label=group==='sideViewId'?(current==='rightSideViewId'?'Right side':'Left side'):turnaroundViews.find(([key])=>key===current)[1];
-  const frame=fullBodyFrame(row,current,false);frame.hidden=!row[current];frame.setAttribute('aria-label',label+' view of '+(row.name||'character'));
+  const frame=fullBodyFrame(row,current,true);frame.setAttribute('aria-label',label+' view of '+(row.name||'character'));
   const previous=illustration.querySelector('.showcase-figure');if(previous)previous.replaceWith(frame);else illustration.prepend(frame);
   status.textContent=label+' view';
   for(const [key,button] of buttons){const selected=key===group;button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));button.disabled=!turnaroundAvailable(row,key)}
@@ -549,20 +549,20 @@ async function openCharacter(id,requestedArc,requestedForm){
   const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
   toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));const more=el('details',undefined,'profile-more-menu'),summary=el('summary','⋯','action');summary.setAttribute('aria-label','Character actions');more.append(summary,characterDeleteButton(original,view,user));edit.append(more);toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()}),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));if(!artSource)body.append(el('p','Private library artwork could not be loaded. Saved profile artwork is shown where available. Open Manage Folders to check your library connection.','notice'));else if(row.privateGalleryStatus&&row.privateGalleryStatus!=='resolved')body.append(el('p','The connected private artwork collection is unavailable ('+row.privateGalleryStatus+'). Open Manage Folders to repair the connection. Legacy profile artwork is not shown.','notice'));
   const header=el('div',undefined,'profile-identity');
-  if(row.portraitId){const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
+  {const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
   const identity=el('div',undefined,'profile-name-block'),nameLine=el('div',undefined,'profile-name-line');nameLine.append(el('h1',row.name||'Unnamed'));
-  if(row.nickname)nameLine.append(el('span','('+row.nickname+')','profile-nickname'));identity.append(nameLine);if(row.description)identity.append(el('p',row.description,'profile-header-description'));
+  if(row.nickname)nameLine.append(el('span','('+row.nickname+')','profile-nickname'));identity.append(nameLine);if(String(row.pronouns||'').trim())identity.append(el('p',row.pronouns.trim(),'profile-identity-pronouns'));if(row.description)identity.append(el('p',row.description,'profile-header-description'));
   identity.append(profileTags(row,tags,tagFailed));
   header.append(identity);body.append(header);
   const layout=el('div',undefined,'profile-reading-layout');
-  let viewer=null;const hasArtwork=turnaroundImageViews.some(([key])=>!!row[key])||a.forms.length>0;if(hasArtwork){viewer=turnaroundViewer(row);const buttons=characterFormButtons(a,form,id=>{form=id;draw()});if(buttons)viewer.querySelector('.profile-illustration').append(buttons);layout.append(viewer);layout.classList.add('with-art')}
+  let viewer=null;const hasArtwork=true;{viewer=turnaroundViewer(row);const buttons=characterFormButtons(a,form,id=>{form=id;draw()});if(buttons)viewer.querySelector('.profile-illustration').append(buttons);layout.append(viewer);layout.classList.add('with-art')}
   const details=el('div',undefined,'profile-details');
   const facts=el('div',undefined,'profile-facts');
-  const gender=genderBadge(row.gender);if(gender||row.pronouns){const disclosure=el('details',undefined,'profile-gender-disclosure'),toggle=el('summary');toggle.setAttribute('aria-label','Show gender and pronouns');toggle.append(gender||el('span','?'));disclosure.append(toggle,el('div',(genderOptions.find(([key])=>key===row.gender)?.[1]||'Not specified')+(row.pronouns?' — '+row.pronouns:''),'profile-gender-popover'));disclosure.style.gridArea='gender';facts.append(disclosure)}else facts.classList.add('no-gender');facts.classList.add('profile-facts-race');
+  const gender=genderBadge(row.gender);if(gender||row.pronouns){const disclosure=el('details',undefined,'profile-gender-disclosure'),toggle=el('summary');toggle.setAttribute('aria-label','Show gender and pronouns');const genderLabel=genderOptions.find(([key])=>key===row.gender)?.[1]||'Not specified';if(gender)gender.removeAttribute('title');toggle.append(gender||el('span','?'));const pop=el('div',undefined,'profile-gender-popover');pop.append(el('strong',genderLabel));if(String(row.pronouns||'').trim())pop.append(el('span',row.pronouns.trim(),'profile-gender-pronouns'));disclosure.append(toggle,pop);disclosure.style.gridArea='gender';facts.append(disclosure)}else facts.classList.add('no-gender');facts.classList.add('profile-facts-race');
   for(const [key,label] of [['age','Age'],['race','Race']]){const fact=el('div',undefined,'profile-fact');fact.style.gridArea=key;fact.append(el('span',label),el('strong',row[key]||'Not specified'));facts.append(fact)}
   const lifeBadge=lifeStatusBadge(row.lifeStatus);lifeBadge.style.gridArea='life';facts.append(lifeBadge);details.append(facts);
   const pointCards=profilePointCards(row);if(pointCards.childElementCount)details.append(pointCards);
-  for(const key of ['personality','backstory','abilities','inventory','relationships','notes']){
+  for(const key of ['personality','backstory','abilities','inventory','relationships']){
    if(key==='relationships'){details.append(relationshipOverviewSection(original,arc,form,versions,body,view,user));continue}
    if(key==='inventory'){if(!row.inventory)continue;const content=inventoryContent(row);details.append(expandableProfileSection(key,'Inventory',content,openSections.has(key),(id,isOpen)=>{if(isOpen)openSections.add(id);else openSections.delete(id)}));continue}
    const field=longFields.find(([id])=>id===key),content=key==='personality'?personalityContent(row):key==='backstory'?backstoryVisualContent(row):key==='abilities'?abilityContent(row):String(row[key]??'').trim()?el('p',row[key]):null;if(!field||!content)continue;

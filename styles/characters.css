@@ -3,3 +3,8 @@
 .artwork-pending>.artwork-placeholder,.artwork-pending>svg,.artwork-ready>.artwork-placeholder{visibility:hidden!important}
 .artwork-pending:has(>.artwork-placeholder){background:transparent!important}
 .relationship-reaction-art>.relationship-reaction-image[hidden]{display:none!important}
+
+/* Post-folder polish: identity remains stable when art is missing. */
+.profile-name-block{min-width:0}
+.profile-identity-pronouns{font:14px/1.35 var(--body);color:var(--ink,#c0c7d4);opacity:.85;margin:2px 0 8px;overflow-wrap:anywhere}
+.profile-turnaround .profile-illustration .showcase-figure>svg{width:85%;height:90%;max-height:100%;color:#697481;opacity:.65}

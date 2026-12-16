@@ -1,0 +1,14 @@
+/* Native modal top layer, Paradox styling; no browser chrome. */
+.paradox-confirm-dialog{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(460px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px;background:var(--panel,#282b32);color:var(--ink,#dce5ec);border:1px solid var(--head,#8b74a5);box-shadow:0 12px 45px #0009}
+.paradox-confirm-dialog::backdrop{background:#0008}
+.paradox-confirm-dialog h3{margin:0 0 12px;font:24px var(--heading);color:var(--cyan,#29e8f1)}
+.paradox-confirm-content{font:14px/1.5 var(--body);overflow-wrap:anywhere}
+.paradox-confirm-content p{margin:0 0 12px}
+.paradox-confirm-content ul{padding-inline-start:20px;margin:0 0 12px;color:var(--ink,#dce5ec)}
+.paradox-confirm-content li{margin:4px 0}
+.paradox-confirm-content .paradox-confirm-note{font-size:12px;opacity:.85}
+.paradox-confirm-actions{display:flex;justify-content:space-between;gap:12px;margin-top:16px}
+.paradox-confirm-actions .action{min-width:92px;padding:8px 14px}
+.paradox-confirm-actions .paradox-confirm-danger{background:#773b49;color:#ffe0e4;border-color:#c66c81}
+.paradox-confirm-actions .paradox-confirm-danger:hover{background:#944557;color:#fff}
+.paradox-confirm-actions .action:focus-visible{outline:2px solid var(--cyan,#29e8f1);outline-offset:3px}

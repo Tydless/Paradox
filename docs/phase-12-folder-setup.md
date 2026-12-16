@@ -155,3 +155,6 @@ See [12.7 Appwrite setup and security acceptance](phase-12-7-sharing.md). The ow
 
 ## 12.8 — final review build
 12.5b accepted 25/25 by creator; 12.6 and 12.7 deferred to combined review. Client grant restriction addressed via server-only ACL bridge. See [final acceptance and deployment](phase-12-8-final-review.md). Existing library and artwork permissions unchanged; no file deletion. Live sign-off pending.
+
+## Post-Folder System Polish 1
+Creator accepted 12.8 (8/8 reported). Restored portrait and turnaround placeholders, preserved pending-image suppression, centered form glyphs, added visible pronouns under identity plus gender hover/focus/tap disclosure, reordered Core Info and moved notes into Basic Information reader card. Reusable centered confirmation modal for folder/asset mutations, publication/revocation, and main editor reset/discard/delete-form. Other older confirmations remain for future gradual adoption. Dependency display labels human-readable, raw identity keys retained. No schema, storage, ACL or Relationship Editor layout changes. Live visual acceptance pending.
