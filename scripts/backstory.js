@@ -8,7 +8,7 @@ function readBackstoryBlocks(value){
 function backstoryVisualContent(row,makeImage,subject='Backstory'){
  const blocks=readBackstoryBlocks(row.backstoryBlocks),intro=String(row.backstory??'');
  const content=el('div',undefined,'profile-backstory-content');
- if(intro.trim())content.append(el('p',intro,'profile-backstory-intro'));
+ if(intro.trim())content.append(prtReader(intro,'profile-backstory-intro'));
  for(const b of blocks){
   const chapter=el('article',undefined,'backstory-chapter');chapter.style.setProperty('--story-image-width',b.imageWidth+'%');
   function art(key,label){
@@ -22,7 +22,7 @@ function backstoryVisualContent(row,makeImage,subject='Backstory'){
   const foreground=el('div',undefined,'backstory-chapter-content');
   if(b.title.trim()){const title=el('div',undefined,'backstory-chapter-title');title.dataset.align=b.titleAlign;title.append(el('span',b.title));foreground.append(title)}
   const line=el('div',undefined,'backstory-chapter-layout story-layout-'+b.imageLayout);
-  if(b.text.trim()){const copy=el('p',b.text,'backstory-chapter-text');copy.style.textAlign=b.align;line.append(copy)}else line.classList.add('story-no-text');
+  if(b.text.trim()){const copy=prtReader(b.text,'backstory-chapter-text');copy.style.textAlign=b.align;line.append(copy)}else line.classList.add('story-no-text');
   if(image){image.classList.add('backstory-inline-art');line.append(image)}else line.classList.add('story-no-image');
   if(line.childElementCount)foreground.append(line);
   if(bg){const view=action('View background',()=>{bg.click();const modal=main.querySelector('.profile-art-lightbox');if(modal)modal.addEventListener('close',()=>{if(view.isConnected)view.focus()},{once:true})});view.className='backstory-view-background';foreground.append(view)}
@@ -90,7 +90,7 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,em
    const up=action('↑',()=>move(-1)),down=action('↓',()=>move(1)),remove=action('Delete '+noun,()=>{if(busy||!confirm('Delete this '+noun+' and its text? Original images are kept.'))return;pending.delete(b.id+'/imageId');pending.delete(b.id+'/backgroundId');blocks.splice(index,1);if(activeChapter===b.id)activeChapter=null;if(previewChapter===b.id){preview.hidden=true;previewChapter=null}mark();draw()});
    up.disabled=index===0;down.disabled=index===blocks.length-1;up.setAttribute('aria-label','Move '+noun+' up');down.setAttribute('aria-label','Move '+noun+' down');remove.classList.add('profile-delete');bar.append(up,down,remove);
    const align=[['left','Left'],['center','Centered'],['right','Right']],images=el('div',undefined,'backstory-editor-images');if(embedded){const group=el('fieldset',undefined,'editor-illustrations');group.append(el('legend','Illustrations'));group.append(imageEditor(b,'imageId','Illustration'),imageEditor(b,'backgroundId','Background image'));images.append(group)}else images.append(imageEditor(b,'imageId','Illustration'),imageEditor(b,'backgroundId','Background image'));
-   if(!embedded||activeChapter===b.id){if(!embedded)bar.append(action('Live preview',()=>openPreview(b.id)));card.append(bar,workspaceField('Title',name),selectField('Title alignment',b,'titleAlign',align),workspaceField(relationship?'Event description':'Story text',copy),selectField('Text alignment',b,'align',align),images)}list.append(card)
+   if(!embedded||activeChapter===b.id){if(!embedded)bar.append(action('Live preview',()=>openPreview(b.id)));card.append(bar,workspaceField('Title',name),selectField('Title alignment',b,'titleAlign',align),prtFieldEditor(relationship?'Event description':'Story text',copy,'standard'),selectField('Text alignment',b,'align',align),images)}list.append(card)
   });if(embedded){if(!compactTimeline&&activeChapter&&!previewDismissed)openPreview(activeChapter);else{preview.hidden=true;preview.replaceChildren();previewChapter=null}}
  }
  if(embedded)embedded.register({refreshArtwork,changed:()=>dirty,reset(){blocks=[];pending.clear();activeChapter=null;previewChapter=null;preview.hidden=true;mark();draw()},collect(model,uploads){const draft=readBackstoryBlocks(blocks);for(const block of draft)for(const key of ['imageId','backgroundId']){const item=pending.get(block.id+'/'+key);if(item){block[key]=item.id;uploads.set(item.id,item)}}if(relationship)relationshipSaveTimeline(model,arc,relationship.otherId,draft);else{const destination=inventoryVersionTarget(model,arc,form);if(destination)destination.backstoryBlocks=draft}}});

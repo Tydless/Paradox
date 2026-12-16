@@ -37,6 +37,7 @@ function assetDependencyIndex({folders=[],entries=[],characters=[],extra=[],issu
   for(const [key,v] of Object.entries(value)){
    if(key.startsWith('$'))continue;
    const next=[...path,key],location=label+' · '+next.join('.'),display=assetDependencyDisplayLocation(label,next,record,recordMap);
+   if(typeof v==='string'&&typeof prtAssetRefs==='function'&&v.startsWith(prtPrefix)){try{for(const id of prtAssetRefs(v))add(id,'saved',display+' · Inline illustration',location+'/'+id)}catch{warnings.push(label+': formatted artwork references could not be scanned')}}
    if(typeof v==='string'&&v&&assetFolderId(v)){
     if(assetDependencyAssetKeys.has(key)||byAsset.has(v)&&!assetDependencyFileKeys.has(key)&&key!=='sharedFolderId'&&key!=='id'&&key!=='targetId'){if(v!=='default')add(v,assetDependencyAssetKeys.has(key)?'saved':'possible',display,location)}
     if(assetDependencyFileKeys.has(key)){

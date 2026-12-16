@@ -153,7 +153,7 @@ function inventoryContent(row){
   stage.append(button);nodes.set(item.id,button)
  });
  stage.append(info);
- const bagDescription=el('p',inventory.bag.description,'inventory-bag-description');
+ const bagDescription=prtReader(inventory.bag.description,'inventory-bag-description');
  const footer=el('div',undefined,'inventory-showcase-footer');footer.append(reset);
  content.append(heading);if(inventory.bag.description.trim())content.append(bagDescription);content.append(stage,footer,announcement);
  const outsideClick=e=>{if(selected!==null&&!info.contains(e.target)&&![...nodes.values()].some(node=>node.contains(e.target)))closeInfo()};
@@ -246,7 +246,7 @@ function inventoryContent(row){
   const object=inventory.items.find(i=>i.id===selected);
   if(!object){info.hidden=true;return}
   info.append(el('h3',object.name||'Item'));
-  if(object.description.trim())info.append(el('p',object.description));
+  if(object.description.trim())info.append(prtReader(object.description));
   positionInfo()
  }
  function resetPreview(){
@@ -403,7 +403,7 @@ function editInventoryLayout(row,arc='1',form='normal',embedded=null){
   zone.style.left=rect.x*100+'%';zone.style.top=rect.y*100+'%';zone.style.width=rect.width*100+'%';zone.style.height=rect.height*100+'%';
   if(embedded){const object=selected&&nodes.get(selected);resizeHandle.hidden=!object||mode!=='object';rotateHandle.hidden=resizeHandle.hidden;contextTools.hidden=!object;dropHandle.hidden=zone.hidden;if(object){const bounds=canvas.getBoundingClientRect(),rect=object.getBoundingClientRect();resizeHandle.style.left=(rect.right-bounds.left)+'px';resizeHandle.style.top=(rect.bottom-bounds.top)+'px';resizeHandle.style.zIndex='10006';rotateHandle.style.left=(rect.right-bounds.left)+'px';rotateHandle.style.top=(rect.top-bounds.top)+'px';contextTools.style.left=Math.max(2,Math.min(bounds.width-125,rect.left-bounds.left))+'px';contextTools.style.top=Math.max(2,Math.min(bounds.height-30,rect.bottom-bounds.top+9))+'px'}}
   pop.hidden=mode!=='info'||!selected||selected==='bag';
-  if(!pop.hidden){const item=objectFor(selected);pop.replaceChildren(el('strong',item.name||'Item'),el('p',item.description||'Item information'));const pos=item.customInfo?item.infoPosition:{x:inventoryClamp(item.layout.x,.15,.85),y:inventoryClamp(item.layout.y+.2,.15,.85)};pop.style.left=pos.x*100+'%';pop.style.top=pos.y*100+'%'}
+  if(!pop.hidden){const item=objectFor(selected);pop.replaceChildren(el('strong',item.name||'Item'),prtReader(item.description||'Item information'));const pos=item.customInfo?item.infoPosition:{x:inventoryClamp(item.layout.x,.15,.85),y:inventoryClamp(item.layout.y+.2,.15,.85)};pop.style.left=pos.x*100+'%';pop.style.top=pos.y*100+'%'}
  }
  if(embedded){for(const [handle,kind] of [[resizeHandle,'resize'],[dropHandle,'resize-drop'],[rotateHandle,'rotate']])handle.addEventListener('pointerdown',ev=>{if(!selected||busy||drag||ev.button!==0)return;ev.stopPropagation();ev.preventDefault();const bounds=canvas.getBoundingClientRect(),object=objectFor(selected),rect=inventoryDropRect(draft);drag={id:selected,kind,node:handle,pointer:ev.pointerId,x:ev.clientX,y:ev.clientY,width:bounds.width,height:bounds.height,scale:object.layout.scale,angle:object.layout.rotation,cx:bounds.left+object.layout.x*bounds.width,cy:bounds.top+object.layout.y*bounds.height,rect:{...rect},moved:false};try{handle.setPointerCapture(ev.pointerId)}catch{}});}
  function positionFor(id,kind){
@@ -515,7 +515,7 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
  if(embedded)embedded.listHost.append(counter,status);
  function textField(obj,key,label,limit,multiline=false){
   const control=el(multiline?'textarea':'input');control.maxLength=limit;control.value=obj[key];if(multiline)control.rows=3;
-  control.addEventListener('input',()=>{obj[key]=control.value;mark()});return workspaceField(label,control)
+  control.addEventListener('input',()=>{obj[key]=control.value;mark()});return multiline?prtFieldEditor(label,control,'compact'):workspaceField(label,control)
  }
  if(copied)body.append(el('p','Independent copy from '+copySource.label+'. Save to apply it to this version, or Cancel to keep the original.','inventory-copy-notice'));
  const capacity=el('input');capacity.type='number';capacity.min='0';capacity.step='1';capacity.value=String(draft.capacity);

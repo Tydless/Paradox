@@ -548,7 +548,7 @@ function renderRelationshipDetail(row,target,entry,arc,modal,onBack,onPage,reade
  forward.append(el('span',entry.status||'Not specified'),el('i'));backward.append(el('i'),el('span',reverse?.status||'Not specified'));if(entry.status&&entry.status===reverse?.status&&relationshipStatusColor(entry).toLowerCase()===relationshipStatusColor(reverse).toLowerCase()){forward.classList.add('mutual');arrows.append(forward)}else arrows.append(forward,backward);
  header.append(relationshipDetailPortrait(row,leftName,leftColor,entry,arc,modal,!!reader.editorPreview,reader.libraryConfig,reader.pending,reader.artSource),arrows,relationshipDetailPortrait(target,rightName,rightColor,reverse,arc,modal,!!reader.editorPreview,null,null,reader.artSource));
  const meters=el('div',undefined,'relationship-detail-perspectives');meters.append(relationshipDetailMeters(leftName,leftColor,entry),relationshipDetailMeters(rightName,rightColor,reverse));body.append(header,meters);
- const dynamic=el('section',undefined,'relationship-detail-dynamic');dynamic.append(el('h3','Relationship dynamic'),el('p',shared?.dynamic||'No shared description yet.'));body.append(dynamic);
+ const dynamic=el('section',undefined,'relationship-detail-dynamic');dynamic.append(el('h3','Relationship dynamic'),prtReader(shared?.dynamic||'No shared description yet.'));body.append(dynamic);
  const hidden=el('details',undefined,'relationship-hidden-details'),summary=el('summary','Hidden thoughts & feelings'),secrets=el('div',undefined,'relationship-hidden-content');
  for(const [name,color,side] of [[leftName,leftColor,entry],[rightName,rightColor,reverse]]){const text=relationshipPerspective(side||{}).hidden;if(text.trim()){const h=el('h4',name);h.style.color=color;secrets.append(h,el('p',text))}}
  if(!secrets.childElementCount)secrets.append(el('p','No hidden thoughts recorded.'));
@@ -601,12 +601,12 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
   timelineHost=el('section',undefined,'unified-relationship-timeline studio-timeline-panel');
   const timelineColumn=el('section',undefined,'studio-timeline-column');timelineColumn.append(el('h3','Timeline','studio-shared-title'),timelineHost);
   const split=el('div',undefined,'studio-shared-columns');
-  sharedHost.append(el('h3','Dynamic','studio-shared-title'),arcCopy,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork','studio-shared-title'),el('p','The same description and gallery appear on both profiles in this arc only.','studio-shared-note'),artControls,list,spoilerLabel);
+  sharedHost.append(el('h3','Dynamic','studio-shared-title'),arcCopy,prtFieldEditor('Shared relationship dynamic',text,'standard'),el('h3','Shared artwork','studio-shared-title'),el('p','The same description and gallery appear on both profiles in this arc only.','studio-shared-note'),artControls,list,spoilerLabel);
   split.append(sharedHost,timelineColumn);body.append(split);
   editIllustratedBackstory(owner,arc,'normal',{source:row,target,otherId,form},{view,host:timelineHost,compactTimeline:true,register:entry=>{timelineEntry=entry}});
  }else{
   body.append(el('h3',(relationshipPortraitRow(row,arc).name||'Character')+' & '+(relationshipPortraitRow(target,arc).name||'Character')+' · '+relationshipArcLabel(arc)),top);
-  sharedHost.append(arcCopy,spoilerLabel,workspaceField('Shared relationship dynamic',text),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles in this arc only.'),artControls,list);
+  sharedHost.append(arcCopy,spoilerLabel,prtFieldEditor('Shared relationship dynamic',text,'standard'),el('h3','Shared artwork'),el('p','The same description and gallery appear on both profiles in this arc only.'),artControls,list);
   body.append(sharedHost,timelineEditor,bottom)
  }
  status.hidden=true;

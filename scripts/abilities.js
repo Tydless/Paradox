@@ -31,14 +31,14 @@ function abilityContent(row){
  const abilities=readAbilities(row.abilityEntries),notes=String(row.abilities??'');
  if(!abilities.length&&!notes.trim())return null;
  const content=el('div',undefined,'profile-abilities-content');
- if(notes.trim())content.append(el('p',notes,'profile-ability-notes'));
+ if(notes.trim())content.append(prtReader(notes,'profile-ability-notes'));
  for(const a of abilities){
   const entry=el('article',undefined,'profile-ability-basic profile-ability-card');entry.style.setProperty('--ability-accent',a.color);
   const header=el('div',undefined,'ability-card-header'),icon=el('span',undefined,'ability-card-icon'),identity=el('div',undefined,'ability-card-identity');
   icon.append(a.iconId?profileArtworkImage(a.iconId,a.name+' icon',row.moduleArtworkBindings?.[a.iconId]):abilitySymbol(a.icon));identity.append(el('h3',a.name),abilityPowerMeter(a.power));header.append(icon,identity,abilityCategoryBadge(a.category));entry.append(header);
   if(a.description.trim()||a.limitations.trim()||a.imageId){
    const layout=el('div',undefined,'ability-card-body'+(a.imageId?' with-illustration':'')),copy=el('div',undefined,'ability-card-copy');
-   for(const [label,value] of [['Description:',a.description],['Limitations:',a.limitations]])if(value.trim()){const p=el('p');p.append(el('strong',label),document.createTextNode(' '+value));copy.append(p)}
+   for(const [label,value] of [['Description:',a.description],['Limitations:',a.limitations]])if(value.trim()){const p=el('div');p.append(el('strong',label),prtReader(value));copy.append(p)}
    layout.append(copy);if(a.imageId){const image=el('button',undefined,'profile-artwork-tile ability-move-art');image.type='button';image.setAttribute('aria-label','View '+a.name+' illustration');image.append(profileArtworkImage(a.imageId,a.name,row.moduleArtworkBindings?.[a.imageId]));image.addEventListener('click',()=>openProfileArtworkLightbox(a.imageId,a.name,image,row.moduleArtworkBindings?.[a.imageId]));layout.append(image)}entry.append(layout)
   }
   content.append(entry)
@@ -60,7 +60,7 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
  body.append(el('h3',(row.name||'Character')+' · '+(characterArcs.find(([id])=>id===arc)?.[1]||'Arc')+' · '+(form==='normal'?'Normal form':a.forms.find(f=>f.id===form)?.name||'Form')),top,status);
  const intro=el('textarea');intro.rows=4;intro.maxLength=10000;intro.value=notes;intro.addEventListener('input',()=>{notes=intro.value;mark()});
  const add=action('+ Add ability',()=>{if(busy)return;entries.push(readAbilities([{id:crypto.randomUUID()}])[0]);mark();draw();list.lastElementChild?.querySelector('input')?.focus()});
- if(!embedded)body.append(workspaceField('General ability notes (optional)',intro));
+ if(!embedded)body.append(prtFieldEditor('General ability notes (optional)',intro,'standard'));
  body.append(el('p','Add individual abilities for this arc and form. Customize the icon, accent color, category, power level and optional move illustration for each ability.'),add,list,bottom);
 
  function draftImage(file,label){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=label;const url=URL.createObjectURL(file),release=()=>URL.revokeObjectURL(url);img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;frame.append(img);return frame}
@@ -92,7 +92,7 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
    const color=el('input');color.type='color';color.value=entry.color;const hex=el('span',entry.color,'ability-color-value');color.addEventListener('input',()=>{entry.color=color.value;hex.textContent=entry.color;mark();paintIndicators()});
    const colors=el('div',undefined,'ability-color-picker');colors.append(workspaceField('Accent color',color),hex);for(const value of ['#25DDE8','#FF35D5','#A886FF','#55E58C','#FFB547','#FF6767','#E5E5EF']){const b=action('',()=>{entry.color=value;color.value=value;hex.textContent=value;mark();paintIndicators()});b.className='ability-color-swatch';b.style.backgroundColor=value;b.title=value;b.setAttribute('aria-label','Accent '+value);colors.append(b)}
    paintIndicators();
-   card.append(el('h3','Ability '+(index+1)),bar,workspaceField('Ability name',name),options,colors,el('h3','Ability icon'),palette,imageEditor(entry,'iconId','Custom icon (optional)'),indicators,workspaceField('Description',area('description')),workspaceField('Limitations / costs',area('limitations')),imageEditor(entry,'imageId','Move illustration (optional)'));list.append(card)
+   card.append(el('h3','Ability '+(index+1)),bar,workspaceField('Ability name',name),options,colors,el('h3','Ability icon'),palette,imageEditor(entry,'iconId','Custom icon (optional)'),indicators,prtFieldEditor('Description',area('description'),'standard'),prtFieldEditor('Limitations / costs',area('limitations'),'compact'),imageEditor(entry,'imageId','Move illustration (optional)'));list.append(card)
   })
  }
  if(embedded)embedded.register({refreshArtwork,changed:()=>dirty,reset(){entries=[];pending.clear();mark();draw()},validate(){const missing=entries.findIndex(e=>!e.name.trim());return missing>=0?'Please enter a name for ability '+(missing+1)+'.':''},collect(model,uploads){const target=inventoryVersionTarget(model,arc,form);if(!target)return;target.abilityEntries=readAbilities(entries.map(e=>({...e,name:e.name.trim(),description:e.description.trim(),limitations:e.limitations.trim()})));for(const entry of target.abilityEntries)for(const key of ['iconId','imageId']){const item=pending.get(entry.id+'/'+key);if(item){entry[key]=item.id;uploads.set(item.id,item)}}}});

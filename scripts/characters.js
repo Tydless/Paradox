@@ -159,7 +159,7 @@ function profilePointCards(row){
   const section=el('section',undefined,'profile-info-card profile-point-card'),list=el('dl');
   section.append(el('h2',title));
   for(const item of values){const line=el('div');line.append(el('dt',item.label+':'),el('dd',item.value));list.append(line)}
-  if(values.length)section.append(list);if(legacy)section.append(el('p',legacy));grid.append(section)
+  if(values.length)section.append(list);if(legacy)section.append(prtReader(legacy));grid.append(section)
  }
  return grid
 }
@@ -194,7 +194,7 @@ function personalityContent(row){
   for(const item of points){const line=el('div');line.append(el('dt',item.label+':'),el('dd',item.value));list.append(line)}
   content.append(list)
  }
- if(String(row.personality??'').trim())content.append(el('p',row.personality));
+ if(String(row.personality??'').trim())content.append(prtReader(row.personality));
  if(image){
   const title=el('div',undefined,'profile-emotions-heading');title.append(el('span','Emotions'));
   const button=el('button',undefined,'profile-emotion-sheet profile-artwork-tile');button.type='button';button.setAttribute('aria-label','View emotion sheet');button.append(profileArtworkImage(image,'Emotion sheet',row.moduleArtworkBindings?.[image]));button.addEventListener('click',()=>openProfileArtworkLightbox(image,'Emotion sheet',button,row.moduleArtworkBindings?.[image]));
@@ -550,11 +550,11 @@ async function openCharacter(id,requestedArc,requestedForm){
   const artSource=await characterArtworkSource(user);if(!alive(view,user))return;let tags=[],tagFailed=false;const openSections=new Set();let disposeAdaptive=()=>{};
   function draw(){if(!alive(view,user))return;disposeAdaptive();const row=characterArtworkDisplay(resolveCharacterVariant(original,versions,arc,form),arc,form,artSource),a=versions.arcs[arc];body.replaceChildren();
   const toolbar=el('div',undefined,'profile-toolbar');back.remove();toolbar.append(back);
-  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));const more=el('details',undefined,'profile-more-menu'),summary=el('summary','⋯','action');summary.setAttribute('aria-label','Character actions');more.append(summary,characterDeleteButton(original,view,user));edit.append(more);toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()},false,true),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));if(!artSource)body.append(el('p','Private library artwork could not be loaded. Saved profile artwork is shown where available. Open Manage Folders to check your library connection.','notice'));else if(row.privateGalleryStatus&&row.privateGalleryStatus!=='resolved')body.append(el('p','The connected private artwork collection is unavailable ('+row.privateGalleryStatus+'). Open Manage Folders to repair the connection. Legacy profile artwork is not shown.','notice'));
+  toolbar.classList.add('profile-arc-toolbar');const edit=el('div',undefined,'profile-actions');edit.append(action('Edit profile',()=>editor(original,arc,form)));const more=el('details',undefined,'profile-more-menu'),summary=el('summary','⋯','action');summary.setAttribute('aria-label','Character actions');more.append(summary,characterDeleteButton(original,view,user));edit.append(more);edit.prepend(prtMotionToggle());toolbar.append(characterArcButtons(arc,id=>!!versions.arcs[id]?.enabled,id=>{arc=id;form='normal';draw()},false,true),edit);body.append(toolbar);if(versions.invalid)body.append(el('p','Arc data could not be read; showing the original profile.','notice'));if(!artSource)body.append(el('p','Private library artwork could not be loaded. Saved profile artwork is shown where available. Open Manage Folders to check your library connection.','notice'));else if(row.privateGalleryStatus&&row.privateGalleryStatus!=='resolved')body.append(el('p','The connected private artwork collection is unavailable ('+row.privateGalleryStatus+'). Open Manage Folders to repair the connection. Legacy profile artwork is not shown.','notice'));
   const header=el('div',undefined,'profile-identity');
   {const face=portraitImage(row,'profile');face.classList.add('profile-face');header.append(face)}
   const identity=el('div',undefined,'profile-name-block'),nameLine=el('div',undefined,'profile-name-line');nameLine.append(el('h1',row.name||'Unnamed'));
-  if(row.nickname)nameLine.append(el('span','('+row.nickname+')','profile-nickname'));identity.append(nameLine);if(String(row.pronouns||'').trim())identity.append(el('p',row.pronouns.trim(),'profile-identity-pronouns'));if(row.description)identity.append(el('p',row.description,'profile-header-description'));
+  if(row.nickname)nameLine.append(el('span','('+row.nickname+')','profile-nickname'));identity.append(nameLine);if(String(row.pronouns||'').trim())identity.append(el('p',row.pronouns.trim(),'profile-identity-pronouns'));if(row.description)identity.append(prtReader(row.description,'profile-header-description'));
   identity.append(profileTags(row,tags,tagFailed));
   header.append(identity);body.append(header);
   const layout=el('div',undefined,'profile-reading-layout');
