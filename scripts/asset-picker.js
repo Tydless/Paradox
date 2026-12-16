@@ -226,3 +226,12 @@ function relationshipPairTimelineProjection(shared,ctx){
  for(const b of timeline)for(const key of ['imageId','backgroundId']){const r=relationshipPairArtResolve(ctx,b,key);b[key]=r.id;if(r.binding)bindings[r.id]=r.binding}
  return {...shared,timeline,moduleArtworkBindings:bindings}
 }
+
+/* 12.5b: legacy data remains readable, but new character artwork must enter
+   through the owner-only folder library. No implicit migration or fallback upload. */
+function characterArtworkEditorNotice(ctx){
+ return ctx?.loading?'Loading artwork…':!ctx?.source?'Private library unavailable. Reopen Manage Folders or the editor to retry. Existing saved artwork is retained.':'Connect this character to a folder in My Asset Library, then reopen Manage Folders. Existing saved artwork is retained.'
+}
+function characterArtworkRequireNoUploads(uploads){
+ if(uploads?.size)throw Error('Direct character artwork uploads are retired. Assign images through Manage Folders; no changes were saved.')
+}

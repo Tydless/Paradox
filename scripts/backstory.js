@@ -76,9 +76,7 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,em
   const wrap=el('fieldset',undefined,'profile-points-fieldset backstory-image-editor');wrap.append(el('legend',label));const image=previewArt(b,key,label);if(image){image.classList.add('backstory-editor-thumb');wrap.append(image)}
   if(artContext?.loading){wrap.append(el('p','Loading artwork…','tag-helper'));return wrap}
   if(artContext?.linked){const change=()=>{pending.delete(b.id+'/'+key);mark();draw()};wrap.append(workspaceField('Library image',relationship?relationshipPairArtSelect(artContext,b,key,change):moduleArtworkSelect(artContext,b,key,'Backstory artwork',change)))}else{
-  const input=el('input');input.type='file';input.accept='.png,.jpg,.jpeg,.webp,.gif';input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a supported image up to 5 MB.');input.value='';return}pending.set(b.id+'/'+key,{file,id:crypto.randomUUID()});mark();draw()});
-  if(embedded){input.hidden=true;const pick=action(image?'Replace '+(key==='imageId'?'image':'background'):(key==='imageId'?'+ Image':'+ Background'),()=>input.click());wrap.append(input,pick);if(!image){wrap.classList.add('editor-empty-image-slot');return wrap}}else wrap.append(workspaceField(image?'Replace image':'Choose image',input));
-  if(image){const remove=action('Remove image',()=>{if(!confirm('Remove this image? Original file is kept.'))return;pending.delete(b.id+'/'+key);b[key]=null;mark();draw()});remove.classList.add('profile-delete');wrap.append(remove)}
+  wrap.append(el('p',characterArtworkEditorNotice(artContext),'tag-helper'));
   }
   if(key==='imageId')wrap.append(selectField('Illustration placement',b,'imageLayout',[['left','Left of text'],['right','Right of text'],['above','Above text'],['below','Below text']]),slider('Side illustration width',b,'imageWidth',20,60));
   else wrap.append(slider('Background opacity',b,'opacity',0,100),slider('Horizontal position',b,'backgroundX',0,100),slider('Vertical position',b,'backgroundY',0,100),selectField('Background fit',b,'backgroundFit',[['cover','Fill chapter'],['contain','Fit entire image']]));
@@ -103,8 +101,8 @@ function editIllustratedBackstory(row,arc='1',form='normal',relationship=null,em
    const draft=readBackstoryBlocks(blocks);for(const b of draft)for(const key of ['imageId','backgroundId']){const item=pending.get(b.id+'/'+key);if(item)b[key]=item.id}
    if(relationship)relationshipSaveTimeline(model,arc,relationship.otherId,draft);else{target.backstoryBlocks=draft;if(!base)target.backstory=intro.trim()||null}
    const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
-   for(const item of pending.values()){await uploadPlotImage(item.file,item.id);if(!alive(view,user))return}
-   const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is retained.');return}
+   characterArtworkRequireNoUploads(pending);
+   const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during save. Your draft is retained.');return}
    const data={characterVersions:json};if(!relationship&&base&&intro!==String(row.backstory??''))data.backstory=intro.trim()||null;
    await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user)){dirty=false;back()}
   }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}finally{busy=false;enabled.forEach(n=>n.disabled=false)}

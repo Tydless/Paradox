@@ -576,10 +576,6 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
  const leave=()=>{if(!busy&&(!dirty||confirm('Discard unsaved shared relationship changes?')))back()};
  if(!embedded)for(const bar of [top,bottom])bar.append(action('Save shared relationship',()=>void persist()),action('Cancel',leave));
  text.addEventListener('input',()=>{draft.dynamic=text.value;mark()});
- const upload=el('input');upload.type='file';upload.multiple=true;upload.accept='.jpg,.jpeg,.png,.webp,.gif';upload.setAttribute('aria-label','Add relationship artwork');
- upload.addEventListener('change',()=>{if(busy||pairArt.loading||pairArt.linked)return;const files=[...upload.files];if(files.some(f=>!validPlotImage(f))){report('Choose images up to 5 MB each.');upload.value='';return}
-  for(const file of files){const id=crypto.randomUUID(),fileId=crypto.randomUUID();draft.artwork.push({id,fileId,title:''});pending.set(id,{file,id:fileId})}upload.value='';mark();draw()});
- 
  const arcCopy=el('div',undefined,'relationship-arc-copy'),spoiler=el('input');spoiler.type='checkbox';spoiler.checked=draft.spoiler;
  const spoilerLabel=el('label',' Mark this arc page as a spoiler');spoilerLabel.prepend(spoiler);spoiler.addEventListener('change',()=>{draft.spoiler=spoiler.checked;mark()});
  const sources=characterArcs.filter(([id])=>Number(id)<Number(arc)&&relationshipArcPairList(model,id).some(p=>p.targetId===otherId));
@@ -618,15 +614,8 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
   list.replaceChildren();
   artControls.replaceChildren();if(pairArt.loading){artControls.append(el('p','Loading shared artwork…'));return}
   if(pairArt.linked){const select=el('select'),none=el('option','No shared folder');none.value='';select.append(none);for(const folder of pairArt.folders){const option=el('option',assetPickerPath(pairArt.source.folders,folder.id));option.value=folder.id;select.append(option)}if(draft.sharedFolderId&&!pairArt.folders.some(f=>f.id===draft.sharedFolderId)){const option=el('option','Linked folder unavailable');option.value=draft.sharedFolderId;option.disabled=true;select.append(option)}select.value=draft.sharedFolderId||'';select.addEventListener('change',()=>{draft.sharedFolderId=select.value||null;mark();draw()});artControls.append(workspaceField('Shared relationship folder',select),el('p','Choose a folder for this pair only. Both profiles use the same linked folder; rename or arrange files in the Asset Library.','tag-helper'));for(const item of relationshipPairGallery(draft,pairArt)){const card=el('section',undefined,'ability-editor-card'),image=profileArtworkImage(item.fileId,item.title,item.privateBinding);image.classList.add('relationship-shared-editor-preview');card.append(image,el('p',item.title));list.append(card)}return}
-  artControls.append(workspaceField('Add illustrations',upload));draft.artwork.forEach((item,index)=>{
-   const card=el('section',undefined,'ability-editor-card'),file=pending.get(item.id);
-   if(file){const img=el('img');img.className='relationship-shared-editor-preview';img.alt='New artwork';const url=URL.createObjectURL(file.file);img.addEventListener('load',()=>URL.revokeObjectURL(url),{once:true});img.addEventListener('error',()=>URL.revokeObjectURL(url),{once:true});img.src=url;card.append(img)}
-   else{const frame=profileArtworkImage(item.fileId,item.title||'Artwork');frame.classList.add('relationship-shared-editor-preview');card.append(frame)}
-   const name=el('input');name.maxLength=150;name.value=item.title;name.addEventListener('input',()=>{item.title=name.value;mark()});
-   const bar=flexBar(),up=action('Move up',()=>{if(!busy&&relationshipMove(draft.artwork,index,-1)){mark();draw()}}),down=action('Move down',()=>{if(!busy&&relationshipMove(draft.artwork,index,1)){mark();draw()}});
-   up.disabled=index===0;down.disabled=index===draft.artwork.length-1;
-   bar.append(up,down,action('Remove artwork',()=>{if(!busy&&confirm('Remove this artwork from the shared gallery? The uploaded file is retained.')){pending.delete(item.id);draft.artwork.splice(index,1);mark();draw()}}));card.append(workspaceField('Caption (optional)',name),bar);list.append(card)
-  })
+  artControls.append(el('p',characterArtworkEditorNotice(pairArt),'tag-helper'));
+  for(const item of draft.artwork){const card=el('section',undefined,'ability-editor-card'),image=profileArtworkImage(item.fileId,item.title||'Artwork');image.classList.add('relationship-shared-editor-preview');card.append(image,el('p',item.title||'Saved artwork'));list.append(card)}
  }
  function collectShared(destination,uploads){
   if(dirty){relationshipSaveArcPair(destination,arc,draft);for(const file of pending.values())uploads.set(file.id,file)}
@@ -651,7 +640,7 @@ async function editRelationshipShared(row,target,arc,form,embedded=null){
    if(fresh.$updatedAt!==owner.$updatedAt){report('The shared record’s profile changed elsewhere. Reopen before saving. Your draft is retained.');return}
    const uploads=new Map();if(embedded)collectShared(model,uploads);else{relationshipSaveArcPair(model,arc,draft);for(const file of pending.values())uploads.set(file.id,file)}
    const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
-   for(const file of uploads.values()){await uploadPlotImage(file.file,file.id);if(!alive(view,user))return}
+   characterArtworkRequireNoUploads(uploads);
    const latest=await request(profilePath(ownerId));if(!alive(view,user))return;
    if(latest.$updatedAt!==owner.$updatedAt){report('Shared record changed during upload. Your draft is retained.');return}
    await request(profilePath(ownerId),'PATCH',{data:{characterVersions:json}});
@@ -837,72 +826,15 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
  function imageField(obj,key,slot,label,redraw){
   const fieldset=el('fieldset',undefined,'profile-points-fieldset relationship-image-field');fieldset.append(el('legend',label));
   if(linked()&&key==='backgroundId'){const r=moduleArtworkResolve(artContext(),obj,key,'Relationship backgrounds');if(r.id)fieldset.append(profileArtworkImage(r.id,label,r.binding));fieldset.append(workspaceField('Library image',moduleArtworkSelect(artContext(),obj,key,'Relationship backgrounds',()=>{pending.delete(slot);mark();redraw()})));return fieldset}
-  const change=pending.get(slot);
-  if(change){
-   const img=el('img');img.alt=label+' preview';const url=URL.createObjectURL(change.file),release=()=>URL.revokeObjectURL(url);
-   img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;fieldset.append(img)
-  }else if(obj[key])fieldset.append(profileArtworkImage(obj[key],label));
-  const input=el('input');input.type='file';input.accept='.jpg,.jpeg,.png,.webp,.gif';input.setAttribute('aria-label',label);
-  input.addEventListener('change',()=>{if(busy)return;const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a JPG, PNG, WebP or GIF up to 5 MB.');input.value='';return}pending.set(slot,{file,id:crypto.randomUUID()});mark();redraw()});
-  fieldset.append(input);
-  if(change||obj[key])fieldset.append(action('Remove image',()=>{if(busy)return;pending.delete(slot);obj[key]=null;mark();redraw()}));
+  if(obj[key])fieldset.append(profileArtworkImage(obj[key],label));
+  fieldset.append(el('p',characterArtworkEditorNotice(artContext()),'tag-helper'));
   return fieldset
  }
 
- function libraryPicker(obj,key,kind,label,fallback,changed=()=>{}){
-  const wrap=el('div',undefined,'relationship-library-picker'),select=el('select'),sample=el('div',undefined,'relationship-library-sample');
-  select.setAttribute('aria-label',label);
-  const none=el('option',fallback);none.value='';select.append(none);
-  for(const a of draft.library.filter(a=>a.kind===kind)){
-   const option=el('option',a.name.trim()||'Unnamed artwork');option.value=a.id;option.dataset.libraryAsset=a.id;select.append(option)
-  }
-  select.value=relationshipLibraryAsset(draft,obj[key],kind)?obj[key]:'';
-  function drawSample(){
-   sample.replaceChildren();const a=relationshipLibraryAsset(draft,select.value,kind);sample.hidden=!a;
-   if(a&&(a.fileId||pending.has('library/'+a.id)))sample.append(relationshipLibraryFrame(a,pending));
-   else if(a)sample.append(el('small','Upload an image in the library first.'))
-  }
-  select.addEventListener('change',()=>{if(busy)return;obj[key]=select.value||null;mark();drawSample();changed()});
-  wrap.append(workspaceField(label,select),sample);drawSample();return wrap
- }
  function spriteField(entry,change){const wrap=el('div',undefined,'relationship-sprite-field'),select=el('select'),note=el('p','','tag-helper');select.setAttribute('aria-label','Sprite expression');const rawValue=entry?(relationshipSpriteValue(entry.spriteExpression)||(entry.reactionId||entry.reactionLibraryId?'legacy':'inherit')):relationshipSpriteExpression(draft,null),value=linked()&&rawValue==='legacy'?'default':rawValue,options=[...(entry?[['inherit','Inherit default expression']]:[]),...relationshipSpriteChoices];if(value==='legacy'){const old=el('option','Previously saved artwork');old.value='legacy';old.disabled=true;select.append(old)}for(const [id,label] of options){const o=el('option',label);o.value=id;select.append(o)}select.value=value;select.disabled=!spriteSession.allowed();
   if(!spriteSession.allowed())note.textContent='Automatic sprites require a signed-in creator and a connected private library.';else{note.textContent='Reading linked sprite slot…';void spriteSession.inspect(relationshipArtworkExpression(draft,entry,linked())).then(binding=>{if(wrap.isConnected&&alive(view,user))note.textContent=relationshipSpriteStatus(binding)})}
   select.addEventListener('change',()=>{if(busy||!alive(view,user)||!spriteSession.allowed()||!options.some(([id])=>id===select.value))return;change(select.value)});wrap.append(workspaceField('Expression',select),note,el('small','Manage the eight sprite slots in My Asset Library.','tag-helper'));return wrap}
- function refreshLibraryConsumers(){drawSettings();drawEntries()}
- function drawLibrary(){
-  library.replaceChildren(el('h3','Reusable expression library'),el('p','Reusable detail portraits and decorations. Overview sprites are assigned through My Asset Library.'));
-  const add=el('div',undefined,'relationship-library-actions');
-  for(const [kind,label] of [['art','+ Add illustration'],['symbol','+ Add decoration']]){
-   const b=action(label,()=>{if(busy||draft.library.length>=120)return;draft.library.push({id:crypto.randomUUID(),kind,name:'',fileId:null});mark();drawLibrary();refreshLibraryConsumers()});b.disabled=draft.library.length>=120;add.append(b)
-  }
-  library.append(add);
-  const oldImages=[{id:draft.artId,name:'Default reaction'},...draft.entries.map(e=>({id:e.reactionId,name:'Reaction to '+(characters.find(c=>c.$id===e.targetId)?.name||'character')}))].filter(a=>a.id&&!draft.library.some(b=>b.kind==='art'&&b.fileId===a.id));
-  const distinct=[...new Map(oldImages.map(a=>[a.id,a])).values()];
-  if(distinct.length){
-   const select=el('select'),blank=el('option','Choose existing artwork…');blank.value='';select.append(blank);
-   for(const a of distinct){const o=el('option',a.name);o.value=a.id;select.append(o)}
-   const reuse=action('Add existing artwork',()=>{if(busy||draft.library.length>=120)return;const a=distinct.find(a=>a.id===select.value);if(!a)return;draft.library.push({id:crypto.randomUUID(),kind:'art',name:a.name,fileId:a.id});mark();drawLibrary();refreshLibraryConsumers()});
-   reuse.disabled=true;select.addEventListener('change',()=>{reuse.disabled=busy||!select.value||draft.library.length>=120});
-   const importBar=el('div',undefined,'relationship-library-actions');importBar.append(workspaceField('Reuse an already uploaded reaction',select),reuse);library.append(importBar)
-  }
-  for(const [kind,label] of [['art','Detail illustrations & chibi portraits'],['symbol','Custom emotional decorations']]){
-   const grid=el('div',undefined,'relationship-library-grid');library.append(el('h4',label),grid);
-   for(const a of draft.library.filter(x=>x.kind===kind)){
-    const card=el('div',undefined,'relationship-library-card'),name=field(a,'name','Name',100),nameInput=name.querySelector('input');
-    nameInput.addEventListener('input',()=>{for(const option of body.querySelectorAll('option[data-library-asset]'))if(option.dataset.libraryAsset===a.id)option.textContent=a.name.trim()||'Unnamed artwork'});
-    const remove=action('Remove from library',()=>{
-     if(busy)return;const count=relationshipAllLibraryUsage(model,draft,arc,a.id);
-     if(!confirm(count?'Remove this artwork from the library and clear its '+count+' assignment(s) across all arcs? Existing individual artwork and original uploaded files are retained.':'Remove this library artwork? The original uploaded file is retained.'))return;
-     pending.delete('library/'+a.id);relationshipClearLibraryAcrossArcs(model,draft,arc,a.id);mark();drawLibrary();refreshLibraryConsumers()
-    });remove.classList.add('profile-delete');
-    card.append(name,imageField(a,'fileId','library/'+a.id,kind==='symbol'?'Decoration image (transparent PNG recommended)':'Illustration image',()=>{drawLibrary();refreshLibraryConsumers()}),el('small',relationshipAllLibraryUsage(model,draft,arc,a.id)+' assignment(s) across arcs'),remove);grid.append(card)
-   }
-   if(!grid.childElementCount)grid.append(el('p','No artwork added yet.'))
-  }
- }
-
-
-
+ function drawLibrary(){library.replaceChildren(el('h3','Artwork'),el('p','Manage sprites, portraits, decorations and frames in the connected Asset Library. Previously saved artwork references are retained.','tag-helper'))}
  function overviewLayoutEditor(entry=null){
   const wrap=el('section',undefined,'relationship-layout-editor'),label=el('h4',entry?'Reaction artwork & bubble layout':'Default artwork & bubble layout');
   wrap.append(label);
@@ -1093,7 +1025,6 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
   setValue(value);return button
  }
  function studioFrame(file,alt){const frame=el('div',undefined,'profile-gallery-image'),img=el('img');img.alt=alt;const url=URL.createObjectURL(file.file);img.addEventListener('load',()=>URL.revokeObjectURL(url),{once:true});img.addEventListener('error',()=>URL.revokeObjectURL(url),{once:true});img.src=url;frame.append(img);return frame}
- function studioUpload(label,callback){const input=el('input');input.type='file';input.accept='.jpg,.jpeg,.png,.webp,.gif';input.setAttribute('aria-label',label);input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a JPG, PNG, WebP or GIF up to 5 MB.');return}studioChange(()=>callback({file,id:crypto.randomUUID()}))});return input}
  function drawStudio(){
   entries.replaceChildren();body.querySelector('.relationship-studio-pop')?.remove();
   const connections=relationshipListEntries(row,draft,new Map(characters.map(c=>[c.$id,c])),arc,true).filter(e=>!deletedConnections.has(e.targetId));
@@ -1167,7 +1098,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
      panel.append(spriteField(entryForMenu,v=>studioChange(()=>{const e=own();(e||draft).spriteExpression=v})));studioPopup(imageButton,panel)});
    const bubbleButton=action('Bubble',()=>{selectedElement='bubble';paint();bubbleOptions(bubbleButton)});
    function changeBackground(fn){studioChange(fn,false);paintBackground();hist.update();body.querySelector('.relationship-studio-pop')?.remove()}
-   const backgroundButton=action('Background',()=>{const panel=el('div',undefined,'studio-pop-fields');panel.append(action('Default',()=>changeBackground(()=>{const e=own();if(e){e.reactionBackgroundTop=null;e.reactionBackgroundBottom=null;e.reactionBackgroundId=null;e.reactionBackgroundIdAsset=null;pending.delete('reaction-bg/'+e.targetId)}else{draft.backgroundTop='#360d46';draft.backgroundBottom='#b52da9';draft.backgroundId=null;draft.backgroundIdAsset=null;pending.delete('background')}})));for(const [name,top,bottom] of [['Happy','#55451c','#e8c34f'],['Sad','#1b3058','#467ac2'],['Angry','#481c25','#bd4242'],['Neutral','#252632','#797989'],['Romantic','#512846','#d965a1'],['Scared','#312349','#8562b4']]){const button=action(name,()=>changeBackground(()=>{const e=own();if(e){e.reactionBackgroundTop=top;e.reactionBackgroundBottom=bottom;e.reactionBackgroundId=null;e.reactionBackgroundIdAsset=null;pending.delete('reaction-bg/'+e.targetId)}else{draft.backgroundTop=top;draft.backgroundBottom=bottom;draft.backgroundId=null;draft.backgroundIdAsset=null;pending.delete('background')}}));button.style.borderColor=bottom;panel.append(button)}if(linked()){const obj=ownRead()||draft,key=selectedConnection?'reactionBackgroundId':'backgroundId',holder={[key+'Asset']:obj[key+'Asset']};panel.append(workspaceField('Custom background from folder',moduleArtworkSelect(artContext(),holder,key,'Relationship backgrounds',()=>changeBackground(()=>{const e=own(),dest=e||draft;dest[key+'Asset']=holder[key+'Asset'];pending.delete(e?'reaction-bg/'+e.targetId:'background')}))))}else panel.append(studioUpload('Custom background',item=>{const e=own();pending.set(e?'reaction-bg/'+e.targetId:'background',item)}));studioPopup(backgroundButton,panel)});
+   const backgroundButton=action('Background',()=>{const panel=el('div',undefined,'studio-pop-fields');panel.append(action('Default',()=>changeBackground(()=>{const e=own();if(e){e.reactionBackgroundTop=null;e.reactionBackgroundBottom=null;e.reactionBackgroundId=null;e.reactionBackgroundIdAsset=null;pending.delete('reaction-bg/'+e.targetId)}else{draft.backgroundTop='#360d46';draft.backgroundBottom='#b52da9';draft.backgroundId=null;draft.backgroundIdAsset=null;pending.delete('background')}})));for(const [name,top,bottom] of [['Happy','#55451c','#e8c34f'],['Sad','#1b3058','#467ac2'],['Angry','#481c25','#bd4242'],['Neutral','#252632','#797989'],['Romantic','#512846','#d965a1'],['Scared','#312349','#8562b4']]){const button=action(name,()=>changeBackground(()=>{const e=own();if(e){e.reactionBackgroundTop=top;e.reactionBackgroundBottom=bottom;e.reactionBackgroundId=null;e.reactionBackgroundIdAsset=null;pending.delete('reaction-bg/'+e.targetId)}else{draft.backgroundTop=top;draft.backgroundBottom=bottom;draft.backgroundId=null;draft.backgroundIdAsset=null;pending.delete('background')}}));button.style.borderColor=bottom;panel.append(button)}if(linked()){const obj=ownRead()||draft,key=selectedConnection?'reactionBackgroundId':'backgroundId',holder={[key+'Asset']:obj[key+'Asset']};panel.append(workspaceField('Custom background from folder',moduleArtworkSelect(artContext(),holder,key,'Relationship backgrounds',()=>changeBackground(()=>{const e=own(),dest=e||draft;dest[key+'Asset']=holder[key+'Asset'];pending.delete(e?'reaction-bg/'+e.targetId:'background')}))))}else panel.append(el('p',characterArtworkEditorNotice(artContext()),'tag-helper'));studioPopup(backgroundButton,panel)});
    const hist=historyBar(()=>studioConfirm('Clear the selected reaction layout, image, bubble and background? Relationship perspectives and shared content are kept.',()=>studioChange(()=>{const e=own();if(e){e.overviewLayout=relationshipInitialLayout(draft);e.quote='';e.reactionId=null;e.reactionLibraryId=null;e.spriteExpression=null;e.reactionBackgroundTop=null;e.reactionBackgroundBottom=null;e.reactionBackgroundId=null;pending.delete('entry/'+e.targetId);pending.delete('reaction-bg/'+e.targetId)}else{draft.overviewLayout=relationshipLayout();draft.neutralQuote='';draft.artId=null;draft.defaultReactionLibraryId=null;draft.spriteExpression='default';draft.backgroundId=null;draft.backgroundIdAsset=null;draft.backgroundTop='#360d46';draft.backgroundBottom='#b52da9';pending.delete('neutral');pending.delete('background')}})));
    const editDefault=action('Edit Default',selectDefault);editDefault.setAttribute('aria-pressed',String(!selectedConnection));
    const defaultToggle=el('input');defaultToggle.type='checkbox';defaultToggle.checked=inheriting;defaultToggle.disabled=!selectedConnection;defaultToggle.setAttribute('aria-label','Use default reaction');defaultToggle.addEventListener('change',()=>studioChange(()=>{const e=own();if(e)e.useDefaultReaction=defaultToggle.checked}));const defaultLabel=el('label',' Use Default','studio-default-toggle');defaultLabel.prepend(defaultToggle);
@@ -1338,7 +1269,7 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
   }
   if(!draft.entries.length)entries.append(el('p','Add a character to begin building the relationship list.'))
  }
- if(embedded)embedded.register({refreshArtwork,changed:()=>dirty,externalRemovals:()=>[...deletedConnections].filter(([,target])=>target).map(([id,target])=>({id,arc,target})),reset(){deletedConnections.clear();inlineCleanup?.();detailRefresh=null;const kept=draft.library;draft=newRelationshipOverview();draft.library=kept;for(const key of [...pending.keys()])if(!key.startsWith('library/'))pending.delete(key);selectedConnection='';mark();drawSettings();drawEntries();drawLibrary()},validate(){return draft.library.some(a=>!a.name.trim()||(!a.fileId&&!pending.has('library/'+a.id)))?'Give every library entry a name and an image, or remove unfinished entries before saving.':''},collect(destination,uploads){
+ if(embedded)embedded.register({refreshArtwork,changed:()=>dirty,externalRemovals:()=>[...deletedConnections].filter(([,target])=>target).map(([id,target])=>({id,arc,target})),reset(){deletedConnections.clear();inlineCleanup?.();detailRefresh=null;const kept=draft.library;draft=newRelationshipOverview();draft.library=kept;for(const key of [...pending.keys()])if(!key.startsWith('library/'))pending.delete(key);selectedConnection='';mark();drawSettings();drawEntries();drawLibrary()},validate(){return ''},collect(destination,uploads){
   const value=readRelationshipOverview(draft),oldLibrary=relationshipArcOverview(destination,arc).library;
   for(const old of oldLibrary)if(!value.library.some(a=>a.id===old.id))relationshipClearLibraryAcrossArcs(destination,value,arc,old.id);
   for(const a of value.library){a.name=a.name.trim();const file=pending.get('library/'+a.id);if(file){a.fileId=file.id;uploads.set(file.id,file)}}
@@ -1349,7 +1280,6 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
  }});
  async function persist(){
   if(busy||!alive(view,user))return;
-  if(draft.library.some(a=>!a.name.trim()||(!a.fileId&&!pending.has('library/'+a.id)))){report('Give every library entry a name and an image, or remove unfinished entries before saving.');return}
   busy=true;const enabled=[...body.querySelectorAll('button,input,textarea,select')].filter(n=>!n.disabled);enabled.forEach(n=>n.disabled=true);report('Saving relationships…');
   try{
    const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
@@ -1361,9 +1291,9 @@ async function editRelationshipOverview(row,arc='1',form='normal',embedded=null)
    for(const e of value.entries){const file=pending.get('entry/'+e.targetId);if(file)e.reactionId=file.id}
    relationshipSaveArcOverview(model,arc,value);const json=JSON.stringify(model);
    if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
-   for(const item of pending.values()){await uploadPlotImage(item.file,item.id);if(!alive(view,user))return}
+   characterArtworkRequireNoUploads(pending);
    const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
-   if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is retained; uploaded files remain private.');return}
+   if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during save. Your draft is retained.');return}
    await request(profilePath(row.$id),'PATCH',{data:{characterVersions:json}});
    if(alive(view,user)){dirty=false;back()}
   }catch(e){if(alive(view,user))report(charsError(e))}

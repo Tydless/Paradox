@@ -543,12 +543,8 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
   const field=el('fieldset',undefined,'profile-points-fieldset ability-image-editor');field.append(el('legend',label));
   if(artContext?.loading){field.append(el('p','Loading artwork…','tag-helper'));return field}
   if(artContext?.linked){const slot=mapKey==='bag/closedImageId'?'bag-closed':mapKey==='bag/openImageId'?'bag-open':null,r=moduleArtworkResolve(artContext,obj,key,'Inventory items',slot);if(r.id){const image=profileArtworkImage(r.id,label,r.binding);image.classList.add('ability-upload-preview');field.append(image)}if(slot)field.append(el('p','Assign this named slot in Manage Folders → Inventory.','tag-helper'));else field.append(workspaceField('Library image',moduleArtworkSelect(artContext,obj,key,'Inventory items',()=>{pending.delete(mapKey);mark();redraw();embedded?.redrawLayout?.()})));return field}
-  const pendingFile=pending.get(mapKey),preview=pendingFile?draftPreview(pendingFile.file,label):obj[key]?profileArtworkImage(obj[key],label):null;
-  if(preview){preview.classList.add('ability-upload-preview');field.append(preview)}
-  const input=el('input');input.type='file';input.accept='.png,.jpg,.jpeg,.webp,.gif';
-  input.addEventListener('change',()=>{if(busy)return;const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a JPG, PNG, WebP or GIF up to 5 MB.');input.value='';return}pending.set(mapKey,{file,id:crypto.randomUUID()});mark();redraw()});
-  field.append(workspaceField(preview?'Replace image':'Choose image',input));
-  if(preview){const remove=action('Remove image',()=>{if(busy)return;pending.delete(mapKey);obj[key]=null;mark();redraw()});remove.classList.add('profile-delete');field.append(remove)}
+  if(obj[key]){const preview=profileArtworkImage(obj[key],label);preview.classList.add('ability-upload-preview');field.append(preview)}
+  field.append(el('p',characterArtworkEditorNotice(artContext),'tag-helper'));
   return field
  }
  function drawBagImages(){bagImages.replaceChildren(imageEditor(draft.bag,'closedImageId','bag/closedImageId','Closed bag illustration (optional)',drawBagImages),imageEditor(draft.bag,'openImageId','bag/openImageId','Open bag illustration (optional)',drawBagImages))}
@@ -583,9 +579,9 @@ function editInventory(row,arc='1',form='normal',copySource=null,embedded=null){
    target.inventory=value;
    }
    const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
-   if(!remove)for(const item of pending.values()){await uploadPlotImage(item.file,item.id);if(!alive(view,user))return}
+   characterArtworkRequireNoUploads(pending);
    const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
-   if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is retained; uploaded originals remain in private storage.');return}
+   if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during save. Your draft is retained.');return}
    await request(profilePath(row.$id),'PATCH',{data:{characterVersions:json}});
    if(alive(view,user)){dirty=false;back()}
   }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}

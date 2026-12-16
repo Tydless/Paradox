@@ -70,9 +70,7 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
   const preview=imagePreview(entry,key,label);if(preview){preview.classList.add('ability-upload-preview');wrap.append(preview)}
   if(artContext?.loading)return wrap;
   if(artContext?.linked){wrap.append(workspaceField('Library image',moduleArtworkSelect(artContext,entry,key,'Ability artwork',()=>{pending.delete(entry.id+'/'+key);mark();draw()})));return wrap}
-  const input=el('input');input.type='file';input.accept='.png,.jpg,.jpeg,.webp,.gif';input.addEventListener('change',()=>{const file=input.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a supported image up to 5 MB.');input.value='';return}pending.set(entry.id+'/'+key,{file,id:crypto.randomUUID()});mark();draw()});
-  wrap.append(workspaceField(preview?'Replace image':'Choose image',input));
-  if(preview){const remove=action('Remove image',()=>{if(busy)return;pending.delete(entry.id+'/'+key);entry[key]=null;mark();draw()});remove.classList.add('profile-delete');wrap.append(remove)}
+  wrap.append(el('p',characterArtworkEditorNotice(artContext),'tag-helper'));
   return wrap
  }
  function draw(){
@@ -109,7 +107,7 @@ function editAbilities(row,arc='1',form='normal',embedded=null){
    target.abilityEntries=readAbilities(entries.map(e=>({...e,name:e.name.trim(),description:e.description.trim(),limitations:e.limitations.trim()})));for(const entry of target.abilityEntries)for(const key of ['iconId','imageId']){const item=pending.get(entry.id+'/'+key);if(item)entry[key]=item.id}
    if(!base)target.abilities=notes.trim()||null;
    const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){report('Character version data exceeds the 1 MB editor limit.');return}
-   const uploads=new Map([...pending.values()].map(item=>[item.id,item]));for(const item of uploads.values()){await uploadPlotImage(item.file,item.id);if(!alive(view,user))return}const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is retained.');return}
+   characterArtworkRequireNoUploads(pending);const latest=await request(profilePath(row.$id));if(!alive(view,user))return;if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during save. Your draft is retained.');return}
    const data={characterVersions:json};if(base&&notes!==String(row.abilities??''))data.abilities=notes.trim()||null;
    await request(profilePath(row.$id),'PATCH',{data});if(alive(view,user)){dirty=false;back()}
   }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}

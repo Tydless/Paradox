@@ -53,7 +53,8 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal',embedded=
   }
   if(!embedded)section.append(inventoryEditorLinks(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening inventory management?'))return false;release();return true}),relationshipEditorLink(row,active,formId,()=>{if(busy||dirty&&!confirm('Discard unsaved arc changes before opening relationship management?'))return false;release();return true}));
   if(!data){section.append(el('p','Arc I normal form uses your original character profile.'));if(embedded)section.append(action('Return to Core Info',()=>embedded.closeToCore()));else section.append(action('Edit original profile',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row)}));return}
-  const savedModel=readCharacterVersions(row);const savedArc=savedModel.arcs[active];if(!embedded&&savedArc?.enabled&&(formId==='normal'||savedArc.forms.some(f=>f.id===formId)))section.append(action('Edit artwork',()=>{if(busy||dirty&&!confirm('Discard unsaved version changes before opening artwork management?'))return;release();editProfileArtwork(row,active,formId)}));else if(!embedded)section.append(el('p','Save this arc or form before adding additional artwork.'));else section.append(el('p','Use the main editor tabs for this version. Manage Folders controls its private artwork; existing saved artwork is retained.'));
+  const savedModel=readCharacterVersions(row),savedArc=savedModel.arcs[active];
+  section.append(el('p','Use Manage Folders in the main Character Editor for artwork. Existing saved artwork is retained.'));
   if(!embedded&&formId==='normal'&&prev)section.append(action('Copy '+prev[1]+' normal form',()=>{if(!confirm('Replace these normal-form details and artwork references with the previous arc?'))return;removePending(active,formId);a.normal=variantData(resolveCharacterVariant(row,model,prev[0]));copyPending(prev[0],'normal',active,'normal');mark();draw()}));
   if(!embedded){
   const pointsEditor=profilePointsEditor(data),personalityEditor=profilePointsEditor(data,['personality']);
@@ -68,15 +69,7 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal',embedded=
   const g=el('select');for(const [key,title] of [['','Not specified'],...genderOptions]){const opt=el('option',title);opt.value=key;g.append(opt)}g.value=data.gender||'';g.addEventListener('change',()=>{data.gender=g.value||null;mark()});section.append(workspaceField('Gender',g));
   }
   if(embedded){section.append(action('Edit selected version in main tabs',()=>embedded.choose(active,formId)));return}
-  const images=el('div',undefined,'version-image-grid');section.append(el('h3','Form artwork'),images);
-  const sideGroup=el('section',undefined,'version-side-group'),sideGrid=el('div',undefined,'version-side-grid');sideGroup.append(el('h3','Side'),sideGrid);
-  for(const [key,title] of [['portraitId','Portrait'],...turnaroundImageViews]){
-   const k=active+'/'+formId+'/'+key,card=el('div',undefined,'version-image-slot'),file=pending.get(k),upload=el('input');upload.type='file';upload.accept='.jpg,.jpeg,.png,.webp,.gif';upload.setAttribute('aria-label','Upload '+title);card.append(el('strong',title));
-   if(file){const url=URL.createObjectURL(file.file);urls.add(url);const img=el('img');img.src=url;img.alt=title+' preview';card.append(img,el('small',file.file.name))}
-   else card.append(key==='portraitId'?portraitImage({...row,...data},'profile'):fullBodyFrame({...row,...data},key));
-   upload.addEventListener('change',()=>{const file=upload.files?.[0];if(!file)return;if(!validPlotImage(file)){report('Choose a JPG, PNG, WebP or GIF up to 5 MB.');upload.value='';return}pending.set(k,{file,id:crypto.randomUUID()});mark();draw()});
-   const remove=action('Remove',()=>{pending.delete(k);data[key]=null;mark();draw()});remove.disabled=!file&&!data[key];card.append(upload,remove);if(turnaroundGroup(key)==='sideViewId'){if(!sideGroup.parentElement)images.append(sideGroup);sideGrid.append(card)}else images.append(card)
-  }
+  section.append(action('Open Character Editor',()=>{if(dirty&&!confirm('Discard unsaved version changes?'))return;release();editor(row,active,formId)}));
  }
  if(embedded){
   embedded.register({changed:()=>dirty,validate(){for(const a of Object.values(model.arcs))for(const f of a.forms)if(!f.name.trim())return 'Every alternative form needs a name. Open Arcs & forms to correct it.';return ''},collect(destination,uploads){
@@ -96,11 +89,11 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal',embedded=
    const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
    if(fresh.$updatedAt!==row.$updatedAt){report('This profile changed elsewhere. Your draft is still here; reopen the profile before saving to avoid overwriting changes.');return}
    if(!Object.hasOwn(fresh,'characterVersions')){report('Add the optional characterVersions column in the Characters table before saving arc versions.');return}
-   const draft=JSON.parse(JSON.stringify(model)),uploaded=new Map();
-   for(const [k,v] of pending){const [arc,form,key]=k.split('/'),data=dataFor(draft.arcs[arc],form);if(!data)continue;if(!uploaded.has(v.id))uploaded.set(v.id,await uploadPlotImage(v.file,v.id));data[key]=uploaded.get(v.id);if(!alive(view,user))return}
+   const draft=JSON.parse(JSON.stringify(model));
+   characterArtworkRequireNoUploads(pending);
    const json=JSON.stringify(draft);if(new TextEncoder().encode(json).length>1000000){report('Arc data exceeds the 1 MB editor limit. Shorten descriptions before saving.');return}
    const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
-   if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during upload. Your draft is still here; uploaded originals remain in private storage.');return}
+   if(latest.$updatedAt!==row.$updatedAt){report('Profile changed during save. Your draft is still here.');return}
    await request(profilePath(row.$id),'PATCH',{data:{characterVersions:json}});
    if(alive(view,user)){dirty=false;release();void openCharacter(row.$id,model.arcs[active]?.enabled?active:model.defaultArc,formId)}
   }catch(e){if(alive(view,user))report(e.status===400?workspaceError(e):charsError(e))}
@@ -109,133 +102,6 @@ function editCharacterVersions(row,initialArc='1',initialForm='normal',embedded=
  draw()
 }
 
-function openImageDialog(row,view,user,host,trigger,onRightSaved=()=>{}){
- if(!row||!alive(view,user)||host.querySelector('.image-edit-dialog'))return;
- const slots=[['portraitId','Portrait'],...turnaroundViews];
- const modal=el('dialog',undefined,'image-edit-dialog');modal.setAttribute('aria-label','Edit character images');
- const tabs=el('div',undefined,'image-dialog-tabs');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Image view');
- const content=el('div',undefined,'image-dialog-content'),buttons=[];
- let current='portraitId',busy=false,file=null,pending=null,sideDraft=new Map();
- const cancel=action('Cancel',()=>close());cancel.classList.add('image-dialog-cancel');
- function discardOkay(){return (!file?.files?.length&&!sideDraft.size)||confirm('Discard the selected image changes without saving them?')}
- function close(){if(busy||!discardOkay())return;modal.close()}
- modal.addEventListener('cancel',e=>{e.preventDefault();close()});
- modal.addEventListener('close',()=>{modal.remove();if(alive(view,user))trigger.focus()},{once:true});
- for(const [key,label] of slots){
-  const button=action(label,()=>{if(busy||current===key||!discardOkay())return;current=key;pending=null;sideDraft.clear();render()});
-  button.classList.add('image-dialog-tab');buttons.push([key,button]);tabs.append(button)
- }
- modal.append(tabs,content);host.append(modal);
- function render(message=''){
-  if(!alive(view,user)||!modal.isConnected)return;
-  for(const [key,button] of buttons){button.classList.toggle('selected',key===current);button.setAttribute('aria-pressed',String(key===current));button.disabled=busy}
-  if(current==='sideViewId'){file=null;renderSides(message);return}
-  const key=current,portrait=key==='portraitId',kind=portrait?'portrait':slots.find(([k])=>k===key)[1].toLowerCase()+' view',ready=portrait||Object.hasOwn(row,key);
-  const title=el('h3',(row[key]?'Replace ':'Upload ')+kind,'image-dialog-heading');
-  const grid=el('div',undefined,'image-dialog-grid'),preview=el('div',undefined,'image-dialog-preview '+(portrait?'image-dialog-portrait':'image-dialog-full'));
-  preview.append(portrait?portraitImage(row,'profile'):fullBodyFrame(row,key));
-  const controls=el('div',undefined,'image-dialog-inputs');
-  file=el('input');file.type='file';file.accept='.jpg,.jpeg,.png,.webp,.gif';file.setAttribute('aria-label','Choose '+kind+' image');file.disabled=!ready;
-  const help=el('p','JPG, PNG, WebP or GIF · Up to 5 MB · Original file is uploaded without AI or compression.','image-dialog-help');
-  const status=el('p',message,'image-dialog-status');status.setAttribute('role','status');status.hidden=!message;
-  controls.append(file,help,status);
-  if(!ready){status.hidden=false;status.textContent='The corresponding image column is not available in Appwrite yet.'}
-  grid.append(preview,controls);
-  const footer=el('div',undefined,'image-dialog-footer'),save=action('Save',()=>void change(false)),remove=action('Remove',()=>void change(true));
-  save.disabled=true;remove.disabled=!ready||!row[key];
-  file.addEventListener('change',()=>{pending=null;save.disabled=!ready||!file.files?.length;status.hidden=true});
-  footer.append(save,remove,cancel);content.replaceChildren(title,grid,footer);
-  function setStatus(message){status.hidden=false;status.textContent=message}
-  function setBusy(value){busy=value;for(const [,button] of buttons)button.disabled=value;cancel.disabled=value;file.disabled=value||!ready;save.disabled=value||!ready||!file.files?.length;remove.disabled=value||!ready||!row[key]}
-  async function change(removing){
-   if(busy||!ready||!alive(view,user))return;
-   const selected=file.files?.[0];
-   if(!removing&&(!selected||!imageTypes.has(selected.type)||!/\.(jpe?g|png|webp|gif)$/i.test(selected.name)||!selected.size||selected.size>5000000)){setStatus('Choose a JPG, PNG, WebP or GIF image no larger than 5 MB.');return}
-   if(removing&&!confirm('Remove this '+kind+' from the character profile? The original file will remain in private storage.'))return;
-   setBusy(true);setStatus(removing?'Removing '+kind+'…':'Uploading '+kind+'…');
-   let success=false;
-   try{
-    const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
-    if(latest.$updatedAt!==row.$updatedAt){setStatus('This profile changed elsewhere. Close the editor and reopen the profile before changing the image.');return}
-    let id=null;
-    if(!removing){
-     if(!pending||pending.file!==selected)pending={file:selected,id:crypto.randomUUID()};
-     id=await uploadPlotImage(selected,pending.id);
-    }
-    if(!alive(view,user))return;
-    const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
-    if(fresh.$updatedAt!==row.$updatedAt){setStatus('Profile changed during upload. Your uploaded file remains private; reopen the profile and try again.');return}
-    const updated=await request(profilePath(row.$id),'PATCH',{data:{[key]:id}});
-    if(!alive(view,user))return;
-    // Update the editor's existing row only with our own successful image change.
-    // Text inputs and the original text comparison baseline stay intact.
-    row[key]=updated[key];row.$updatedAt=updated.$updatedAt;pending=null;success=true;
-   }catch(e){if(alive(view,user))setStatus(e.status===413?'The file exceeds the server upload limit. Choose a smaller image.':e.status===401||e.status===403?'Artwork access denied. Check the bucket creator permissions or sign in again.':e.status===400?'Upload rejected. Check the file type, size and bucket settings.':'Image could not be saved. Please try again.')}
-   finally{setBusy(false);if(success&&alive(view,user))render(removing?'Image removed.':'Image saved.')}
-  }
- }
-
- function renderSides(message=''){
-  const model=readCharacterVersions(row),baseArc=model.arcs['1'],rightReady=!model.invalid&&!!baseArc&&Object.hasOwn(row,'characterVersions'),leftReady=Object.hasOwn(row,'sideViewId');
-  const currentIds={sideViewId:row.sideViewId||null,rightSideViewId:baseArc?.rightSideViewId||null},ready={sideViewId:leftReady,rightSideViewId:rightReady};
-  const title=el('h3','Side views','image-dialog-heading'),grid=el('div',undefined,'image-dialog-side-grid'),footer=el('div',undefined,'image-dialog-footer'),status=el('p',message,'image-dialog-status');
-  status.setAttribute('role','status');status.hidden=!message;
-  const save=action('Save',()=>void persistSides());footer.append(save,cancel);
-  const controls=[];
-  const setStatus=t=>{status.hidden=false;status.textContent=t};
-  for(const [key,label] of turnaroundSideViews){
-   const column=el('section',undefined,'image-dialog-side-column'),preview=el('div',undefined,'image-dialog-preview image-dialog-full'),change=sideDraft.get(key);
-   column.append(el('h3',label));
-   if(change?.file){
-    const img=el('img');img.alt=label+' side preview';const url=URL.createObjectURL(change.file),release=()=>URL.revokeObjectURL(url);
-    img.addEventListener('load',release,{once:true});img.addEventListener('error',release,{once:true});img.src=url;preview.append(img)
-   }else if(change?.remove)preview.append(fullBodyFrame({},key));
-   else preview.append(fullBodyFrame({...row,[key]:currentIds[key]},key));
-   const input=el('input');input.type='file';input.accept='.jpg,.jpeg,.png,.webp,.gif';input.setAttribute('aria-label','Choose '+label+' side image');input.disabled=!ready[key];
-   input.addEventListener('change',()=>{if(busy)return;const selected=input.files?.[0];if(!selected)return;if(!validPlotImage(selected)){setStatus('Choose a JPG, PNG, WebP or GIF image up to 5 MB.');input.value='';return}sideDraft.set(key,{file:selected,id:crypto.randomUUID()});renderSides()});
-   const remove=action('Remove',()=>{if(busy||!confirm('Remove the '+label.toLowerCase()+' side image? The original file remains in private storage. Save to apply.'))return;if(currentIds[key])sideDraft.set(key,{remove:true});else sideDraft.delete(key);renderSides()});
-   remove.disabled=!ready[key]||(!change?.file&&(!currentIds[key]||change?.remove));
-   const undo=action('Undo change',()=>{if(busy)return;sideDraft.delete(key);renderSides()});undo.disabled=!change;
-   const bar=el('div',undefined,'image-dialog-side-actions');bar.append(remove,undo);
-   column.append(preview,input,bar);
-   if(change?.file)column.append(el('small',change.file.name));
-   if(!ready[key])column.append(el('small',key==='rightSideViewId'?'Valid characterVersions data is required.':'The existing sideViewId column is missing.'));
-   controls.push({key,input,remove,undo});grid.append(column)
-  }
-  save.disabled=!sideDraft.size;
-  content.replaceChildren(title,grid,el('p','JPG, PNG, WebP or GIF · Up to 5 MB each · Original files are retained.','image-dialog-help'),status,footer);
-  function setBusy(value){
-   busy=value;for(const [,button] of buttons)button.disabled=value;cancel.disabled=value;save.disabled=value||!sideDraft.size;
-   for(const c of controls){c.input.disabled=value||!ready[c.key];const change=sideDraft.get(c.key);c.remove.disabled=value||!ready[c.key]||(!change?.file&&(!currentIds[c.key]||change?.remove));c.undo.disabled=value||!change}
-  }
-  async function persistSides(){
-   if(busy||!sideDraft.size||!alive(view,user))return;
-   setBusy(true);setStatus('Saving side views…');let success=false;
-   try{
-    const latest=await request(profilePath(row.$id));if(!alive(view,user))return;
-    if(latest.$updatedAt!==row.$updatedAt){setStatus('This profile changed elsewhere. Reopen the editor before saving images.');return}
-    const data={},versions=readCharacterVersions(latest);
-    if(sideDraft.has('rightSideViewId')&&(versions.invalid||!versions.arcs['1']||!Object.hasOwn(latest,'characterVersions'))){setStatus('Character version data cannot be edited safely.');return}
-    for(const [key,change] of sideDraft){
-     const id=change.remove?null:change.id;
-     if(!change.remove){await uploadPlotImage(change.file,id);if(!alive(view,user))return}
-     if(key==='sideViewId')data.sideViewId=id;
-     else{versions.arcs['1'].rightSideViewId=id;data.characterVersions=JSON.stringify(versions)}
-    }
-    if(data.characterVersions&&new TextEncoder().encode(data.characterVersions).length>1000000){setStatus('Character version data exceeds the 1 MB editor limit.');return}
-    const fresh=await request(profilePath(row.$id));if(!alive(view,user))return;
-    if(fresh.$updatedAt!==row.$updatedAt){setStatus('Profile changed during upload. Your uploaded images remain private; reopen before saving.');return}
-    const updated=await request(profilePath(row.$id),'PATCH',{data});if(!alive(view,user))return;
-    if(Object.hasOwn(data,'sideViewId'))row.sideViewId=updated.sideViewId;
-    if(Object.hasOwn(data,'characterVersions')){row.characterVersions=updated.characterVersions;onRightSaved(versions.arcs['1'].rightSideViewId)}
-    row.$updatedAt=updated.$updatedAt;sideDraft.clear();success=true
-   }catch(e){if(alive(view,user))setStatus(charsError(e))}
-   finally{setBusy(false);if(success&&alive(view,user))render('Side views saved.')}
-  }
- }
-
- render();modal.showModal();buttons[0][1].focus()
-}
 function characterDeleteButton(row,view,user){
  let deleting=false;
  const del=action('Delete character',async()=>{
@@ -489,8 +355,8 @@ function editor(row,initialArc='1',initialForm='normal'){
           if(emotion.changed){model.arcs['1']??={enabled:true,normal:null,forms:[],showcase:'normal',lifeStatus:'alive'};model.arcs['1'].emotionSheetId=emotion.pending?emotion.pending.id:emotion.id;if(emotion.pending)uploads.set(emotion.pending.id,emotion.pending)}
           for(const [,entry] of changedEditors)entry.collect(model,uploads);
           const json=JSON.stringify(model);if(new TextEncoder().encode(json).length>1000000){status.textContent='Character version data exceeds the 1 MB editor limit.';return}
-          for(const upload of uploads.values()){if(!json.includes(JSON.stringify(upload.id)))continue;await uploadPlotImage(upload.file,upload.id);if(!alive(view,user))return}
-          const check=await request(profilePath(row.$id));if(!alive(view,user))return;if(check.$updatedAt!==row.$updatedAt){status.textContent='Profile changed during upload. Your draft is retained; uploaded originals remain in private storage.';return}
+          characterArtworkRequireNoUploads(uploads);
+          const check=await request(profilePath(row.$id));if(!alive(view,user))return;if(check.$updatedAt!==row.$updatedAt){status.textContent='Profile changed during save. Your draft is retained.';return}
           data.characterVersions=json;
         }
         let completedRemovals=0;try{
@@ -500,7 +366,7 @@ function editor(row,initialArc='1',initialForm='normal'){
         }catch(error){if(completedRemovals){status.textContent='Some connected-character removals were saved, but this character was not fully saved. Retry Save or reopen to reconcile. '+charsError(error);return}throw error}
         if(alive(view,user))void openCharacter(row.$id,activeArc,activeForm)
       }
-      else{if(emotion.changed){lifeModel.arcs['1'].emotionSheetId=emotion.pending?await uploadPlotImage(emotion.pending.file,emotion.pending.id):emotion.id;if(!alive(view,user))return;data.characterVersions=JSON.stringify(lifeModel)}const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
+      else{const created=await request(characterPath,'POST',{rowId:createId,data,permissions:[]});if(alive(view,user))void openCharacter(created.$id)}
     }catch(e){if(alive(view,user)){if(!row&&e.status===409){try{const existing=await request(profilePath(createId));if(alive(view,user)&&existing?.$id){void openCharacter(createId);return}}catch{}}status.textContent=e.status===400&&Object.hasOwn(data,'createdBy')?'Appwrite rejected the character data. Make sure the createdBy Varchar (150) and createdById Varchar (36) columns are available and the other fields are valid.':charsError(e)}}
     finally{saving=false;locked.forEach(n=>n.disabled=false);save.disabled=topSave.disabled=false;cancel.disabled=topCancel.disabled=false;if(folderButton)folderButton.disabled=false}
   });
