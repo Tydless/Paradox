@@ -36,27 +36,29 @@ async function assetShareVerifyCharacter(characterId,ownerId,user){
  const record=await request(profilePath(characterId));assetShareGuard(user);
  if(record?.$id!==characterId||record.createdById!==ownerId)throw Error('Character ownership cannot be verified');return record
 }
-async function assetShareFileAcl(user,asset,recipient,grant){
- assetShareGuard(user);const path=filePath(asset.file.remoteId),owner=assetShareOwnerAcl(user),shared=assetShareAcl(user,recipient),meta=await request(path);assetShareGuard(user);
- if(meta?.$id!==asset.file.remoteId||meta.mimeType!==asset.file.type||meta.sizeOriginal!==asset.file.size||(!assetShareAclMatches(meta.$permissions,owner)&&!assetShareAclMatches(meta.$permissions,shared)))throw Error('Publication copy identity or permissions cannot be verified.');
- const expected=grant?shared:owner;
- if(!assetShareAclMatches(meta.$permissions,expected)){const updated=await request(path,'PUT',{permissions:expected});assetShareGuard(user);if(updated?.$id!==meta.$id||!assetShareAclMatches(updated.$permissions,expected))throw Error('Copy permission change not verified.')}
+/* Server-only recipient ACL operation; no privileged key in the browser. */
+async function assetShareExecute(user,operation,publicationId=null){
+ assetShareGuard(user);const base='/functions/asset_publication_acl/executions';let execution;
+ try{execution=await request(base,'POST',{body:JSON.stringify({operation,publicationId}),async:operation!=='check'})}
+ catch(e){throw Error(e.status===404||e.status===401||e.status===403?'Sharing authorization function is not deployed or access is denied. See 12.8 setup; private artwork is unchanged.':'Sharing operation could not be confirmed. Refresh before retrying.')}
+ assetShareGuard(user);
+ if(operation==='check'){if(execution.responseStatusCode!==200||JSON.parse(execution.responseBody||'{}').ok!==true)throw Error('Sharing authorization function is not ready.');return}
+ if(!assetFolderId(execution.$id))throw Error('Sharing execution could not be verified.');
+ for(let n=0;n<150;n++){
+  assetShareGuard(user);
+  if(['completed','failed'].includes(execution.status)){
+   const row=await request(assetSharePath()+'/'+encodeURIComponent(publicationId));assetShareGuard(user);assetShareParse(row);
+   if(row.ownerId===user&&row.state===(operation==='activate'?'active':'revoked'))return row;
+   throw Error('Sharing did not complete. Refresh Sharing & permissions; finish revocation if needed.')
+  }
+  await new Promise(resolve=>setTimeout(resolve,2000));execution=await request(base+'/'+encodeURIComponent(execution.$id))
+ }
+ throw Error('Sharing execution remains unconfirmed. Refresh before retrying.')
 }
-async function assetShareChangeRow(user,row,state,permissions){
- assetShareGuard(user);const result=await request(assetSharePath()+'/'+encodeURIComponent(row.$id),'PATCH',{data:{state},permissions});assetShareGuard(user);
- const parsed=assetShareParse(result);if(result.$id!==row.$id||result.ownerId!==user||result.recipientId!==row.recipientId||result.characterId!==row.characterId||result.state!==state||result.assets!==row.assets||result.folders!==row.folders)throw Error('Publication change not verified');return parsed.row
-}
-async function assetShareRevoke(user,id){
- assetShareGuard(user);let row=await request(assetSharePath()+'/'+encodeURIComponent(id));assetShareGuard(user);const parsed=assetShareParse(row);
- if(row.ownerId!==user)throw Error('Only the publication owner can revoke access.');
- if(row.state==='revoked')return;
- // First hide the manifest, then revoke access to every published copy.
- row=await assetShareChangeRow(user,row,'revoking',assetShareOwnerAcl(user));
- for(const asset of [...new Map(parsed.entries.map(a=>[a.file.remoteId,a])).values()])await assetShareFileAcl(user,asset,row.recipientId,false);
- await assetShareChangeRow(user,row,'revoked',assetShareOwnerAcl(user))
-}
+async function assetShareRevoke(user,id){assetShareGuard(user);await assetShareExecute(user,'check');return assetShareExecute(user,'revoke',id)}
 async function assetSharePublish(user,characterId,recipient,selected){
  assetShareGuard(user);assetShareAcl(user,recipient);
+ await assetShareExecute(user,'check');
  await assetShareVerifyCharacter(characterId,user,user);
  const prior=await assetShareRows(user);
  if(prior.some(r=>r.ownerId===user&&r.characterId===characterId&&r.recipientId===recipient&&r.state!=='revoked'))throw Error('Revoke the previous or interrupted snapshot before publishing another.');
@@ -71,19 +73,12 @@ async function assetSharePublish(user,characterId,recipient,selected){
  // Save the recovery journal before granting any access.
  let row=await request(assetSharePath(),'POST',{rowId,data,permissions:ownerAcl});assetShareGuard(user);
  let parsed=assetShareParse(row);if(row.$id!==rowId||row.ownerId!==user||row.characterId!==characterId||row.recipientId!==recipient||row.state!=='staging'||row.assets!==data.assets||row.folders!==data.folders)throw Error('Publication journal not verified');
- try{
-  for(const a of [...new Map(parsed.entries.map(a=>[a.file.remoteId,a])).values()]){
-   const fresh=await request(assetSharePath()+'/'+encodeURIComponent(rowId));assetShareGuard(user);if(assetShareParse(fresh).row.state!=='staging'||fresh.$updatedAt!==row.$updatedAt)throw Error('Publication changed in another tab');
-   await assetShareFileAcl(user,a,recipient,true)
-  }
-  await assetShareVerifyCharacter(characterId,user,user);const fresh=await request(assetSharePath()+'/'+encodeURIComponent(rowId));assetShareGuard(user);if(fresh.state!=='staging'||fresh.$updatedAt!==row.$updatedAt)throw Error('Publication changed in another tab');
-  return await assetShareChangeRow(user,row,'active',assetShareAcl(user,recipient))
- }catch(e){try{await assetShareRevoke(user,rowId)}catch{}throw Error('Publication did not complete. Check Sharing & permissions and revoke any interrupted snapshot before retrying. '+(e.message||''))}
+ return assetShareExecute(user,'activate',rowId)
 }
 function assetShareMerge(privateSource,publications,user){
  const folders=[...privateSource.folders],entries=[...privateSource.entries],sources=new Map(entries.map(a=>[a,privateSource])),counts=new Map(),sharedCharacters=new Set();
  for(const p of publications)counts.set(p.row.characterId,(counts.get(p.row.characterId)||0)+1);
- for(const p of publications){if(counts.get(p.row.characterId)!==1||folders.some(f=>f.characterId===p.row.characterId)||p.folders.some(f=>folders.some(x=>x.id===f.id))||p.entries.some(a=>entries.some(x=>x.id===a.id)))continue;
+ for(const p of publications){if(p.row.state!=='active'||p.row.recipientId!==user||p.row.ownerId===user||counts.get(p.row.characterId)!==1||folders.some(f=>f.characterId===p.row.characterId)||p.folders.some(f=>folders.some(x=>x.id===f.id))||p.entries.some(a=>entries.some(x=>x.id===a.id)))continue;
   folders.push(...p.folders);entries.push(...p.entries);sharedCharacters.add(p.row.characterId);for(const a of p.entries)sources.set(a,p)
  }
  return {folders,entries,sharedCharacters,async read(a){

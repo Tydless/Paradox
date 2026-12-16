@@ -117,9 +117,9 @@ async function renderLinkedCreator(characterId,view){
   const section=el('section',undefined,'settings-card');section.append(el('h3','Created characters'));const loading=el('p','Loading characters…','tag-helper');section.append(loading);body.append(section);
   try{
    const rows=await listCharacters();if(!alive(view,user))return;
-   const matches=rows.filter(row=>id?creatorCreditId(row)===id:!creatorCreditId(row)&&creatorCreditName(row)===name);
+   const matches=rows.filter(row=>id?creatorCreditId(row)===id:!creatorCreditId(row)&&creatorCreditName(row)===name),artSource=await characterArtworkSource(user);if(!alive(view,user))return;
    loading.remove();const grid=el('div',undefined,'creator-character-list');
-   for(const row of matches){const link=el('a',undefined,'creator-character-link');link.href='#characters/profile/'+encodeURIComponent(row.$id);link.append(portraitImage(row,'home'),el('span',row.name||'Unnamed'));grid.append(link)}
+   for(const row of matches){const link=el('a',undefined,'creator-character-link');link.href='#characters/profile/'+encodeURIComponent(row.$id);const versions=readCharacterVersions(row),arc=versions.defaultArc,form=versions.arcs[arc]?.showcase||'normal',display=characterArtworkDisplay(resolveCharacterVariant(row,versions,arc,form),arc,form,artSource);link.append(portraitImage(display,'home'),el('span',row.name||'Unnamed'));grid.append(link)}
    if(matches.length)section.append(grid);else section.append(el('p','No other credited characters found.','tag-helper'));
   }catch(e){if(alive(view,user))loading.textContent=charsError(e)}
  }catch(e){if(alive(view,user))status.textContent=charsError(e)}

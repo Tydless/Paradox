@@ -29,3 +29,6 @@ Owner library is still used normally. For other creators, accessible active snap
 8. Verify existing folder/profile editor behavior; missing sharing table must not block private artwork. No merge to Main until real security tests pass.
 
 Known scope limits: snapshots, not continuous sync; owner-only private source remains separate; no globally complete dependency scan; profile ownership metadata relies on current saved character createdById and existing character-table access policy. Client code is not an authorization boundary; Appwrite permissions must be tested directly. 
+
+## Superseded permission execution (12.8)
+Deploy the server-only Function described in [12.8 final review](phase-12-8-final-review.md). Preflight blocks new copies if the Function is missing. Do not weaken existing permissions. Actual account checks remain mandatory.

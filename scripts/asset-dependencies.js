@@ -54,7 +54,7 @@ function assetDependencyIndex({folders=[],entries=[],characters=[],extra=[],issu
    const versions=managed?(versionsBySource.get(managed.id)||[]):[];
    for(const f of versions){
     if(f.versionForm!=='normal'&&!assetFolderTransformationPurpose(purpose))continue;
-    add(a.id,'automatic',name+' · '+assetFolderArtLabel(f)+' · '+slotLabel+(f.id!==managed.id?' (inherited)':'')+' — potential automatic use',f.id+'/'+purpose+'/'+slotLabel)
+    add(a.id,'automatic',name+' · '+assetFolderArtLabel(f)+' · '+slotLabel+(f.id!==managed.id?' (inherited)':'')+' — potential automatic use',context.characterId+'/'+f.id+'/'+purpose+'/'+slotLabel)
    }
    if(!versions.length)add(a.id,'possible',name+' · '+slotLabel+' — assigned slot/collection; version not resolved',a.folderId+'/'+a.slot)
   }else if(automaticSlot)add(a.id,'possible',(folder?.name||'Folder')+' · '+a.slot+' — assigned named slot',a.folderId+'/'+a.slot);
@@ -65,7 +65,7 @@ function assetDependencyIndex({folders=[],entries=[],characters=[],extra=[],issu
  return {usage,byFile,legacy,folderRefs,issues:uniqueWarnings,characterCount:characters.length,entries,limitations:['Only saved records visible to this account and its private manifest are scanned.','Other creators’ private libraries, unavailable records, unsaved editor drafts, and storage-only files are not included.','Named slots and galleries are potential bindings, not proof that an image is currently displayed.','No result authorizes permanent file deletion.']};
 }
 async function assetDependencyExtraSources(){
- const jobs=[['Plot',typeof listPlotRows==='function'?()=>listPlotRows():null],['Storytelling',typeof listStoryEntries==='function'?()=>listStoryEntries():null]],extra=[],issues=[];
+ const jobs=[['Plot',typeof listPlotRows==='function'?()=>listPlotRows():null],['Storytelling',typeof listStoryEntries==='function'?()=>listStoryEntries():null],['Visible creator avatars',typeof workspaceAll==='function'?()=>workspaceAll('creators',1000):null]],extra=[],issues=[];
  await Promise.all(jobs.map(async ([label,load])=>{if(!load){issues.push(label+' not available in this preview');return}try{extra.push({label,rows:await load()})}catch{issues.push(label+' records unavailable')}}));
  if(typeof authorized!=='undefined'&&authorized)extra.push({label:'Current creator avatar',rows:[{paradoxAvatarId:authorized.prefs?.paradoxAvatarId}]});else issues.push('Creator avatar not available in this preview');
  if(typeof assetShareDependencySources==='function'&&typeof authorized!=='undefined'&&authorized){try{const shared=await assetShareDependencySources(authorized.$id);extra.push({label:'Published artwork',rows:shared.rows});if(shared.invalid)issues.push('Some publication records could not be verified')}catch{issues.push('Artwork publication records unavailable')}}
@@ -83,7 +83,7 @@ function assetDependencyShow(host,index,ids=null,title='Artwork usage report'){
  d.setAttribute('aria-label',title);d.append(el('h3',title),el('p',index.characterCount+' visible saved character record(s) scanned. This is not a storage inventory.','tag-helper'));
  const counts={referenced:0,'shared-bytes':0,unknown:0,'no-known-reference':0};for(const a of items)counts[index.usage(a.id).status]++;
  d.append(el('p',counts.referenced+' with known/potential usage · '+counts['shared-bytes']+' shared bytes only · '+counts.unknown+' unknown · '+counts['no-known-reference']+' no known use'));
- if(!selected)d.append(el('p',index.legacy.size+' distinct saved legacy/raw file ID(s) detected in scanned records. These are protected references, not deletion candidates.','tag-helper'));
+ if(!selected)d.append(el('p',index.legacy.size+' distinct saved raw file ID(s) detected in scanned records. These are protected references, not deletion candidates.','tag-helper'));
  for(const a of items){const info=index.usage(a.id),detail=el('details');detail.append(el('summary',a.name+' — '+assetDependencyLabel(info)));if(info.copies.length)detail.append(el('p','Shares original bytes with '+info.copies.length+' other assignment(s).'));for(const r of info.refs)detail.append(el('p',({saved:'Saved assignment',legacy:'Saved file ID',collection:'Shared folder link',automatic:'Automatic binding',possible:'Potential use'})[r.kind]+': '+r.label));if(!info.refs.length)detail.append(el('p','No matching saved or automatic reference found in this scan. This does not establish that the file is unused.'));body.append(detail);if(items.length===1)detail.open=true}
  if(!items.length)body.append(el('p','No artwork assignments in this view.'));
  if(index.issues.length){const issues=el('details');issues.append(el('summary','Scan issues ('+index.issues.length+')'));for(const note of index.issues)issues.append(el('p',note));body.append(issues)}

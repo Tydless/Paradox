@@ -152,3 +152,6 @@ Read-only index scans visible saved character rows and raw characterVersions JSO
 
 ## 12.7 — explicit artwork publication and access permissions
 See [12.7 Appwrite setup and security acceptance](phase-12-7-sharing.md). The owner-only private library remains unchanged. Explicit selected-image snapshots use separate owner-controlled copies, one recipient per publication, and a separate row-secured table. Readers combine verified recipient snapshots with their own private library, including eligible relationship gallery/timeline choices, without making other creators' folders editable. Revocation removes manifest access and then file read permission; interrupted operations remain journaled for retry. Not automatic live sharing, no original file deletion, no broad label/public ACL. Deployment and two-account/guest tests pending. 12.6 and 12.7 acceptance deferred to 12.8 at creator request.
+
+## 12.8 — final review build
+12.5b accepted 25/25 by creator; 12.6 and 12.7 deferred to combined review. Client grant restriction addressed via server-only ACL bridge. See [final acceptance and deployment](phase-12-8-final-review.md). Existing library and artwork permissions unchanged; no file deletion. Live sign-off pending.

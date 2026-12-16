@@ -42,7 +42,7 @@ function folderAssetController(model=folderAssetModel(),remote=null){
   async function run(fn,success){if(processing||!active())return;processing=true;ctx.lock(true);try{await persist(fn);if(active()){ctx.message(success);ctx.redraw()}}catch(e){if(active())ctx.message(e.message||'Unable to update asset.')}finally{processing=false;if(ctx.isCurrent())ctx.lock(false)}}
   async function upload(files,slot=null,replaceId=null){if(processing||!active()||!files.length)return;processing=true;ctx.lock(true);ctx.message('Reading image files…');try{
    if(files.length>folderAssetCountLimit||files.reduce((n,f)=>n+f.size,0)>folderAssetSessionBytes)throw Error('Selection exceeds offline preview limits.');
-   if(replaceId&&ctx.dependencies&&!assetDependencyConfirm(ctx.dependencies,[replaceId],'Replace this image for all its assignments'))return;
+   if(replaceId&&ctx.dependencies&&!assetDependencyConfirm(ctx.dependencies,[replaceId],'Replace this artwork assignment (other copies keep their original bytes)'))return;
    const decoded=[];for(const f of files){decoded.push(await folderAssetDecode(f));if(!active())return}
    await persist(()=>replaceId?model.replace(replaceId,decoded[0],folders):model.add(decoded,folderId,slot,folders));if(!active())return;
    ctx.message(replaceId?'Image replaced.':decoded.length+' image(s) added.');ctx.redraw()

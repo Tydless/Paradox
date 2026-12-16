@@ -18,12 +18,14 @@
  }
  function reset(stress=false){rows.clear();files.clear();writes.length=0;serial=0;for(const [id,name,age] of [['a-ness','Ness','20 years old'],['z-antihero','Anti-Hero','22 years old'],['0-rival','Rival','20 years old']])rows.set(id,seed(id,name,age));
   if(stress){const ness=rows.get('a-ness'),model=JSON.parse(ness.characterVersions);for(let i=1;i<=12;i++){const id='test-rel-'+String(i).padStart(2,'0'),sample=seed(id,'Test Relationship '+i,'20 years old'),sampleModel=JSON.parse(sample.characterVersions);sampleModel.relationshipOverview={entries:[]};sampleModel.relationshipPairs=[];sample.characterVersions=JSON.stringify(sampleModel);rows.set(id,sample);model.relationshipOverview.entries.push({targetId:id,status:['Friends','Rivals','Acquaintances'][((i-1)%3)],meters:[]})}ness.characterVersions=JSON.stringify(model)}
-  authorized={$id:'test-creator',name:'Offline tester'};log.textContent='';openEditor()}
+  authorized={$id:'test-creator',name:'Offline tester',labels:['paradoxcreator']};log.textContent='';openEditor()}
  function current(){return rows.get($('test-character').value)}
  function openEditor(arc='1',form='normal'){status.textContent='Editing disposable sample data.';editor(clone(current()),arc,form)}
  // Override production transport, not production editor functions.
  request=async function(path,method='GET',body){
-  const pathname=path.split('?')[0];if(pathname===tagPath&&method==='GET')return {rows:[clone(sampleTag)]};
+  const pathname=path.split('?')[0];if(pathname.endsWith('/asset_folders/rows/test-creator')&&method==='GET')return {$id:'test-creator',$updatedAt:'fixture',folders:'[]',assets:'[]',$permissions:['read("user:test-creator")','update("user:test-creator")','delete("user:test-creator")']};
+  if(pathname.endsWith('/asset_publications/rows')&&method==='GET')return {rows:[]};
+  if(pathname===tagPath&&method==='GET')return {rows:[clone(sampleTag)]};
   if(pathname===characterPath&&method==='GET')return {rows:[...rows.values()].map(clone)};
   if(pathname===characterPath&&method==='POST'){const row={...body.data,$id:body.rowId,$updatedAt:stamp(),$createdAt:stamp()};rows.set(row.$id,row);writes.push({method,id:row.$id});return clone(row)}
   if(pathname.startsWith(characterPath+'/')){const id=decodeURIComponent(pathname.slice(characterPath.length+1)),row=rows.get(id);if(!row)throw error('Sample row missing',404);
